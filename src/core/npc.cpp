@@ -186,10 +186,10 @@ void npcHeadPoint(const NpcBone& h, double t, double ang, double& x, double& z) 
     d += R * 0.028 * gauss((t - 0.535) / 0.012) * gauss((std::fabs(ax) - 0.33) / 0.10);  // and the lower
     const double tip = 0.445;   // the nose: a ridge from the brow to its tip, wider at the bottom, tucked in under
     double nh = t >= tip ? R * (0.05 + 0.17 * std::pow(sstep(0.64, tip, t), 1.5)) * sstep(0.68, 0.62, t)
-                         : R * 0.22 * sstep(0.4, tip, t);
+                         : R * 0.22 * sstep(0.365, tip, t);   // (0.9.5: a gentler underside: it caught no light, a dark smudge)
     double nw = 0.11 + 0.09 * sstep(0.6, 0.42, t);   // (0.9.3: a broader, softer bridge: it read as a sharp ridge)
     d += nh * gauss(ax / nw);
-    d += R * 0.03 * gauss((t - 0.445) / 0.025) * gauss((std::fabs(ax) - 0.12) / 0.055);   // the nostrils' wings
+    d += R * 0.015 * gauss((t - 0.445) / 0.025) * gauss((std::fabs(ax) - 0.12) / 0.055);   // the nostrils' wings (0.9.5: smaller: they shaded like a moustache)
     d += R * 0.075 * gauss((t - 0.3) / 0.11) * gauss(ax / 0.5);     // the mouth's fullness (the face isn't flat below the nose)
     d += R * 0.03 * gauss((t - 0.37) / 0.03) * gauss(ax / 0.12);   // the groove under the nose, filled
     d += R * 0.05 * gauss((t - 0.318) / 0.022) * gauss(ax / 0.32);   // the upper lip
@@ -232,14 +232,23 @@ EarFrame earFrame(const NpcBone& h, int side) {
 // a point of the ear: rho 0 its middle .. 1 its edge, th round it (0 back, pi/2 up), on the front sheet or the back
 void earPoint(const EarFrame& f, double rho, double th, bool front, double p[3]) {
     const double k = f.k, ct = std::cos(th), st = std::sin(th);
-    double ax = 15 * k * ct * (st < 0 ? 1 - 0.3 * -st : 1 + 0.08 * st), ay = 29 * k * st;   // (narrower at the lobe)
+    auto ss = [](double a, double b, double x) { double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3 - 2 * t); };
+    // the outline: a rounded C (a superellipse, fuller at the top, the lobe rounded and a little narrower), not a teardrop
+    const double ex = 2.6;
+    double sc = std::pow(std::pow(std::fabs(ct), ex) + std::pow(std::fabs(st), ex), -1.0 / ex);
+    double ax = 15.5 * k * ct * sc * (st < 0 ? 1 - 0.18 * -st : 1 + 0.06 * st), ay = 29 * k * st * sc;
     double u = 6 * k + rho * ax, v = rho * ay;
-    double flare = std::max(0.0, u + 4 * k) * 0.3;              // (the back edge stands off the head)
+    double flare = std::max(0.0, u + 4 * k) * 0.3 * ss(-6 * k, 2 * k, u + 4 * k);   // (the back edge stands off the head; no crease)
     double off = 1.0 * k + flare;
     if (front) {
-        double th_ = 1.8 + 4.2 * std::exp(-std::pow((rho - 0.84) / 0.11, 2))               // the rim, rolled
-                   - 1.3 * std::exp(-std::pow((rho - 0.35) / 0.25, 2)) * (ct < 0.3 ? 1 : 0.4)  // the bowl
-                   + 3.0 * std::exp(-std::pow((st + 0.85) / 0.25, 2)) * std::exp(-std::pow((rho - 0.6) / 0.3, 2));   // the lobe
+        const double back = ss(-0.6, 0.4, ct);                 // (0 at the front edge, 1 toward the back)
+        const double up = ss(-0.3, 0.6, st);
+        double th_ = 1.8
+                   + 4.0 * std::exp(-std::pow((rho - 0.86) / 0.1, 2)) * (0.55 + 0.45 * ss(-0.95, -0.4, st))   // the rim (helix), rolled, fading into the lobe
+                   + 2.2 * std::exp(-std::pow((rho - 0.56) / 0.08, 2)) * up * (0.4 + 0.6 * back)             // the inner ridge (antihelix), round the top and back
+                   - 1.6 * std::exp(-std::pow(rho / 0.42, 2))                                                // the bowl (concha), deepest in the middle
+                   + 3.2 * std::exp(-std::pow((st + 0.85) / 0.28, 2)) * std::exp(-std::pow((rho - 0.62) / 0.3, 2))   // the lobe, fleshy
+                   + 2.4 * std::exp(-std::pow((th - 3.1416) / 0.28, 2) - std::pow((rho - 0.7) / 0.14, 2));   // the tragus, the flap at the front
         off += std::max(0.8, th_) * k;
     }
     for (int i = 0; i < 3; i++) p[i] = f.B[i] + f.bd[i] * u + f.up[i] * v + f.n[i] * off;
@@ -247,7 +256,7 @@ void earPoint(const EarFrame& f, double rho, double th, bool front, double p[3])
 }  // namespace
 void npcEar(const NpcBone& h, int side, std::vector<float>& pos, std::vector<float>& nrm) {
     EarFrame f = earFrame(h, side);
-    const int NR = 12, NT = 40;
+    const int NR = 18, NT = 56;
     auto P = [&](int i, int j, bool front, double out[3]) { earPoint(f, (double)i / NR, 2 * 3.14159265358979 * j / NT, front, out); };
     auto tri = [&](const double* a, const double* b, const double* c, const double* away) {
         double e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
@@ -533,8 +542,8 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
         double x = s * 0.33 * hw;
         // (0.9.3: the white brighter and showing more, the iris a flat disc on its front, a dark pupil in it; they were
         // small blue balls deep in shadow)
-        int e = add("Head", piece(s < 0 ? "Eye (left)" : "Eye (right)", 0.565, x, front(0.565, x) - 7.5, 12, 9.6, 9.6, 90, 0, "#efebe4", "ball"));
-        NpcBone iris = piece(s < 0 ? "Iris (left)" : "Iris (right)", 1 - 2.6 / 12, 0, 0, 3.2, 5.2, 5.2, 0, 0, L.eyes, "ball");
+        int e = add("Head", piece(s < 0 ? "Eye (left)" : "Eye (right)", 0.565, x, front(0.565, x) - 9.2, 12, 9.6, 9.6, 90, 0, "#efebe4", "ball"));   // (0.9.5: deeper: they bulged)
+        NpcBone iris = piece(s < 0 ? "Iris (left)" : "Iris (right)", 1 - 2.6 / 12, 0, 0, 3.2, 4.8, 4.8, 0, 0, L.eyes, "ball");
         iris.parent = e; iris.gen = true; n.bones.push_back(iris);
         int ii = (int)n.bones.size() - 1;
         NpcBone pupil = piece(s < 0 ? "Pupil (left)" : "Pupil (right)", 0.55, 0, 0, 2.2, 2.5, 2.5, 0, 0, "#141414", "ball");
@@ -626,8 +635,8 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
         // just off it, to rest on the tops of the ears; they went into them)
         const double Lh = head.len / H, y = 0.567 * Lh, ex = 0.33 * hw, lw = std::clamp(ex - 6, 12.0, 22.0);   // lens half-width
         double zl = 0;
-        for (double tt : {0.54, 0.567, 0.6}) for (int q = 0; q <= 8; q++) zl = std::max(zl, front(tt, (ex + lw) * q / 8.0));
-        zl += 3;   // (in front of the brow, cheeks and nose at the lenses' height)
+        for (double tt : {0.54, 0.567, 0.6}) for (int q = 0; q <= 8; q++) zl = std::max(zl, front(tt, ex - lw + 2 * lw * q / 8.0));
+        zl += 3;   // (in front of the brow and cheeks behind the lenses; 0.9.5: not the nose's tip, the bridge rests on the nose)
         for (int s : {-1, 1}) {
             // a lens: a short wide cylinder facing forward (its width across, a little less tall)
             add("Head", piece(s < 0 ? "Lens (left)" : "Lens (right)", y / Lh, s * ex, zl - 2, 4, lw / 1.15, lw / 1.15, 90, 0, L.glassesColor, "cylinder", 1.15, 1));
@@ -651,7 +660,11 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
                 between(q == 0 ? (s < 0 ? "Glasses hinge (left)" : "Glasses hinge (right)") : (s < 0 ? "Glasses arm (left)" : "Glasses arm (right)"),
                         path[q][0], path[q][1], path[q][2], path[q + 1][0], path[q + 1][1], path[q + 1][2], 2.4, "cylinder", 1, 1);
         }
-        between("Glasses bridge", -(ex - lw) - 3, y + 6, zl, (ex - lw) + 3, y + 6, zl, 2.4, "cylinder", 1, 1);
+        {   // the bridge: over the nose at its height, from lens to lens
+            double zb = std::max(zl, front((y + 6) / Lh, 0) + 2.5);
+            between("Glasses bridge (left)", -(ex - lw) - 3, y + 6, zl, 0, y + 6, zb, 2.4, "cylinder", 1, 1);
+            between("Glasses bridge (right)", 0, y + 6, zb, (ex - lw) + 3, y + 6, zl, 2.4, "cylinder", 1, 1);
+        }
     }
     // the joints as you turned them (the rotation rings): each body bone keeps its bend, turn and twist
     if (keep)

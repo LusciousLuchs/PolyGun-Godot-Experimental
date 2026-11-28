@@ -701,7 +701,7 @@ Image headPaint(const NpcBone& h, const CharLook& L) {
     Image img = GenImageColor(W, H, WHITE);
     Color* px = (Color*)img.data;
     const Color skin = hexColor(L.skin), hair = hexColor(L.hairColor);
-    const Color lips = mix(skin, Color{165, 68, 72, 255}, 0.5f), brows = mix(hair, Color{24, 18, 16, 255}, 0.25f);
+    const Color lips = mix(skin, Color{160, 70, 74, 255}, 0.55f), brows = mix(hair, Color{24, 18, 16, 255}, 0.25f);
     const Color lid = mix(skin, Color{60, 40, 36, 255}, 0.35f);
     const bool fem = L.body == "female";
     const double R = (h.r0 + h.r1) / 2;
@@ -718,12 +718,16 @@ Image headPaint(const NpcBone& h, const CharLook& L) {
                 // a touch of colour on the cheeks and the nose's tip; shade under the brow
                 blend(Color{200, 110, 100, 255}, 0.07 * std::exp(-std::pow((t - 0.46) / 0.06, 2)) * std::exp(-std::pow((fax - 0.5) / 0.15, 2)));
                 // the underside of the nose catches little light: a touch lighter there, so it doesn't read as a smudge
-                blend(Color{255, 236, 222, 255}, 0.18 * std::exp(-std::pow((t - 0.43) / 0.03, 2)) * std::exp(-std::pow(fax / 0.16, 2)));
+                blend(Color{255, 238, 226, 255}, 0.4 * std::exp(-std::pow((t - 0.425) / 0.035, 2)) * std::exp(-std::pow(fax / 0.2, 2)));
                 // the lips, soft-edged, the upper one a bow
                 double lw = 0.21 - 0.05 * std::fabs(t - 0.29) / 0.05;   // (0.9.3: narrower once the paint sat where it belongs)
-                double inLip = ssf(0.016, 0.0, std::fabs(t - 0.29) - 0.042) * ssf(0.03, 0.0, fax - lw);
-                blend(lips, inLip * (fem ? 1.0 : 0.8));
-                blend(Color{90, 45, 42, 255}, 0.4 * ssf(0.004, 0.0, std::fabs(t - 0.29)) * ssf(0.03, 0.0, fax - lw * 0.95));   // (where they meet)
+                // (0.9.5: crisper edges, the upper lip a bow (a dip in the middle), the lower fuller; a dark line where they meet)
+                double lt = t - 0.29;
+                double upperTop = 0.034 - 0.006 * std::exp(-std::pow(fax / 0.04, 2)) - 0.012 * std::pow(fax / lw, 2);
+                double lowerBot = -0.04 + 0.016 * std::pow(fax / lw, 2);
+                double inLip = (lt >= 0 ? ssf(0.006, 0.0, lt - upperTop) : ssf(0.006, 0.0, lowerBot - lt)) * ssf(0.018, 0.0, fax - lw);
+                blend(lips, inLip * (fem ? 1.0 : 0.85));
+                blend(Color{70, 32, 30, 255}, 0.6 * ssf(0.0035, 0.0, std::fabs(lt)) * ssf(0.02, 0.0, fax - lw * 0.98));   // (where they meet)
                 // lash lines round the eyes (over the socket's shade)
                 // a thin lash line along the upper lid, right over the eye (0.9.3: it was a wide arc round the socket,
                 // which read as a second pair of brows)

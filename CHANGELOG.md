@@ -8,6 +8,14 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.5-alpha
+
+- **Ears**: a rounder outline instead of a teardrop, with the inner ridge, the bowl, the flap at the front and a rounded lobe; the crease down the middle is gone.
+- **Eyes** sit in the face instead of bulging out.
+- **Lips**: crisp edges, a bow to the upper lip, a fuller lower lip and a line where they meet, instead of a smudge.
+- **Nose**: a gentler underside and smaller nostrils, so it no longer shades like a moustache.
+- **Glasses** sit in front of the eyes with the bridge resting on the nose (they floated out in front of its tip).
+
 ## 0.9.4-alpha
 
 - **Real ears**: a rolled rim, a hollow bowl and a lobe, standing out a little from the head, at the height between the brows and the nose. They were flat pills.
