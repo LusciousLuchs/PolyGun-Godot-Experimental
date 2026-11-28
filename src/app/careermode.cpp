@@ -382,6 +382,17 @@ CharLook lookFor(int id, const std::string& name) {
     L.top = tops[next(3)]; L.topColor = cloth[next(10)]; L.pants = next(5) ? "long" : "shorts"; L.pantsColor = cloth[next(10)];
     L.belt = next(2); L.hat = next(4) == 0; L.headphones = false; L.glasses = next(4) == 0;
     L.hatColor = cloth[next(10)];
+    // (0.9.6, drawn after the rest so earlier customers keep their looks) gun-shop regulars: hunters and people off work
+    int job = next(10);
+    if (job == 0) { L.top = "hunting"; L.topColor = "#f0641c"; L.pants = next(2) ? "camo" : "cargo"; L.pantsColor = "#56603e"; L.feet = "boots"; L.shoes = "#4a3626";
+                    L.hat = next(2); L.hatColor = "#f0641c"; L.hatStyle = next(2) ? "beanie" : "cap"; }
+    else if (job == 1) { L.top = "camo"; L.topColor = "#56603e"; L.pants = "camo"; L.pantsColor = "#56603e"; L.feet = next(2) ? "wellies" : "boots"; L.shoes = L.feet == "wellies" ? "#2e4a2a" : "#4a3626"; }
+    else if (job == 2) { L.top = "hivis"; L.topColor = next(2) ? "#d6ec1e" : "#f07a1c"; L.feet = "boots"; L.shoes = "#3a2c22"; }
+    else if (job == 3) { L.top = "coveralls"; L.topColor = next(2) ? "#2f4a3a" : "#2c3a5a"; L.feet = next(2) ? "wellies" : "boots"; L.shoes = L.feet == "wellies" ? "#2e4a2a" : "#3a2c22"; }
+    static const char* gst[] = {"sun", "aviator", "square", "square", "shooting"};
+    L.glassesStyle = gst[next(5)];
+    if (L.glassesStyle == "aviator") L.glassesColor = "#c9a85a";
+    if (L.hat && job > 0 && next(3) == 0) L.hatStyle = "beanie";
     return L;
 }
 }  // namespace

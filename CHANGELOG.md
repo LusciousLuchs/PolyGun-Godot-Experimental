@@ -8,6 +8,15 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.6-alpha
+
+- **Glasses styles**: round sunglasses, aviators, square frames with clear lenses, wrap-round shooting glasses and safety glasses with side shields. Pick the lens tint too: clear, dark, yellow, amber, green or blue.
+- **Workwear and hunting clothes**: a blaze-orange hunting jacket (pocket flaps, dark collar and cuffs), a hi-vis jacket with reflective bands and braces, a camo jacket, and one-piece coveralls with knee pads.
+- **Pants**: camo and cargo (pockets on the thighs).
+- **Footwear**: shoes, work boots, or green wellies up to under the knee.
+- **Hats**: a cap or a knitted beanie.
+- **Shop customers** now include hunters, people in hi-vis and coveralls, and a mix of glasses.
+
 ## 0.9.5-alpha
 
 - **Ears**: a rounder outline instead of a teardrop, with the inner ridge, the bowl, the flap at the front and a rounded lobe; the crease down the middle is gone.

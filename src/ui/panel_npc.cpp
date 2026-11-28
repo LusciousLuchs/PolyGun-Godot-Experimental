@@ -203,12 +203,26 @@ static void characterPanel() {
     }
     if (section("Clothes", true)) {
         prop("Top");
-        rebuild |= choices("top", L.top, {{"longsleeve", "Long sleeves"}, {"tshirt", "T-shirt"}, {"tank", "Tank top"}});
+        std::string was = L.top;
+        rebuild |= choices("top", L.top, {{"longsleeve", "Long sleeves"}, {"tshirt", "T-shirt"}, {"tank", "Tank top"}, {"hunting", "Hunting jacket"},
+                                          {"hivis", "Hi-vis jacket"}, {"camo", "Camo jacket"}, {"coveralls", "Coveralls"}});
+        if (L.top != was) {   // a jacket picked: its usual colour to start from
+            if (L.top == "hunting") L.topColor = "#f0641c";
+            else if (L.top == "hivis") L.topColor = "#d6ec1e";
+            else if (L.top == "camo") L.topColor = "#56603e";
+            else if (L.top == "coveralls") L.topColor = "#2f4a3a";
+        }
         prop("Its colour"); rebuild |= colour("##topc", L.topColor); fin();
-        prop("Pants");
-        rebuild |= choices("pants", L.pants, {{"long", "Long"}, {"shorts", "Shorts"}});
-        prop("Their colour"); rebuild |= colour("##pantc", L.pantsColor); fin();
-        prop("Shoes"); rebuild |= colour("##shoes", L.shoes); fin();
+        if (L.top != "coveralls") {
+            prop("Pants");
+            rebuild |= choices("pants", L.pants, {{"long", "Long"}, {"shorts", "Shorts"}, {"cargo", "Cargo"}, {"camo", "Camo"}});
+            prop("Their colour"); rebuild |= colour("##pantc", L.pantsColor); fin();
+        }
+        prop("On the feet");
+        std::string wasF = L.feet;
+        rebuild |= choices("feet", L.feet, {{"shoes", "Shoes"}, {"boots", "Work boots"}, {"wellies", "Wellies"}});
+        if (L.feet != wasF) L.shoes = L.feet == "wellies" ? "#2e4a2a" : L.feet == "boots" ? "#4a3626" : "#26231f";
+        prop("Their colour"); rebuild |= colour("##shoes", L.shoes); fin();
     }
     if (section("Extras", true)) {
         auto extra = [&](const char* label, bool& on, std::string& col, const char* id) {
@@ -216,9 +230,25 @@ static void characterPanel() {
             if (on) { ImGui::SameLine(PANEL_W * 0.55f); rebuild |= colour(id, col); fin(); }
         };
         extra("Belt", L.belt, L.beltColor, "##beltc");
-        extra("Cap", L.hat, L.hatColor, "##hatc");
+        extra("Hat", L.hat, L.hatColor, "##hatc");
+        if (L.hat) { ImGui::Indent(); rebuild |= choices("hatst", L.hatStyle, {{"cap", "Cap"}, {"beanie", "Beanie"}}); ImGui::Unindent(); }
         extra("Ear defenders", L.headphones, L.headphonesColor, "##hpc");
         extra("Glasses", L.glasses, L.glassesColor, "##glc");
+        if (L.glasses) {
+            ImGui::Indent();
+            std::string was = L.glassesStyle;
+            rebuild |= choices("glst", L.glassesStyle, {{"sun", "Round sunglasses"}, {"aviator", "Aviators"}, {"square", "Square frames"},
+                                                         {"shooting", "Shooting glasses"}, {"safety", "Safety glasses"}});
+            if (L.glassesStyle != was) {   // the style's own frame and lenses to start from
+                L.lensColor.clear();
+                L.glassesColor = L.glassesStyle == "aviator" ? "#c9a85a" : L.glassesStyle == "shooting" ? "#26282c" : L.glassesStyle == "safety" ? "#3a3d42" : "#1c1e22";
+            }
+            ImGui::TextDisabled("Lenses");
+            std::string lc = L.lensColor;
+            rebuild |= choices("lens", lc, {{"", "Usual"}, {"clear", "Clear"}, {"#1a1c1e", "Dark"}, {"#e8b41cb8", "Yellow"}, {"#e0703090", "Amber"}, {"#4b5646", "Green"}, {"#3c6a9ab0", "Blue"}});
+            L.lensColor = lc;
+            ImGui::Unindent();
+        }
     }
     if (rebuild) {
         int keepSel = NE.sel;

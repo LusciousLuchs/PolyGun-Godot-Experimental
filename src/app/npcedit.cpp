@@ -432,8 +432,8 @@ const Mesh& boneMesh(const NpcBone& b) {
 
 void drawNpcBone(const NpcBone& b, Matrix M, Color c) {
     const Mesh& mesh = boneMesh(b);
-    if (!b.texture.empty()) drawMeshTex(mesh, M, c, userTexture(b.texture));
-    else drawMesh(mesh, M, c);
+    if (!b.texture.empty()) drawMeshTex(mesh, M, c, userTexture(b.texture), c.a / 255.f);
+    else drawMesh(mesh, M, c, c.a / 255.f);
 }
 void drawNpcAt(const NpcDef& n, Vector3 origin, float yawDeg, float k, int highlight, Vector3 fallAxis, float fallAngle) {
     auto P = npcPose(n);
@@ -456,6 +456,8 @@ void drawNpcAt(const NpcDef& n, Vector3 origin, float yawDeg, float k, int highl
         return;
     }
     std::vector<Matrix> bodyM(n.look.on ? P.size() : 0);
+    struct Clear { int i; Matrix M; Color c; };
+    std::vector<Clear> clearOnes;
     for (size_t i = 0; i < P.size(); i++) {
         const NpcBone& b = n.bones[i];
         if (npcBodyBone(n, (int)i)) {   // (part of the one-piece body, drawn below)
@@ -468,6 +470,7 @@ void drawNpcAt(const NpcDef& n, Vector3 origin, float yawDeg, float k, int highl
         Vector3 X = axis(P[i].x), Y = axis(P[i].y), Z = axis(P[i].z);
         Matrix M = frame((int)i, P[i].a, X, Y, Z);
         const Mesh& mesh = boneMesh(b);
+        if (c.a < 255) { clearOnes.push_back({(int)i, M, c}); continue; }   // (see-through: clear lenses, after everything behind them)
         if (!b.texture.empty()) drawMeshTex(mesh, M, c, userTexture(b.texture));
         else drawMesh(mesh, M, c);
         // a joint: a bone with flat or square ends, hanging off the end of another, gets a rounded knuckle where they
@@ -485,6 +488,11 @@ void drawNpcAt(const NpcDef& n, Vector3 origin, float yawDeg, float k, int highl
         }
     }
     if (n.look.on) drawCharacterBody(n, bodyM);   // the torso, neck, arms and legs: one skin
+    if (!clearOnes.empty()) {
+        rlDrawRenderBatchActive(); rlDisableDepthMask(); rlDisableBackfaceCulling();
+        for (auto& c : clearOnes) drawMesh(boneMesh(n.bones[c.i]), c.M, c.c, c.c.a / 255.f);
+        rlDrawRenderBatchActive(); rlEnableDepthMask(); rlEnableBackfaceCulling();
+    }
 }
 
 bool npcByName(const gmap::Map& m, const std::string& name, NpcDef& out) {
@@ -886,47 +894,108 @@ void drawCharacterBody(const NpcDef& n, const std::vector<Matrix>& M, const Colo
     if (!n.look.on || M.size() < n.bones.size()) return;
     const CharLook& L = n.look;
     Color skin = hexColor(L.skin), top = hexColor(L.topColor), pants = hexColor(L.pantsColor);
+    // (0.9.6) jackets, coveralls, camo and boots: more rings where a band or a boot top starts, and each quad its own
+    // colour from where it is on its bone and round it
+    const bool coverall = L.top == "coveralls", hivis = L.top == "hivis", hunting = L.top == "hunting", camoTop = L.top == "camo";
+    const bool jacket = coverall || hivis || hunting || camoTop;
+    const bool sleeves = jacket || L.top == "longsleeve";
+    if (coverall) pants = top;
+    const Color reflect{205, 208, 210, 255}, cuff = hunting ? Color{58, 44, 34, 255} : shade(top, 0.72f), boot = hexColor(L.shoes);
     auto T = [&](Color c) { return tint ? *tint : c; };
+    // woodland camouflage: blotches of four colours from a smooth noise over the bone's surface (u along, v round, in mm)
+    auto camo = [&](Color base, int bone, double u, double v) {
+        auto h = [&](int i, int j) { unsigned x = (unsigned)(i * 73856093) ^ (unsigned)(j * 19349663) ^ (unsigned)(bone * 83492791); x ^= x >> 13; x *= 0x5bd1e995; x ^= x >> 15; return (x & 0xffff) / 65535.0; };
+        auto noise = [&](double x, double y) {
+            int i = (int)std::floor(x), j = (int)std::floor(y); double fx = x - i, fy = y - j;
+            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+            return (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fy) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fy;
+        };
+        double a = noise(u / 70, v / 70) * 0.7 + noise(u / 30 + 17, v / 30 + 5) * 0.3, c = noise(u / 55 + 40, v / 55 + 11);
+        if (a > 0.62) return Color{48, 40, 30, 255};                  // brown
+        if (c > 0.66) return Color{30, 34, 26, 255};                  // near black
+        if (a < 0.34) return shade(base, 1.25f);                      // light
+        return base;
+    };
     std::vector<Tube> tubes;
     int pel = boneNamed(n, "Pelvis"), che = boneNamed(n, "Chest"), nec = boneNamed(n, "Neck"), hed = boneNamed(n, "Head");
     if (pel < 0 || che < 0 || nec < 0) return;
+    // where a quad is: its bone and how far along it (the middle of the two rings it's between)
+    auto where = [](const RingAt& r0, const RingAt& r1, int& bone, double& t) {
+        if (r1.a == r0.a) { bone = r0.a; t = (r0.ta + r1.ta) / 2; } else { bone = r1.a; t = r1.ta / 2; }
+    };
+    // a ring put in on bone `bi` at t, between the two rings either side of it (its size eased between theirs)
+    auto split = [](Tube& tb, int bi, double t) {
+        for (size_t i = 0; i + 1 < tb.rings.size(); i++) {
+            const RingAt &p = tb.rings[i], &q = tb.rings[i + 1];
+            if (p.a != bi || q.a != bi || p.b >= 0 || !(p.ta < t - 1e-6 && t < q.ta - 1e-6)) continue;
+            double f = (t - p.ta) / (q.ta - p.ta);
+            RingAt r = p; r.ta = t; r.shrink = p.shrink + (q.shrink - p.shrink) * f; r.bust = p.bust + (q.bust - p.bust) * f; r.ex = p.ex + (q.ex - p.ex) * f;
+            tb.rings.insert(tb.rings.begin() + i + 1, r);
+            if (tb.cols.size() > i) tb.cols.insert(tb.cols.begin() + i + 1, tb.cols[i]);
+            return;
+        }
+    };
     {   // the torso: from below the hips up through the chest, closing in to the base of the neck
-        Tube t; t.sides = 22;
+        Tube t; t.sides = jacket ? 48 : 24;   // (0.9.6: a multiple of 4, so a quad sits right on the front's middle: a jacket's zip)
         const double b = L.body == "female" ? 1 : 0;   // (a woman's chest swells forward: part of the one skin, not added pieces)
-        t.rings = {{pel, -1, -0.12, 0, 0, 0.55}, {pel, -1, 0.0, 0, 0, 0.95}, {pel, -1, 0.5, 0, 0, 1}, {pel, che, 1, 0, 0.5, 1}, {che, -1, 0.2, 0, 0, 0.97},
-                   {che, -1, 0.35, 0, 0, 1}, {che, -1, 0.47, 0, 0, 1, 0.24 * b}, {che, -1, 0.56, 0, 0, 1, 0.4 * b}, {che, -1, 0.65, 0, 0, 1, 0.34 * b},
-                   {che, -1, 0.74, 0, 0, 1, 0.12 * b}, {che, -1, 0.84, 0, 0, 1, 0, 3.0}, {che, -1, 0.92, 0, 0, 1.0, 0, 2.8}, {che, -1, 0.98, 0, 0, 0.93, 0, 2.5},
-                   {che, -1, 1.03, 0, 0, 0.76, 0, 2.2}, {che, -1, 1.07, 0, 0, 0.5, 0, 2}, {che, -1, 1.1, 0, 0, 0.28, 0, 2}};   // (round shoulders sloping in to the neck)
+        const double J = jacket ? 1.04 : 1;   // (a jacket stands a little off the body)
+        t.rings = {{pel, -1, -0.12, 0, 0, 0.55}, {pel, -1, 0.0, 0, 0, 0.95}, {pel, -1, 0.5, 0, 0, 1 * (jacket ? 1.03 : 1)}, {pel, che, 1, 0, 0.5, 1 * J}, {che, -1, 0.2, 0, 0, 0.97 * J},
+                   {che, -1, 0.35, 0, 0, 1 * J}, {che, -1, 0.47, 0, 0, 1 * J, 0.24 * b}, {che, -1, 0.56, 0, 0, 1 * J, 0.4 * b}, {che, -1, 0.65, 0, 0, 1 * J, 0.34 * b},
+                   {che, -1, 0.74, 0, 0, 1 * J, 0.12 * b}, {che, -1, 0.84, 0, 0, 1 * J, 0, 3.0}, {che, -1, 0.92, 0, 0, 1.0 * J, 0, 2.8}, {che, -1, 0.98, 0, 0, 0.93 * J, 0, 2.5},
+                   {che, -1, 1.03, 0, 0, 0.76 * J, 0, 2.2}, {che, -1, 1.07, 0, 0, 0.5, 0, 2}, {che, -1, 1.1, 0, 0, 0.28, 0, 2}};   // (round shoulders sloping in to the neck)
         t.cols = {T(pants), T(pants), T(pants)};
         while (t.cols.size() + 1 < t.rings.size()) t.cols.push_back(T(top));
+        if (jacket && !coverall) { t.cols[1] = t.cols[2] = T(top); }   // (a jacket hangs over the hips)
+        if (hivis) for (double v : {0.24, 0.31, 0.5, 0.57}) split(t, che, v);
+        if (hunting || coverall) for (double v : {0.6, 0.7}) split(t, che, v);
         tubes.push_back(t);
     }
-    {   // the neck: from inside the shoulders up into the head
+    {   // the neck: from inside the shoulders up into the head (a jacket's collar stands round its base)
         Tube t; t.sides = 12;
-        t.rings = {{nec, -1, -0.35, 0, 0, 1}, {nec, -1, 0.0, 0, 0, 1}, {nec, -1, 0.5, 0, 0, 0.95}, {nec, -1, 1.0, 0, 0, 0.95}, {nec, -1, 1.3, 0, 0, 0.85}};
-        t.cols = {T(L.top == "tank" ? skin : top), T(skin), T(skin), T(skin)};
+        if (jacket) {
+            t.rings = {{nec, -1, -0.35, 0, 0, 1}, {nec, -1, 0.0, 0, 0, 1.32}, {nec, -1, 0.34, 0, 0, 1.3}, {nec, -1, 0.36, 0, 0, 0.98}, {nec, -1, 0.5, 0, 0, 0.95},
+                       {nec, -1, 1.0, 0, 0, 0.95}, {nec, -1, 1.3, 0, 0, 0.85}};
+            Color col = T(hunting ? cuff : top);
+            t.cols = {col, col, col, T(skin), T(skin), T(skin)};
+        } else {
+            t.rings = {{nec, -1, -0.35, 0, 0, 1}, {nec, -1, 0.0, 0, 0, 1}, {nec, -1, 0.5, 0, 0, 0.95}, {nec, -1, 1.0, 0, 0, 0.95}, {nec, -1, 1.3, 0, 0, 0.85}};
+            t.cols = {T(L.top == "tank" ? skin : top), T(skin), T(skin), T(skin)};
+        }
         tubes.push_back(t);
     }
+    std::vector<int> armTubes, legTubes;
     for (const char* sd : {"left", "right"}) {
         std::string s = std::string(" (") + sd + ")";
         int ua = boneNamed(n, "Upper arm" + s), fa = boneNamed(n, "Forearm" + s), th = boneNamed(n, "Thigh" + s), sh = boneNamed(n, "Shin" + s);
         if (ua >= 0 && fa >= 0) {   // an arm: from the round of the shoulder to the wrist
             Tube t; t.sides = 12;
-            t.rings = {{ua, -1, -0.04, 0, 0, 0.4}, {ua, -1, 0.0, 0, 0, 0.8}, {ua, -1, 0.07, 0, 0, 0.98}, {ua, -1, 0.17, 0, 0, 1.0}, {ua, -1, 0.3, 0, 0, 1}, {ua, -1, 0.55, 0, 0, 1},
-                       {ua, -1, 0.8, 0, 0, 0.96}, {ua, fa, 1, 0, 0.5, 0.92}, {fa, -1, 0.2, 0, 0, 1}, {fa, -1, 0.5, 0, 0, 1}, {fa, -1, 0.8, 0, 0, 0.95},
-                       {fa, -1, 1.0, 0, 0, 0.9}, {fa, -1, 1.05, 0, 0, 0.6}};
-            Color sl = L.top == "longsleeve" ? top : skin;
+            const double J = jacket ? 1.07 : 1;
+            t.rings = {{ua, -1, -0.04, 0, 0, 0.4}, {ua, -1, 0.0, 0, 0, 0.8 * J}, {ua, -1, 0.07, 0, 0, 0.98 * J}, {ua, -1, 0.17, 0, 0, 1.0 * J}, {ua, -1, 0.3, 0, 0, 1 * J}, {ua, -1, 0.55, 0, 0, 1 * J},
+                       {ua, -1, 0.8, 0, 0, 0.96 * J}, {ua, fa, 1, 0, 0.5, 0.92 * J}, {fa, -1, 0.2, 0, 0, 1 * J}, {fa, -1, 0.5, 0, 0, 1 * J}, {fa, -1, 0.8, 0, 0, 0.95 * J},
+                       {fa, -1, 1.0, 0, 0, 0.9 * (jacket ? 1.1 : 1)}, {fa, -1, 1.05, 0, 0, 0.6}};
+            Color sl = sleeves ? top : skin;
             Color upper = L.top == "tank" ? skin : top;
             t.cols = {T(upper), T(upper), T(upper), T(upper), T(upper), T(sl), T(sl), T(sl), T(sl), T(sl), T(sl), T(sl)};   // (a T-shirt's sleeve ends half way down the upper arm)
+            if (jacket) split(t, fa, 0.88);   // (the cuff)
+            if (hivis) { split(t, ua, 0.6); split(t, ua, 0.7); split(t, fa, 0.42); split(t, fa, 0.52); }
+            armTubes.push_back((int)tubes.size());
             tubes.push_back(t);
         }
         if (th >= 0 && sh >= 0) {   // a leg: from inside the hips to the ankle
             Tube t; t.sides = 12;
-            Color low = L.pants == "shorts" ? skin : pants;
+            Color low = L.pants == "shorts" && !coverall ? skin : pants;
             t.rings = {{th, -1, -0.15, 0, 0, 0.6}, {th, -1, 0.0, 0, 0, 1}, {th, -1, 0.3, 0, 0, 1}, {th, -1, 0.6, 0, 0, 0.98}, {th, -1, 0.85, 0, 0, 0.95},
                        {th, sh, 1, 0, 0.5, 0.93}, {sh, -1, 0.2, 0, 0, 1}, {sh, -1, 0.45, 0, 0, 1.02}, {sh, -1, 0.75, 0, 0, 0.95}, {sh, -1, 1.0, 0, 0, 0.88},
                        {sh, -1, 1.06, 0, 0, 0.5}};
-            t.cols = {T(pants), T(pants), T(pants), T(pants), T(L.pants == "shorts" ? pants : pants), T(low), T(low), T(low), T(low), T(low)};
+            t.cols = {T(pants), T(pants), T(pants), T(pants), T(pants), T(low), T(low), T(low), T(low), T(low)};
+            if (L.feet == "wellies" || L.feet == "boots") {   // a boot's top: a ring just under the trouser leg, then the boot, wider
+                const double top0 = L.feet == "wellies" ? 0.26 : 0.74;
+                split(t, sh, top0 - 0.02); split(t, sh, top0); split(t, sh, top0 + 0.05);
+                for (auto& r : t.rings)
+                    if (r.a == sh && r.ta >= top0 - 1e-6 && r.ta <= 1.0 + 1e-6) r.shrink *= L.feet == "wellies" ? (r.ta < top0 + 0.01 ? 1.2 : 1.13) : 1.08;
+            }
+            if (L.pants == "cargo" && !coverall) { split(t, th, 0.38); split(t, th, 0.62); }
+            legTubes.push_back((int)tubes.size());
             tubes.push_back(t);
         }
     }
@@ -953,11 +1022,52 @@ void drawCharacterBody(const NpcDef& n, const std::vector<Matrix>& M, const Colo
         }
         return out;
     };
-    for (auto& t : tubes) {
+    for (size_t ti = 0; ti < tubes.size(); ti++) {
+        const Tube& t = tubes[ti];
+        const bool torso = ti == 0, arm = std::find(armTubes.begin(), armTubes.end(), (int)ti) != armTubes.end(),
+                   leg = std::find(legTubes.begin(), legTubes.end(), (int)ti) != legTubes.end();
         std::vector<std::vector<Vector3>> R;
         for (auto& r : t.rings) R.push_back(ringPts(r, t.sides));
         std::vector<std::vector<Color>> C;
-        for (size_t i = 0; i + 1 < R.size(); i++) C.push_back(std::vector<Color>(t.sides, t.cols[std::min(i, t.cols.size() - 1)]));
+        for (size_t i = 0; i + 1 < R.size(); i++) {
+            Color base = t.cols[std::min(i, t.cols.size() - 1)];
+            std::vector<Color> row(t.sides, base);
+            if (!tint && (torso || arm || leg)) {
+                int bi; double u;
+                where(t.rings[i], t.rings[i + 1], bi, u);
+                const NpcBone& bn = n.bones[bi];
+                const bool isTop = base.r == top.r && base.g == top.g && base.b == top.b, isPants = base.r == pants.r && base.g == pants.g && base.b == pants.b;
+                for (int k = 0; k < t.sides; k++) {
+                    double th = 2 * PI * (k + 1.0) / t.sides, cx = std::cos(th), cz = std::sin(th);   // (cz > 0: the front)
+                    Color& c = row[k];
+                    const double alongMM = u * bn.len, roundMM = th * npcBoneRadius(bn, std::clamp(u, 0.0, 1.0));
+                    if (torso && bi == che && isTop) {
+                        if (hivis && ((u > 0.24 && u < 0.31) || (u > 0.5 && u < 0.57))) c = reflect;   // two bands round the body
+                        else if (hivis && u > 0.31 && std::fabs(std::fabs(cx) - 0.45) < 0.12) c = reflect;   // braces over the shoulders, front and back
+                        else if ((hunting || coverall) && u > 0.6 && u < 0.7 && cz > 0.5 && std::fabs(cx) > 0.22 && std::fabs(cx) < 0.62 && (hunting || cx > 0)) c = shade(top, 0.78f);   // chest pocket flaps
+                        else if (camoTop) c = camo(top, bi, alongMM, roundMM);
+                    }
+                    if (torso && (jacket && !coverall ? (bi == pel && u > 0.25) : false) && hunting && cz > 0.55 && std::fabs(cx) > 0.25 && std::fabs(cx) < 0.7) c = shade(top, 0.8f);   // the hand-warmer pockets
+                    if (torso && camoTop && bi == pel && isTop) c = camo(top, bi, alongMM, roundMM);
+                    if (torso && jacket && isTop && cz > 0.995 && !hivis) c = shade(top, hunting ? 0.62f : 0.7f);   // the zip down the front
+                    if (torso && hivis && isTop && cz > 0.995) c = shade(top, 0.8f);
+                    if (arm && isTop) {
+                        if (jacket && u > 0.88 && n.bones[bi].name.rfind("Forearm", 0) == 0) c = cuff;   // the cuff
+                        else if (hivis && ((n.bones[bi].name.rfind("Upper arm", 0) == 0 && u > 0.6 && u < 0.7) || (n.bones[bi].name.rfind("Forearm", 0) == 0 && u > 0.42 && u < 0.52))) c = reflect;
+                        else if (camoTop) c = camo(top, bi, alongMM, roundMM);
+                    }
+                    if (leg) {
+                        const bool shin = n.bones[bi].name.rfind("Shin", 0) == 0;
+                        const double top0 = L.feet == "wellies" ? 0.26 : 0.74;
+                        if (shin && L.feet != "shoes" && u > top0) c = u < top0 + 0.05 ? shade(boot, L.feet == "wellies" ? 0.8f : 1.0f) : boot;   // the boot (its top a little darker)
+                        else if (isPants && L.pants == "camo" && !coverall) c = camo(pants, bi, alongMM, roundMM);
+                        else if (isPants && L.pants == "cargo" && !shin && u > 0.38 && u < 0.62 && cz < 0.6 && cz > -0.6 && std::fabs(cx) > 0.75) c = shade(pants, 0.8f);   // the thigh pockets
+                        else if (isPants && coverall && shin && u > 0.08 && u < 0.3 && cz > 0.5) c = shade(pants, 0.85f);   // knee pads
+                    }
+                }
+            }
+            C.push_back(row);
+        }
         emitGrid(R, C, B);
     }
     rlDisableBackfaceCulling();   // (a mirrored frame turns the winding round: the shader lights either side)

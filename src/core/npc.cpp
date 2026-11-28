@@ -411,6 +411,11 @@ std::string npcToJson(const NpcDef& n) {
                      {"hairColor", L.hairColor}, {"top", L.top}, {"topColor", L.topColor}, {"pants", L.pants}, {"pantsColor", L.pantsColor},
                      {"shoes", L.shoes}, {"belt", L.belt}, {"hat", L.hat}, {"headphones", L.headphones}, {"glasses", L.glasses},
                      {"beltColor", L.beltColor}, {"hatColor", L.hatColor}, {"headphonesColor", L.headphonesColor}, {"glassesColor", L.glassesColor}};
+        const CharLook d;
+        if (L.feet != d.feet) o["look"]["feet"] = L.feet;
+        if (L.hatStyle != d.hatStyle) o["look"]["hatStyle"] = L.hatStyle;
+        if (L.glassesStyle != d.glassesStyle) o["look"]["glassesStyle"] = L.glassesStyle;
+        if (!L.lensColor.empty()) o["look"]["lensColor"] = L.lensColor;
     }
     return o.dump(1);
 }
@@ -461,10 +466,23 @@ bool npcFromJson(const std::string& text, NpcDef& out, std::string* err) {
         L.belt = flag("belt", d.belt); L.hat = flag("hat", d.hat); L.headphones = flag("headphones", d.headphones); L.glasses = flag("glasses", d.glasses);
         L.beltColor = str(j, "beltColor", d.beltColor); L.hatColor = str(j, "hatColor", d.hatColor);
         L.headphonesColor = str(j, "headphonesColor", d.headphonesColor); L.glassesColor = str(j, "glassesColor", d.glassesColor);
+        L.feet = str(j, "feet", d.feet); L.hatStyle = str(j, "hatStyle", d.hatStyle);
+        L.glassesStyle = str(j, "glassesStyle", d.glassesStyle); L.lensColor = str(j, "lensColor", "");
     }
     n.model = str(o, "model", "");
     out = n;
     return true;
+}
+
+std::string npcLensColor(const CharLook& L) {
+    const std::string& c = L.lensColor;
+    if (c == "clear") return "#dce8f040";
+    if (!c.empty()) return c;
+    const std::string& st = L.glassesStyle;
+    if (st == "aviator") return "#4b5646";
+    if (st == "shooting") return "#e8b41cb8";   // (yellow, see-through: they brighten the target)
+    if (st == "square" || st == "safety") return "#dce8f040";
+    return L.glassesColor;
 }
 
 bool npcCoreBone(const std::string& name) {
@@ -506,12 +524,17 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
         auto& ua = I(("Upper arm " + s).c_str()); auto& fa = I(("Forearm " + s).c_str()); auto& hd = I(("Hand " + s).c_str());
         auto& th = I(("Thigh " + s).c_str()); auto& sh = I(("Shin " + s).c_str()); auto& ft = I(("Foot " + s).c_str());
         if (fem) { ua.side *= 0.9; th.side *= 1.05; }
-        ua.color = L.top == "longsleeve" ? L.topColor : L.skin;
-        fa.color = L.top == "longsleeve" ? L.topColor : L.skin;
+        const bool sleeves = L.top != "tshirt" && L.top != "tank";   // (long sleeves, and every jacket)
+        ua.color = L.top == "tank" ? L.skin : L.topColor;
+        fa.color = sleeves ? L.topColor : L.skin;
         hd.color = L.skin;
-        th.color = L.pantsColor;
-        sh.color = L.pants == "shorts" ? L.skin : L.pantsColor;
+        const std::string& legs = L.top == "coveralls" ? L.topColor : L.pantsColor;   // (coveralls: one piece, top to ankles)
+        th.color = legs;
+        sh.color = L.pants == "shorts" && L.top != "coveralls" ? L.skin : legs;
+        if (L.feet != "shoes") sh.color = L.shoes;   // (boots over the shin)
         ft.color = L.shoes;
+        if (L.feet == "wellies") { ft.r0 *= 1.14; ft.r1 *= 1.12; ft.width *= 1.08; }   // (rubber boots: rounder and bigger than shoes)
+        if (L.feet == "boots") { ft.r0 *= 1.08; ft.r1 *= 1.06; }
         fa.r0 *= 1.12; fa.r1 *= 1.05;   // (fuller forearms: they read as sticks)
         hd.len = 88 * H;   // the palm: the fingers carry on from its end
         hd.twist = (std::string(sd) == "left" ? 1 : -1) * HAND_TWIST;   // the palm toward the thigh
@@ -588,14 +611,17 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
         if (L.hair == "bun") add("Head", piece("Bun", 0.86, 0, -hr * 0.8, 70, 34, 34, -50, 0, hc, "ball"));
     }
     // extras
-    if (L.belt) {
+    if (L.belt && (L.top == "tshirt" || L.top == "tank" || L.top == "longsleeve")) {   // (0.9.6: under a jacket or coveralls it doesn't show)
         const NpcBone& pv = I("Pelvis");
         // hugging the body at the waist: its thickness there, a little out (the body is a rounded square across)
         double rw = npcBoneRadius(pv, 0.72) / H;
         add("Pelvis", piece("Belt", 0.66, 0, 0, 30, rw * 1.04 + 2, rw * 1.04 + 2, 0, 0, L.beltColor, "cylinder", pv.width, pv.depth));
         add("Pelvis", piece("Buckle", 0.76, 0, rw * pv.depth * 1.04 + 1, 6, 14, 14, 90, 0, "#b8a46a", "box", 1.3, 1));
     }
-    if (L.hat) {
+    if (L.hat && L.hatStyle == "beanie") {   // a knitted beanie: snug over the crown, a folded cuff round the brow
+        add("Head", piece("Beanie", 0.5, 0, -hr * 0.06, head.len / H * 0.62, hr + 9, hr + 6, -6, 0, L.hatColor, "ball", head.width * 1.03, 1.0));
+        add("Head", piece("Beanie cuff", 0.6, 0, -hr * 0.05, 26, hr + 10, hr + 10, -6, 0, L.hatColor, "cylinder", head.width * 1.03, 1.0));
+    } else if (L.hat) {
         add("Head", piece("Cap", 0.3, 0, -hr * 0.12, head.len / H * 0.78, hr + 14, hr + 14, 0, 0, L.hatColor, "ball", head.width * 1.04, 1.0));
         add("Head", piece("Cap brim", 0.62, 0, hr * 0.78, 70, 62, 52, 98, 0, L.hatColor, "box", 1.45, 0.1));
     }
@@ -624,31 +650,100 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
             prev = (int)n.bones.size() - 1; prevAng = ang;
         }
     }
-    if (L.glasses) {   // sunglasses: two lenses in front of the eyes, a bridge, and arms back along the head to the ears
+    if (L.glasses) {   // glasses (0.9.6: styles): lenses in front of the eyes, a bridge, and arms back along the head to the ears
+        const std::string& st = L.glassesStyle;
+        const std::string lens = npcLensColor(L);
+        const bool wrap = st == "shooting" || st == "safety";
         // a piece from p to q, given in the head's frame (x right, y up from the head's start, z forward; before height)
-        auto between = [&](const char* name, double x0, double y0, double z0, double x1, double y1, double z1, double r, const char* shape, double w, double dpt) {
+        // (for a box: `w` is its size across the way it runs (up, for one running sideways), `dpt` its thickness)
+        auto between = [&](const char* name, double x0, double y0, double z0, double x1, double y1, double z1, double r, const char* shape, double w, double dpt,
+                           const std::string& col) {
             double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, l = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (l < 1e-6) return;
             double bend = std::asin(std::clamp(dz / l, -1.0, 1.0)) * 57.2957795, turn = std::atan2(dx, dy) * 57.2957795;
-            add("Head", piece(name, y0 / (head.len / H), x0, z0, l, r, r, bend, turn, L.glassesColor, shape, w, dpt));
+            add("Head", piece(name, y0 / (head.len / H), x0, z0, l, r, r, bend, turn, col, shape, w, dpt));
         };
+        const std::string& fc = L.glassesColor;
         // (0.9.3: the lenses round the eyes where they are now, clear of the face; the arms along the side of the head,
         // just off it, to rest on the tops of the ears; they went into them)
-        const double Lh = head.len / H, y = 0.567 * Lh, ex = 0.33 * hw, lw = std::clamp(ex - 6, 12.0, 22.0);   // lens half-width
+        const double Lh = head.len / H, ex = 0.33 * hw;
+        double lw = std::clamp(ex - 6, 12.0, 22.0), lh = lw / 1.15, y = 0.567 * Lh;   // lens half-width, half-height, its middle's height
+        if (st == "aviator") { lw *= 1.12; lh = lw * 0.9; y -= 3; }
+        if (st == "square") { lw *= 1.06; lh = lw * 0.66; }
+        if (wrap) { lw *= 1.05; lh = lw * (st == "safety" ? 1.0 : 0.92); y -= 1; }
         double zl = 0;
         for (double tt : {0.54, 0.567, 0.6}) for (int q = 0; q <= 8; q++) zl = std::max(zl, front(tt, ex - lw + 2 * lw * q / 8.0));
         zl += 3;   // (in front of the brow and cheeks behind the lenses; 0.9.5: not the nose's tip, the bridge rests on the nose)
+        double armX = ex + lw, armZ = zl;   // where each arm leaves the front
+        if (!wrap) {
+            for (int s : {-1, 1}) {
+                const char* ln = s < 0 ? "Lens (left)" : "Lens (right)";
+                const double cx = s * ex;
+                if (st == "sun") {   // round and dark: a short wide cylinder facing forward (as before 0.9.6)
+                    add("Head", piece(ln, y / Lh, cx, zl - 2, 4, lw / 1.15, lw / 1.15, 90, 0, lens, "cylinder", 1.15, 1));
+                    continue;
+                }
+                // the lens: a thin plate (an oval for aviators, a rounded oblong for square frames), then a rim round it
+                if (st == "square") add("Head", piece(ln, y / Lh, cx, zl - 1, 2, lh * 0.92, lh * 0.92, 90, 0, lens, "box", lw / lh, 1));
+                else add("Head", piece(ln, (y - 1.5) / Lh, cx, zl - 1, 2, lh, lh, 90, 0, lens, "cylinder", lw / lh, 1));
+                const int NR = 18;
+                std::vector<std::array<double, 2>> P;
+                for (int q = 0; q <= NR; q++) {
+                    double th = 2 * 3.14159265358979 * q / NR, c = std::cos(th), sn = std::sin(th);
+                    double px, py;
+                    if (st == "square") {   // a superellipse: nearly square corners, softened
+                        px = (c < 0 ? -1 : 1) * std::pow(std::fabs(c), 0.35) * lw; py = (sn < 0 ? -1 : 1) * std::pow(std::fabs(sn), 0.35) * lh;
+                    } else {   // the aviator's teardrop: fuller low and to the outside
+                        px = c * lw; py = sn * lh;
+                        if (sn < 0) { py *= 1.12; px += s * 0.12 * lw * -sn * (c * s > 0 ? 1 : 0.3); }
+                        py -= 1.5;
+                    }
+                    P.push_back({cx + px, y + py});
+                }
+                const double rr = st == "square" ? 2.1 : 1.2;
+                for (int q = 0; q < NR; q++)
+                    between(s < 0 ? "Glasses rim (left)" : "Glasses rim (right)", P[q][0], P[q][1], zl, P[q + 1][0], P[q + 1][1], zl, rr, "cylinder", 1, 1, fc);
+            }
+            {   // the bridge: over the nose at its height, from lens to lens
+                double zb = std::max(zl, front((y + 6) / Lh, 0) + 2.5);
+                const double br = st == "square" ? 2.1 : st == "aviator" ? 1.3 : 2.4;
+                between("Glasses bridge (left)", -(ex - lw) - 3, y + 6, zl, 0, y + 6, zb, br, "cylinder", 1, 1, fc);
+                between("Glasses bridge (right)", 0, y + 6, zb, (ex - lw) + 3, y + 6, zl, br, "cylinder", 1, 1, fc);
+                if (st == "aviator")   // and the brow bar straight across the tops
+                    between("Glasses brow bar", -(ex - lw * 0.55), y + lh - 1, zl + 0.5, ex - lw * 0.55, y + lh - 1, zl + 0.5, 1.1, "cylinder", 1, 1, fc);
+            }
+        } else {   // one wrap-round lens across both eyes, clear of the face, curving back toward the temples
+            const double X = ex + lw + 5;
+            auto faceZ = [&](double x) { double z = -1e9; for (double tt : {0.53, 0.567, 0.6, 0.63}) z = std::max(z, front(tt, x)); return z; };
+            const double zEdge = faceZ(X) + 4, zMid = zl + 1.5;
+            const double kc = (zMid - zEdge) / (X * X);
+            const int NW = 12;
+            std::vector<std::array<double, 2>> W;   // x, z along the lens
+            for (int q = 0; q <= NW; q++) {
+                double x = -X + 2 * X * q / NW, z = zMid - kc * x * x;
+                if (std::fabs(x) > 12) z = std::max(z, faceZ(x) + 3.5);   // (clear of the brow and cheeks; the nose sits in a notch)
+                W.push_back({x, z});
+            }
+            for (int q = 0; q < NW; q++) {   // strips of the lens, each running sideways (a little past its neighbours, no gaps): its height across, 1.6 mm thick
+                double dx = W[q + 1][0] - W[q][0], dz = W[q + 1][1] - W[q][1], l = std::hypot(dx, dz), e = 0.8 / l;
+                between("Lens", W[q][0] - dx * e, y - lh * 0.1, W[q][1] - dz * e, W[q + 1][0] + dx * e, y - lh * 0.1, W[q + 1][1] + dz * e, 1.0, "box", lh * 0.9, 0.8, lens);
+            }
+            const double tr = st == "safety" ? 2.6 : 1.6;   // the frame along the top
+            for (int q = 0; q < NW; q++)
+                between("Glasses frame", W[q][0], y + lh * 0.82, W[q][1] + 0.4, W[q + 1][0], y + lh * 0.82, W[q + 1][1] + 0.4, tr, "cylinder", 1, 1, fc);
+            armX = X; armZ = W[0][1];
+        }
         for (int s : {-1, 1}) {
-            // a lens: a short wide cylinder facing forward (its width across, a little less tall)
-            add("Head", piece(s < 0 ? "Lens (left)" : "Lens (right)", y / Lh, s * ex, zl - 2, 4, lw / 1.15, lw / 1.15, 90, 0, L.glassesColor, "cylinder", 1.15, 1));
-            // the arm: from the lens's outer edge round the side of the head, off the skin and the hair, to the ear's top
+            // the arm: from the front's outer edge round the side of the head, off the skin and the hair, to the ear's top
             double ex2, ey2, ez2;
             npcEarTop(head, s, (L.hair == "none" || L.hair == "buzz" ? 2.0 : 5.5) * H, ex2, ey2, ez2);
             ex2 /= H; ey2 /= H; ez2 /= H;
-            std::vector<std::array<double, 3>> path = {{s * (ex + lw), y + 4, zl}};
+            const double ay = wrap ? y + lh * 0.6 : y + 4;
+            std::vector<std::array<double, 3>> path = {{s * armX, ay, armZ}};
             const double clear = (L.hair == "none" || L.hair == "buzz" ? 2.5 : 6.0) * H;
             for (int q = 0; q <= 4; q++) {   // round the temple, its height easing down to the ear's top
                 double ang = s * (0.95 + (1.5707963 + 0.05 - 0.95) * q / 4.0);
-                double tt = (y + 4 + (ey2 - y - 4) * q / 5.0) / Lh;
+                double tt = (ay + (ey2 - ay) * q / 5.0) / Lh;
                 double px, pz;
                 npcHeadPoint(head, tt, ang, px, pz);
                 double r = std::hypot(px, pz);
@@ -656,14 +751,14 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
             }
             path.push_back({ex2, ey2, ez2});
             path.push_back({ex2 - s * 0.5, ey2 - 9, ez2 - 8});   // (and down behind the ear a little)
+            const double ar = st == "safety" ? 3.0 : st == "aviator" ? 1.4 : 2.4;
             for (size_t q = 0; q + 1 < path.size(); q++)
                 between(q == 0 ? (s < 0 ? "Glasses hinge (left)" : "Glasses hinge (right)") : (s < 0 ? "Glasses arm (left)" : "Glasses arm (right)"),
-                        path[q][0], path[q][1], path[q][2], path[q + 1][0], path[q + 1][1], path[q + 1][2], 2.4, "cylinder", 1, 1);
-        }
-        {   // the bridge: over the nose at its height, from lens to lens
-            double zb = std::max(zl, front((y + 6) / Lh, 0) + 2.5);
-            between("Glasses bridge (left)", -(ex - lw) - 3, y + 6, zl, 0, y + 6, zb, 2.4, "cylinder", 1, 1);
-            between("Glasses bridge (right)", 0, y + 6, zb, (ex - lw) + 3, y + 6, zl, 2.4, "cylinder", 1, 1);
+                        path[q][0], path[q][1], path[q][2], path[q + 1][0], path[q + 1][1], path[q + 1][2], ar, "cylinder", 1, 1, fc);
+            if (st == "safety")   // side shields: clear plates along the first stretch of the arm, as tall as the lens
+                for (size_t q = 0; q < 2 && q + 1 < path.size(); q++)
+                    between(s < 0 ? "Side shield (left)" : "Side shield (right)", path[q][0], path[q][1] - lh * 0.75, path[q][2], path[q + 1][0], path[q + 1][1] - lh * 0.75,
+                            path[q + 1][2], 1.0, "box", lh * 0.8, 0.8, lens);
         }
     }
     // the joints as you turned them (the rotation rings): each body bone keeps its bend, turn and twist

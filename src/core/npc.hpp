@@ -39,13 +39,20 @@ struct CharLook {
     std::string skin = "#c8a088", eyes = "#4a6a8a";
     std::string hair = "short";   // none, buzz, short, long, ponytail, bun
     std::string hairColor = "#3b2a1e";
-    std::string top = "tshirt";   // longsleeve, tshirt, tank
+    std::string top = "tshirt";   // longsleeve, tshirt, tank; jackets (0.9.6): hunting (blaze orange), hivis (reflective bands), camo, coveralls (one piece, top and legs)
     std::string topColor = "#4f5d52";
-    std::string pants = "long";   // long, shorts
+    std::string pants = "long";   // long, shorts, camo, cargo (pockets on the thighs)
     std::string pantsColor = "#3a3f36", shoes = "#26231f";
     bool belt = true, hat = false, headphones = true, glasses = false;
     std::string beltColor = "#2a2420", hatColor = "#4a5240", headphonesColor = "#3a4038", glassesColor = "#1c1e22";
+    // 0.9.6 (JSON only when not the default: older characters look the same)
+    std::string feet = "shoes";        // shoes, wellies (rubber boots to under the knee), boots (work boots over the ankle); colour `shoes`
+    std::string hatStyle = "cap";      // cap, beanie
+    std::string glassesStyle = "sun";  // sun (round, dark), aviator, square (clear lenses), shooting (one wrap-round tinted lens), safety (clear, side shields)
+    std::string lensColor;             // "" = the style's own (sun: the frame's colour); "clear"; or #rrggbb
 };
+// The lens colour a look's glasses get (#rrggbbaa: clear ones are see-through)
+std::string npcLensColor(const CharLook& L);
 
 struct NpcDef {
     std::string name = "New NPC";

@@ -17,9 +17,10 @@
 
 // ---------------------------------------------------------------- small helpers
 Color hexColor(const std::string& h, Color def) {
-    if (h.size() != 7 || h[0] != '#') return def;
+    if ((h.size() != 7 && h.size() != 9) || h[0] != '#') return def;
     unsigned v = 0;
     if (std::sscanf(h.c_str() + 1, "%x", &v) != 1) return def;
+    if (h.size() == 9) return Color{(unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v};   // (#rrggbbaa: see-through)
     return Color{(unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v, 255};
 }
 std::string colorHex(const float c[3]) {
