@@ -24,6 +24,7 @@ const char* malfName(Malf m) {
     case Malf::FailureToReturn: return "Failure to return to battery";
     case Malf::LightStrike: return "Light strike";
     case Malf::FailureToCock: return "Failure to cock";
+    case Malf::LugsSheared: return "Locking lugs sheared";
     default: return "";
     }
 }
@@ -36,6 +37,7 @@ const char* malfAdvice(Malf m) {
     case Malf::FailureToReturn: return "The breech stopped short of closing. The spring is too weak for the friction, or something is in the way.";
     case Malf::LightStrike: return "The striker or hammer reached the primer too slowly to fire it. Use a stronger spring or a longer run.";
     case Malf::FailureToCock: return "The trigger was pulled but the hammer or striker was already down. The breech didn't open far enough to cock it: lower Firing > Cocks after, or let the breech travel further. (An open bolt: it didn't come back far enough for the sear to catch it. Lower Sear catches at, or let it travel further.)";
+    case Malf::LugsSheared: return "The shot pushed harder than the bolt's locking lugs could hold, and they sheared off: the bolt blew back. Make the lugs longer, wider or taller, add more of them, or make the bolt from a stronger material (Bolt tab).";
     default: return "";
     }
 }

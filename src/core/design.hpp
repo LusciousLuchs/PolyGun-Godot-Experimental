@@ -87,7 +87,7 @@ struct MagGen {
 
 // A carve: a cutter of some shape pushed into a part from any direction, to some depth. Subtractive only.
 struct CarveDef {
-    std::string shape = "circle";        // circle, half (half circle), rect, tri
+    std::string shape = "circle";        // circle, half (half circle), rect, tri, cove (a square corner less the circle through it: rounds an edge over)
     V2 at;                               // where the cutter enters, side view (design mm)
     double atZ = 0;                      // ...and at what depth, relative to the part's centre (mm, + = near side)
     double dx = 0, dy = 0, dz = -1;      // the way the cutter goes in (x forward, y down, z toward the near side)
@@ -177,8 +177,28 @@ struct BodyDef {
     bool fcg = false;                    // marked as the fire control group: the built-in trigger, sear and hammer/striker
                                          // live here (with the selector's positions in the breech's settings)
     bool rollOn = false;                 // rotates about the bore (rotating bolt)
-    double rollMin = 0, rollMax = 90;    // degrees
+    double rollMin = 0, rollMax = 90;    // degrees (the throw: rollMax - rollMin; 90 a Mauser, 60 a Lee-Enfield)
     double handle = 0;                   // bolt handle length, mm
+    // (0.9.7) a turning bolt's locking lugs, designed: they're drawn on it and they lock it. A lug has to turn through its
+    // own width to leave its seat, so wide lugs need a long turn (more than the throw: it never opens); their size against
+    // the cartridge's push decides whether they hold (too small: they shear on the shot). JSON "lugs" only when on.
+    struct Lugs {
+        bool on = false;
+        int count = 2;                   // spaced evenly round the bolt
+        double length = 9, height = 3;   // mm along the bolt, mm standing out from it
+        double width = 45;               // degrees round the bolt each one covers
+        double at = 2;                   // mm back from the bolt's front (or its back, rear lugs)
+        bool rear = false;               // at the back of the bolt (a Lee-Enfield) instead of its head
+        double angle = 0;                // degrees round the bolt the first sits at when locked (0: toward you)
+        std::string color;               // "" = the bolt's own
+    } lugs;
+    // its handle (the built-in one, `handle` mm long), drawn as chosen. JSON "handleLook" only when not the defaults
+    std::string handleShape = "straight"; // straight, bent (down at the end), swept (back toward the stock), flat (a butter knife)
+    std::string handleKnob = "ball";      // ball, pear, flat, none
+    double handleAt = 0.78;               // where along the bolt (0 its back, 1 its front)
+    double handleRest = 20;               // degrees below level, the bolt turned shut
+    double knobSize = 0;                  // mm across (0: from the handle's length)
+    std::string handleColor;              // "" = the old brass look
     bool magazine = false;               // a magazine: removable (rides in a magwell joint), or built in (magFixed)
     bool magFixed = false;               // built in: part of the gun and loaded in place (internal box, tube, anything)
     std::vector<V2> roundPath;           // how rounds sit inside (design coords, mm), from the feed end inward; empty = automatic
@@ -674,6 +694,19 @@ bool designFromJson(const std::string& text, Design& out, std::string* err = nul
 double groundLevelMM(const Design& d);
 // How far (degrees) a turning bolt turns from shut before its lugs are free and it can be drawn back
 double boltUnlockDeg(const BodyDef& d);
+double materialStrengthMPa(const std::string& material);   // what it takes before it gives (yield, roughly)
+// A turning bolt's lugs against a shot: how many times stronger they are than the push they hold (< 1: they shear).
+// 0 when it has no designed lugs. `why`: what decides it, in words.
+double lugStrength(const Design& d, const BodyDef& bolt, std::string* why = nullptr);
+// The ways a bolt can open (the Bolt tab's "How it locks"), made from the parts you have: a turning bolt (lift the
+// handle, then pull), a straight pull with a turning head (a bolt body with the handle drives the head round by a cam
+// as it's pulled: Steyr-Mannlicher, Schmidt-Rubin), a straight pull with a tilting bolt (the bolt's back drops behind
+// a shoulder; pulling lifts it out first: Lee Navy). Returns "" or what stopped it.
+std::string makeTurnBolt(Design& d, int bolt);
+std::string makeStraightPull(Design& d, int bolt, double camLen = 16);
+std::string makeTiltingBolt(Design& d, int bolt, double rise = 2.5);
+std::string boltActionKind(const Design& d, int bolt);     // "turn", "straight", "tilt", "fixed", "slide"
+
 
 // Barrels: where a barrel part's chamber mouth and muzzle are (design mm), and the firing system kept in step with the
 // barrels drawn: the first is the breech's chamber, the rest its further chambers, each with its own cartridge.

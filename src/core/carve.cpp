@@ -48,6 +48,12 @@ std::vector<V2> shape2D(const CarveDef& c, int segs) {
     std::vector<V2> o;
     if (c.shape == "rect") o = {{-a, -b}, {a, -b}, {a, b}, {-a, b}};
     else if (c.shape == "tri") o = {{-a, -b}, {a, -b}, {0, b}};
+    else if (c.shape == "cove") {  // (0.9.8) the space between a corner of the square and the circle through it: cut into an
+        // edge it rounds it over. The square's corner is at +u +v; the arc is the circle round the opposite corner.
+        int n = std::max(6, segs / 3);
+        o.push_back({a, b});
+        for (int i = 0; i <= n; i++) { double t = PI_ / 2 * i / n; o.push_back({-a + 2 * a * std::cos(t), -b + 2 * b * std::sin(t)}); }
+    }
     else if (c.shape == "half") {  // flat side along u at the bottom, round over the top
         int n = std::max(4, segs / 2);
         for (int i = 0; i <= n; i++) { double t = PI_ * i / n; o.push_back({a * std::cos(t), -b + 2 * b * std::sin(t)}); }
@@ -59,18 +65,27 @@ std::vector<V2> shape2D(const CarveDef& c, int segs) {
 
 double leadIn(const CarveDef& c) { return 0.3 + 0.5 * std::max(c.w, c.h); }
 
-Prism prism(const CarveDef& c, const BodyDef& b) {
+static Prism prismOf(const CarveDef& c, const BodyDef& b, const std::vector<V2>& shape) {
     P3 u, v, d;
     frame(c, u, v, d);
     double lead = leadIn(c), deep = c.depth > 0 ? c.depth : 2000.0;
     P3 s = P3{c.at.x, c.at.y, b.z + c.atZ} - d * lead;
     Prism p;
-    for (auto& q : shape2D(c)) {
+    for (auto& q : shape) {
         P3 a = s + u * q.x + v * q.y;
         p.lo.push_back(a);
         p.hi.push_back(a + d * (lead + deep));
     }
     return p;
+}
+Prism prism(const CarveDef& c, const BodyDef& b) { return prismOf(c, b, shape2D(c)); }
+std::vector<Prism> prisms(const CarveDef& c, const BodyDef& b) {
+    if (c.shape != "cove") return {prism(c, b)};
+    // (concave: cut as convex wedges fanned from the square's corner, each a prism the cutting and the physics take as is)
+    auto o = shape2D(c);
+    std::vector<Prism> out;
+    for (size_t i = 1; i + 1 < o.size(); i++) out.push_back(prismOf(c, b, {o[0], o[i], o[i + 1]}));
+    return out;
 }
 
 std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c) {
@@ -381,7 +396,7 @@ std::vector<Slice> slices(const BodyDef& b, int maxSlices) {
         return out;
     }
     std::vector<Prism> P;
-    for (auto& c : b.carves) P.push_back(prism(c, b));
+    for (auto& c : b.carves) for (auto& q : prisms(c, b)) P.push_back(q);
     double t = std::max(0.5, b.thick), zA = b.z - t / 2, zB = b.z + t / 2;
     double ox0 = 1e9, oy0 = 1e9, ox1 = -1e9, oy1 = -1e9;
     for (auto& p : b.pts) { ox0 = std::min(ox0, p.x); oy0 = std::min(oy0, p.y); ox1 = std::max(ox1, p.x); oy1 = std::max(oy1, p.y); }

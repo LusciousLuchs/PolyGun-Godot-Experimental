@@ -6,6 +6,7 @@
 #include "app/usertex.hpp"
 #include "app/pieces.hpp"
 #include "kits.hpp"
+#include "scale.hpp"
 #include "app/app.hpp"
 #include "app/scaletool.hpp"
 #include "app/meshtool.hpp"
@@ -66,18 +67,20 @@ static void loadDesign(const Design& nd, const std::string& msg) {
 
 // ---------------------------------------------------------------- carves
 static bool shapeButtons(std::string& shape) {
-    static const char* keys[] = {"circle", "half", "rect", "tri"};
-    static const char* names[] = {ICON_FA_CIRCLE " Circle", ICON_FA_CIRCLE_HALF_STROKE " Half", ICON_FA_SQUARE " Rect", ICON_FA_PLAY " Tri"};
+    static const char* keys[] = {"circle", "half", "rect", "tri", "cove"};
+    static const char* names[] = {ICON_FA_CIRCLE " Circle", ICON_FA_CIRCLE_HALF_STROKE " Half", ICON_FA_SQUARE " Rect", ICON_FA_PLAY " Tri", ICON_FA_BEZIER_CURVE " Round-over"};
     float w = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4;
     bool ch = false;
-    for (int i = 0; i < 4; i++) {
-        if (i) ImGui::SameLine();
-        if (accentButton(names[i], shape == keys[i], {w, 0})) { if (shape != keys[i]) ch = true; shape = keys[i]; }
+    for (int i = 0; i < 5; i++) {
+        if (i && i != 4) ImGui::SameLine();
+        if (accentButton(names[i], shape == keys[i], {i == 4 ? -1.f : w, 0})) { if (shape != keys[i]) ch = true; shape = keys[i]; }
+        if (i == 4 && tipHover()) ImGui::SetTooltip("The space between a square's corner and the circle through it (a fillet's opposite).\n"
+                                                    "Put it on an edge to round the edge over; Turn picks which corner it takes.");
     }
     return ch;
 }
 static const char* shapeName(const std::string& s) {
-    return s == "half" ? "Half circle" : s == "rect" ? "Rectangle" : s == "tri" ? "Triangle" : "Circle";
+    return s == "half" ? "Half circle" : s == "rect" ? "Rectangle" : s == "tri" ? "Triangle" : s == "cove" ? "Round-over" : "Circle";
 }
 // The Carve tool's own settings: what the next cut will be.
 static void carveToolPanel() {
@@ -812,6 +815,8 @@ static void motionSection(BodyDef& b) {
         else if (j.type == "pin") line = a ? "Turns on a pin in " + other : other + " turns on a pin in it";
         else if (j.type == "spring") line = "A spring to " + other;
         else if (j.type == "magwell") line = a ? "Sits in a magazine well in " + other : "Holds " + other + " (magazine well)";
+        else if (j.type == "cam") line = a ? "Turned by a cam in " + other : "Turns " + other + " with a cam";
+        else if (j.type == "lug") line = a ? TextFormat("Locked to %s until turned %.0f\xc2\xb0", other.c_str(), j.unlock) : other + " locks into it";
         else line = "A " + j.type + " with " + other;
         any = true;
         ImGui::PushID(ji);
@@ -879,6 +884,61 @@ static void motionSection(BodyDef& b) {
         return;
     }
     if (tipHover()) ImGui::SetTooltip("A spring from %s pushes it forward, back home after it moves (recoil, striker, trigger springs).", hname.c_str());
+    // (0.9.8, the owner's: rotating barrels, "parts on cam tracks that allow rotation") turning about the bore, by a
+    // cam as it slides, and locked to another part until it has turned
+    if (ImGui::Button(b.rollOn ? ICON_FA_ROTATE "  Stops turning on the bore" : ICON_FA_ROTATE "  Turns on the bore", {w2, 0})) {
+        b.rollOn = !b.rollOn;
+        if (b.rollOn && std::fabs(b.rollMax - b.rollMin) < 1) { b.rollMin = 0; b.rollMax = 20; }
+        A.nextLabel = b.rollOn ? b.name + " turns on the bore" : b.name + " stops turning";
+        commit();
+        return;
+    }
+    if (tipHover()) ImGui::SetTooltip("It can turn about the bore line (a rotating barrel, a bolt or bolt head). Then a cam can turn it as it\n"
+                                      "slides, and it can be locked to another part until it has turned.");
+    if (b.rollOn) {
+        ImGui::SameLine();
+        if (ImGui::Button(ICON_FA_BEZIER_CURVE "  Turned by a cam", {w2, 0})) {
+            JointDef j; j.type = "cam"; j.a = b.id; j.b = hid; j.p = c;
+            double th = b.rollMax - b.rollMin;
+            j.table = {{0, b.rollMin}, {-1.5, b.rollMin}, {-5, b.rollMin + th}};
+            D.joints.push_back(j); A.sel = {2, (int)D.joints.size() - 1, -1};
+            A.nextLabel = b.name + " turned by a cam";
+            commit();
+            toast(b.name + " is turned by a cam in " + hname + ": after 1.5 mm back it starts turning, fully turned at 5 mm. Change it in the cam's panel.");
+            return;
+        }
+        if (tipHover()) ImGui::SetTooltip("A cam in %s (a lug on it in a twisted slot) turns it as it slides back: a Steyr-Hahn's or a\nBeretta Px4's barrel, a straight pull's bolt head.", hname.c_str());
+        // locked to: the part it locks into until it has turned (a rotating barrel into its slide)
+        std::vector<int> cands;
+        for (int k = 0; k < (int)D.bodies.size(); k++) {
+            const BodyDef& o = D.bodies[k];
+            if (o.fixed || o.magazine || std::find(piece.begin(), piece.end(), k) != piece.end() || o.layer == "none") continue;
+            cands.push_back(k);
+        }
+        static int lockPick = -1;
+        if (!cands.empty()) {
+            if (std::find(cands.begin(), cands.end(), lockPick) == cands.end()) {
+                lockPick = cands.front();
+                for (int k : cands) if (D.breech.on && D.bodies[k].id == D.breech.breech) lockPick = k;
+            }
+            ImGui::SetNextItemWidth(w2);
+            if (ImGui::BeginCombo("##lockto", D.bodies[lockPick].name.c_str())) {
+                for (int k : cands) if (ImGui::Selectable(D.bodies[k].name.c_str(), k == lockPick)) lockPick = k;
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(ICON_FA_LOCK "  Locks to it", {w2, 0})) {
+                JointDef j; j.type = "lug"; j.a = b.id; j.b = D.bodies[lockPick].id;
+                j.unlock = std::max(3.0, std::fabs(b.rollMax - b.rollMin) * 0.75); j.blockOpen = true;
+                D.joints.push_back(j); A.sel = {2, (int)D.joints.size() - 1, -1};
+                A.nextLabel = b.name + " locks to " + D.bodies[lockPick].name;
+                commit();
+                toast(b.name + " is locked to " + D.bodies[lockPick].name + " (they move as one) until it has turned " + TextFormat("%.0f degrees.", j.unlock));
+                return;
+            }
+            if (tipHover()) ImGui::SetTooltip("Its lugs lock into the chosen part (a rotating barrel into its slide): the two move as one until\nit has turned far enough, and it only turns back once it's home.");
+        }
+    }
 }
 
 static void inspectPart(BodyDef& b) {
@@ -952,6 +1012,7 @@ static void inspectPart(BodyDef& b) {
                         pNumU("Handle length", b.handle, 1, Q::Length, -1, "Draws a bolt handle you can grab and drag on the bench. 0 for none.");
                     }
                 }
+                if (ImGui::Button(ICON_FA_KEY "  More in the Bolt tab: lugs, handle, straight pulls", {-1, 0})) gPanelTab = 5;
             }
             // the fire control group: the built-in trigger, sear and hammer or striker live in this part (new guns need
             // one, or drawn fire control), and its selector's positions
@@ -1012,10 +1073,30 @@ static void inspectPart(BodyDef& b) {
         double oldThick = b.thick;
         if (b.round) {
             carve::syncRound(b);
-            prop("Thickness", "A round part is as thick as it is wide: change its outline instead.");
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%s across (round)", fmtQ(Q::Length, b.thick).c_str());
             if (oldThick != b.thick) carve::rethick(b, oldThick);
+            // (0.9.8, the owner's: "being unable to change the thickness on tubes or cylinders is a pain") its width
+            // across, typed: the part is scaled across about its middle line (its bore, holes and cuts with it)
+            int ax = b.roundAxis == 3 ? (std::fabs(std::remainder(b.roundAxisDeg, 180.0)) > 45 ? 1 : 0) : b.roundAxis;
+            if (ax <= 1) {
+                double across = b.thick;
+                if (pNumU("Thickness", across, 0.5, Q::Length, -1, "How thick it is across (a round part is as thick as it is wide). Its bore and cuts scale with it.", 0.5) &&
+                    across > 0.2 && std::fabs(across - b.thick) > 1e-6) {
+                    const int bi = (int)(&b - &A.design.bodies[0]);
+                    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+                    for (auto& p : outlineOf(b)) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+                    double k = across / b.thick;
+                    scaleParts(A.design, {bi}, {(x0 + x1) / 2, (y0 + y1) / 2}, ax == 1 ? k : 1, ax == 0 ? k : 1, 1);
+                    BodyDef& nb = A.design.bodies[bi];
+                    double ot = nb.thick;
+                    carve::syncRound(nb);
+                    if (ot != nb.thick) carve::rethick(nb, ot);
+                    editedAny = true;
+                }
+            } else {
+                prop("Thickness", "A round part is as thick as it is wide: change its outline instead.");
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("%s across (round)", fmtQ(Q::Length, b.thick).c_str());
+            }
         } else if (pNumU("Thickness", b.thick, 1, Q::Length, -1, nullptr, 0.5)) carve::rethick(b, oldThick);
         tutAnchor("part:thickness");
         {
@@ -1599,6 +1680,20 @@ static void inspectJoint(JointDef& j) {
     }
     if (j.type == "cam") {
         pBody("Turning part", j.a, false); pBody("Cam is in", j.b, true);
+        if (j.table.size() == 3) {   // the usual shape: still, then turning, then fully turned
+            double start = -j.table[1].x, end = -j.table[2].x, turn = j.table[2].y - j.table[0].y;
+            bool ch = false;
+            ch |= pNumU("Starts turning", start, 0.5, Q::Length, -1, "How far it slides back (relative to the cam's part) before the cam starts turning it.", -500);
+            ch |= pNumU("Fully turned at", end, 0.5, Q::Length, -1, "How far back it is when it's turned all the way.", -500);
+            ch |= pNum("Turns", turn, 1, "%.0f\xc2\xb0", "How far the cam turns it.");
+            if (ch) {
+                if (std::fabs(end - start) < 0.2) end = start + (end >= start ? 0.2 : -0.2);
+                j.table = {{0, j.table[0].y}, {-start, j.table[0].y}, {-end, j.table[0].y + turn}};
+                int a = A.design.bodyIndex(j.a);
+                if (a >= 0) { BodyDef& t = A.design.bodies[a]; t.rollMax = std::max(t.rollMax, t.rollMin + turn); }
+                editedAny = true;
+            }
+        }
         std::string t;
         for (size_t i = 0; i < j.table.size(); i++) { char bb[48]; std::snprintf(bb, sizeof bb, "%s%g:%g", i ? ", " : "", j.table[i].x, j.table[i].y); t += bb; }
         static char buf[256];
@@ -1617,7 +1712,8 @@ static void inspectJoint(JointDef& j) {
         pBody("Turning part", j.a, false); pBody("Locks into", j.b, true);
         pNum("Unlocks past", j.unlock, 5, "%.0f\xc2\xb0");
         pCheck("Only locks home", j.blockOpen);
-        muted("A rule-based lock from the older examples. Real lugs welded to the bolt lock by their shape.");
+        muted("The turning part and the part it locks into move as one until it has turned past this; it only turns back once it's home.\n"
+              "(Lugs welded to a bolt also lock by their shape.)");
     }
     if (j.type == "latch") {
         pBody("Held part", j.a, false); pBody("Measured from", j.b, true);
@@ -2588,6 +2684,160 @@ static void magazineTab() {
     }
     magazineEditor(b);
 }
+// (0.9.7, the owner's: "the rotating bolt is really hard to find", "configurable lugs", "model the bolt handle",
+// "straight pulls") everything about the bolt in one place: how it opens, how far it turns, its lugs, its handle
+static void colourRow(const char* label, std::string& hex, const char* usual, const char* id) {
+    prop(label);
+    Color c = hex.empty() ? hexColor(usual) : hexColor(hex);
+    float col[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
+    ImGui::PushID(id);
+    if (ImGui::ColorEdit3("##c", col, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) { hex = colorHex(col); editedAny = true; }
+    if (!hex.empty()) { ImGui::SameLine(); if (ImGui::SmallButton("Usual")) { hex.clear(); editedAny = true; } }
+    ImGui::PopID();
+}
+static void boltTab() {
+    auto& D = A.design;
+    std::vector<int> bolts;
+    for (int i = 0; i < (int)D.bodies.size(); i++) {
+        const BodyDef& b = D.bodies[i];
+        if (b.fixed || b.magazine) continue;
+        if (b.rollOn || b.bolt || (D.breech.on && D.breech.breech == b.id)) bolts.push_back(i);
+    }
+    static std::string pickId;
+    int pick = -1;
+    if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size())
+        for (int i : bolts) if (i == A.sel.idx) pick = i;
+    if (pick < 0) for (int i : bolts) if (D.bodies[i].id == pickId) pick = i;
+    if (pick < 0) for (int i : bolts) if (D.breech.on && D.bodies[i].id == D.breech.breech) pick = i;
+    if (pick < 0 && !bolts.empty()) pick = bolts.front();
+    ImGui::Dummy({0, 4 * S()});
+    if (pick < 0) {
+        ImGui::PushFont(gFontBold, 15.0f); ImGui::TextUnformatted("No bolt"); ImGui::PopFont();
+        muted("The bolt is the part that closes the breech behind the round. Draw it, select it, and make it the bolt here.");
+        if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size() && !D.bodies[A.sel.idx].fixed) {
+            BodyDef& b = D.bodies[A.sel.idx];
+            if (ImGui::Button(TextFormat(ICON_FA_KEY "  Make %s the bolt", b.name.empty() ? "the selected part" : b.name.c_str()), {-1, 0})) {
+                b.bolt = true; D.breech.breech = b.id; editedAny = true;
+            }
+        }
+        return;
+    }
+    if (bolts.size() > 1) {
+        for (int i : bolts) {
+            const BodyDef& m = D.bodies[i];
+            if (accentButton((m.name.empty() ? m.id : m.name).c_str(), i == pick)) { pickId = m.id; A.sel = {1, i, -1}; gPickedInOutline = true; }
+            ImGui::SameLine(0, 4 * S());
+        }
+        ImGui::NewLine();
+    }
+    BodyDef& b = D.bodies[pick];
+    pickId = b.id;
+    ImGui::PushFont(gFontBold, 15.0f); ImGui::TextUnformatted((b.name.empty() ? b.id : b.name).c_str()); ImGui::PopFont();
+    if (!(A.sel.kind == 1 && A.sel.idx == pick)) { ImGui::SameLine(); if (ImGui::SmallButton("Select it")) { A.sel = {1, pick, -1}; gPickedInOutline = true; } }
+    const std::string kind = boltActionKind(D, pick);
+    // ---- how it opens
+    if (section("How it opens", true)) {
+        struct Way { const char* key; const char* label; const char* tip; };
+        const Way ways[] = {
+            {"turn", "Turning bolt", "Lift the handle to turn the bolt and free its lugs, then draw it back (a Mauser, a Lee-Enfield)."},
+            {"straight", "Straight pull, turning head", "Pull the handle straight back: it's on a bolt body whose cam turns the bolt's head to unlock it\n(a Steyr-Mannlicher 1895, a Schmidt-Rubin). Adds the bolt body."},
+            {"tilt", "Straight pull, tilting bolt", "Pull the handle straight back: an operating handle lifts the bolt's back out of a notch in the receiver,\nthen draws it back (a Lee Navy). Adds the operating handle. Anything you drew right above the bolt's back can stop it lifting."},
+            {"slide", "Slides, no lock", "It just slides (a blowback bolt, a pump's bolt): nothing locks it but what you draw."},
+        };
+        for (auto& w : ways) {
+            bool on = kind == w.key || (kind == "fixed" && std::string(w.key) == "slide");
+            if (accentButton(w.label, on, {-1, 0}) && !on) {
+                std::string err;
+                std::string id = b.id;
+                if (std::string(w.key) == "turn") err = makeTurnBolt(D, pick);
+                else if (std::string(w.key) == "straight") err = makeStraightPull(D, pick);
+                else if (std::string(w.key) == "tilt") err = makeTiltingBolt(D, pick);
+                else { makeTurnBolt(D, pick); int k = D.bodyIndex(id); if (k >= 0) D.bodies[k].rollOn = false; }
+                if (!err.empty()) toast(err);
+                A.sel = {1, D.bodyIndex(id), -1};
+                commit();
+                return;
+            }
+            if (tipHover()) ImGui::SetTooltip("%s", w.tip);
+        }
+    }
+    if (!b.rollOn && kind != "tilt") {
+        muted("It doesn't turn: give it a way to lock above, or draw what holds it.");
+    }
+    // ---- the turn
+    if (b.rollOn && section("How far it turns", true)) {
+        double deg = b.rollMax - b.rollMin;
+        if (pNum("Turn", deg, 5, "%.0f\xc2\xb0", "How far it turns from locked to open (a Mauser 90, a Lee-Enfield 60).")) { b.rollMax = b.rollMin + std::clamp(deg, 5.0, 180.0); editedAny = true; }
+        for (int q : {45, 60, 70, 90}) {
+            if (accentButton(TextFormat("%d\xc2\xb0", q), std::fabs(deg - q) < 0.5)) { b.rollMax = b.rollMin + q; editedAny = true; }
+            ImGui::SameLine(0, 4 * S());
+        }
+        ImGui::NewLine();
+        double un = boltUnlockDeg(b);
+        if (un > std::fabs(b.rollMax - b.rollMin) + 1e-6)
+            ImGui::TextColored(colBad(), "Its lugs need %.0f\xc2\xb0 to clear their seats, more than it turns: it will never open.", un);
+        else muted(TextFormat("It's free to draw back once it has turned %.0f\xc2\xb0.", un));
+    }
+    // ---- lugs
+    if (b.rollOn && section("Locking lugs", true)) {
+        if (pCheck("Design its lugs", b.lugs.on, "Lugs on the bolt that lock behind shoulders in the receiver. Their size decides how far it must turn to\n"
+                                                 "free them and whether they hold the shot. Off: it locks as if it had them (lugs drawn as parts still lock it by their shape).")) editedAny = true;
+        if (b.lugs.on) {
+            auto& L = b.lugs;
+            double n = L.count;
+            if (pNum("How many", n, 1, "%.0f", "Spaced evenly round the bolt (two on a Mauser; seven on an AR-15's bolt).")) { L.count = std::clamp((int)std::lround(n), 1, 12); editedAny = true; }
+            pNumU("Length", L.length, 0.5, Q::Length, -1, "Along the bolt.", 0.5);
+            pNumU("Height", L.height, 0.25, Q::Length, -1, "How far each stands out from the bolt.", 0.2);
+            if (pNum("Width", L.width, 1, "%.0f\xc2\xb0", "How much of the way round the bolt each covers. A lug turns through its own width to leave its seat.")) { L.width = std::clamp(L.width, 2.0, 300.0); editedAny = true; }
+            int where = L.rear ? 1 : 0;
+            prop("Where", "At the bolt's head (a Mauser), or at its back (a Lee-Enfield).");
+            if (ImGui::Combo("##lugwhere", &where, "At the head\0At the back\0")) { L.rear = where == 1; editedAny = true; }
+            pNumU(L.rear ? "From the back" : "From the front", L.at, 0.5, Q::Length, -1, "How far in from that end.", -50);
+            if (pNum("Turned round", L.angle, 5, "%.0f\xc2\xb0", "Where the first sits round the bolt when locked (0: toward you).")) editedAny = true;
+            colourRow("Colour", L.color, b.color.c_str(), "##lugcol");
+            std::string why;
+            double k = lugStrength(D, b, &why);
+            if (k >= 2) ImGui::TextColored(colGood(), "Holds %.1fx the shot's push.", k);
+            else if (k >= 1) ImGui::TextColored(colWarn(), "Holds %.1fx the shot's push: little to spare.", k);
+            else ImGui::TextColored(colBad(), "Holds only %.2fx the shot's push: they'll shear on the first shot.", k);
+            muted(why.c_str());
+            muted(TextFormat("Made of %s (the bolt's material).", materialOf(b.material).name));
+        }
+    }
+    // ---- the handle
+    int hi = pick;   // (a straight pull's handle is on its bolt body or operating handle)
+    if (kind == "straight" || kind == "tilt")
+        for (int i = 0; i < (int)D.bodies.size(); i++) if (D.bodies[i].ctrl == "handle" && (D.bodies[i].name == "Bolt body" || D.bodies[i].name == "Operating handle")) hi = i;
+    BodyDef& h = D.bodies[hi];
+    if ((h.rollOn || h.ctrl == "handle") && section("Handle", true)) {
+        if (hi != pick) muted(TextFormat("On the %s.", h.name.c_str()));
+        pNumU("Length", h.handle, 1, Q::Length, -1, "How far it reaches out from the bolt. 0: no handle.", 0);
+        if (h.handle > 0) {
+            ImGui::TextUnformatted("Shape");
+            {
+                float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+                int n = 0;
+                for (auto [key, label] : {std::pair{"straight", "Straight"}, {"bent", "Bent down"}, {"swept", "Swept back"}, {"flat", "Butter knife"}}) {
+                    if (n++ % 2) ImGui::SameLine();
+                    if (accentButton(label, h.handleShape == key, {w2, 0})) { h.handleShape = key; editedAny = true; }
+                }
+            }
+            if (h.handleShape != "flat") {
+                prop("Knob");
+                for (auto [key, label] : {std::pair{"ball", "Ball"}, {"pear", "Pear"}, {"flat", "Flat"}, {"none", "None"}}) {
+                    if (accentButton(label, h.handleKnob == key)) { h.handleKnob = key; editedAny = true; }
+                    ImGui::SameLine(0, 3 * S());
+                }
+                ImGui::NewLine();
+            }
+            pNumU("Knob size", h.knobSize, 0.5, Q::Length, -1, "Across. 0: sized to the handle.", 0);
+            double along = h.handleAt * 100;
+            if (pNum("Along the bolt", along, 1, "%.0f%%", "Where it sits: 0 at the back, 100 at the front.")) { h.handleAt = std::clamp(along / 100, 0.0, 1.0); editedAny = true; }
+            if (pNum("Hangs down", h.handleRest, 1, "%.0f\xc2\xb0", "Below level with the bolt locked.")) { h.handleRest = std::clamp(h.handleRest, -90.0, 90.0); editedAny = true; }
+            colourRow("Colour", h.handleColor, "#e2c47c", "##hcol");
+        }
+    }
+}
 static void layersTab() {
     auto& D = A.design;
     if (std::getenv("GUNSMITH_LAYERDEMO") && D.layers.empty()) {   // (screenshots) the moving parts in Internals, hidden
@@ -2748,6 +2998,7 @@ void buildPanel() {
         if (outOpen) { outlineTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         if (!D.attach.on && ImGui::BeginTabItem("Magazine", nullptr, tabFlag(4))) { ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        if (!D.attach.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         if (D.attach.on) {   // an attachment: what it is and how it mounts, instead of a firing system
             bool attOpen = ImGui::BeginTabItem("Attachment", nullptr, tabFlag(2));
             if (attOpen) { ImGui::BeginChild("##attach", {0, 0}); attachmentTab(); ImGui::EndChild(); ImGui::EndTabItem(); }

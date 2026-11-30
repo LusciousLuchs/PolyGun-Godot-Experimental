@@ -3636,6 +3636,103 @@ static void plainBoltLocks() {
     S->hand = {true, b, {0, 0}, {b->x0 - 0.08, b->y0}}; sim::run(*S, 0.5); S->hand.on = false;
     CHECK(travel(*S, "bolt") > -0.5, "and holds again");
 }
+// (0.9.7) bolts designed in the Bolt tab: the turn, the lugs, straight pulls
+static int boltIndex(const Design& d) { return d.bodyIndex(d.breech.breech); }
+static void boltDesigner() {
+    std::printf("Bolt designer: lugs, throw, straight pulls\n");
+    sim::ReliabilityOptions o; o.rounds = 15; o.stallSeconds = 20;
+    {
+        auto R = sim::runReliability(loadPreset("boltaction"), o);
+        std::printf("  (the bolt-action example: %d of %d fired, %d jams)\n", R.fired, o.rounds, R.jams);
+    }
+    {   // designed lugs, strong enough: as before
+        Design d = loadPreset("boltaction");
+        BodyDef& b = d.bodies[boltIndex(d)];
+        b.lugs.on = true; b.lugs.count = 2; b.lugs.length = 9; b.lugs.height = 3; b.lugs.width = 40;
+        double k = lugStrength(d, b);
+        auto R = sim::runReliability(d, o);
+        std::printf("  (designed lugs %.1fx strong enough: %d of %d fired, %d jams)\n", k, R.fired, o.rounds, R.jams);
+        CHECK(k > 1 && R.fired >= o.rounds - 1, "lugs strong enough for the round: it fires and cycles as before");
+    }
+    {   // tiny polymer lugs: they shear on the first shot
+        Design d = loadPreset("boltaction");
+        BodyDef& b = d.bodies[boltIndex(d)];
+        b.lugs.on = true; b.lugs.count = 1; b.lugs.length = 1; b.lugs.height = 0.5; b.lugs.width = 6; b.material = "polymer";
+        auto S = sim::build(d); sim::run(*S, 0.1);
+        sim::setKey(*S, "fire", true); sim::run(*S, 0.15);
+        std::printf("  (tiny polymer lugs %.2fx; after the shot the bolt is %.1f mm back)\n", lugStrength(d, b), travel(*S, "bolt"));
+        CHECK(S->malf == sim::Malf::LugsSheared, "lugs far too small: they shear on the shot");
+    }
+    {   // lugs wider than the throw: it can't be opened
+        Design d = loadPreset("boltaction");
+        BodyDef& b = d.bodies[boltIndex(d)];
+        b.lugs.on = true; b.lugs.width = 75; b.rollMax = b.rollMin + 60;
+        auto S = sim::build(d); sim::run(*S, 0.1);
+        auto* bb = S->find("bolt");
+        S->rollHand = {true, bb, 60 * sim::D2R}; sim::run(*S, 0.3);
+        S->hand = {true, bb, {0, 0}, {bb->x0 - 0.08, bb->y0}}; sim::run(*S, 0.5);
+        CHECK(travel(*S, "bolt") > -1, "lugs 75 degrees wide on a 60 degree turn never clear: it won't open");
+    }
+    {   // a 60 degree throw with lugs that fit it opens
+        Design d = loadPreset("boltaction");
+        BodyDef& b = d.bodies[boltIndex(d)];
+        b.lugs.on = true; b.lugs.width = 45; b.rollMax = b.rollMin + 60;
+        auto S = sim::build(d); sim::run(*S, 0.1);
+        auto* bb = S->find("bolt");
+        S->rollHand = {true, bb, 60 * sim::D2R}; sim::run(*S, 0.3);
+        S->hand = {true, bb, {0, 0}, {bb->x0 - 0.08, bb->y0}}; sim::run(*S, 0.5);
+        std::printf("  (60 degree throw, 45 degree lugs: drawn back %.1f mm)\n", -travel(*S, "bolt"));
+        CHECK(travel(*S, "bolt") < -40, "a 60 degree turn with lugs that fit it: it opens");
+    }
+    for (int kind = 0; kind < 2; kind++) {   // the straight-pull examples, made from the bolt-action by the Bolt tab's conversions
+        Design d = loadPreset(kind == 0 ? "straightpull" : "tiltpull");
+        CHECK(boltActionKind(d, d.bodyIndex("bolt")) == (kind == 0 ? "straight" : "tilt"), "the example's bolt is the kind it says");
+        Design back; designFromJson(designToJson(d), back);
+        CHECK(designToJson(back) == designToJson(d), "it saves and loads the same");
+        auto R = sim::runReliability(d, o);
+        std::printf("  (%s: %d of %d fired, %d jams%s%s)\n", kind == 0 ? "turning head" : "tilting bolt", R.fired, o.rounds, R.jams, R.note.empty() ? "" : ": ", R.note.c_str());
+        CHECK(R.fired >= o.rounds - 1 && R.jams <= 1, kind == 0 ? "the straight pull (turning head) cycles by hand" : "the straight pull (tilting bolt) cycles by hand");
+        auto S = sim::build(d); sim::run(*S, 0.1);
+        auto* bb = S->find("bolt");
+        S->hand = {true, bb, {0, 0}, {bb->x0 - 0.08, bb->y0}}; sim::run(*S, 0.5); S->hand.on = false;
+        CHECK(travel(*S, "bolt") > -1.5, "pulling the bolt itself (not its handle) doesn't open it");
+        Design t = d;   // and back to a turn bolt
+        makeTurnBolt(t, t.bodyIndex("bolt"));
+        CHECK(boltActionKind(t, t.bodyIndex("bolt")) == "turn" && t.bodies.size() == d.bodies.size() - 1, "made a turn bolt again: its body or handle part goes");
+    }
+    {   // a rotating barrel (short recoil, Steyr-Hahn): locked to the slide until the frame's cam has turned it
+        Design d = loadPreset("rotbarrel");
+        auto S = sim::build(d); sim::run(*S, 0.1);
+        auto *b = S->find("barrel"), *sl = S->find("slide");
+        sim::setKey(*S, "fire", true);
+        double sepAt = 0, maxRoll = 0;
+        for (int i = 0; i < 40; i++) {
+            sim::run(*S, 0.0005);
+            double bx = (b->x - b->x0) * 1000, sx = (sl->x - sl->x0) * 1000;
+            maxRoll = std::max(maxRoll, b->roll * 57.2958);
+            if (sepAt == 0 && sx - bx < -0.5) sepAt = -bx;
+        }
+        std::printf("  (rotating barrel: slide and barrel part after %.1f mm, the barrel turned %.0f degrees)\n", sepAt, maxRoll);
+        CHECK(sepAt > 1.4 && maxRoll > 19, "the barrel recoils locked to the slide, then the cam turns it and the slide runs on alone");
+        auto R = sim::runReliability(d, o);
+        std::printf("  (rotating barrel: %d of %d fired, %d jams)\n", R.fired, o.rounds, R.jams);
+        CHECK(R.fired >= o.rounds - 1 && R.jams <= 1, "the rotating-barrel pistol cycles itself");
+    }
+}
+// (0.9.8, the owner's: "inverted circle cuts") a round-over: a square's corner less the circle through it
+static void roundOverCut() {
+    std::printf("Round-over cut\n");
+    auto inPoly = [](const std::vector<V2>& p, V2 q) { bool in = false; for (size_t i = 0, j = p.size() - 1; i < p.size(); j = i++) if (((p[i].y > q.y) != (p[j].y > q.y)) && (q.x < (p[j].x - p[i].x) * (q.y - p[i].y) / (p[j].y - p[i].y) + p[i].x)) in = !in; return in; };
+    BodyDef b; b.pts = {{0, 0}, {100, 0}, {100, 40}, {0, 40}}; b.thick = 20; b.layer = "ABC";
+    CarveDef c; c.shape = "cove"; c.w = 20; c.h = 20; c.at = {90, 10}; c.atZ = 10; c.dz = -1; c.depth = 0;
+    b.carves.push_back(c);
+    auto S = carve::slices(b);
+    CHECK(!S.empty(), "the part is sliced for the physics");
+    if (S.empty()) return;
+    auto cut = [&](V2 q) { for (auto& cv : S[S.size() / 2].cav) if (inPoly(cv, q)) return true; return false; };
+    CHECK(cut({99, 1}) && cut({97, 3}), "the corner outside the 20 mm circle is cut away");
+    CHECK(!cut({90, 10}) && !cut({95, 15}) && !cut({99.5, 19}), "inside the circle stays solid: the edge is rounded over");
+}
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
@@ -3659,6 +3756,8 @@ int main() {
         else if (o == "furniture") furnitureTest();
         else if (o == "clips") stripperClipAnim();
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
+        else if (o == "bolts") boltDesigner();
+        else if (o == "cove") roundOverCut();
         else if (o == "career") careerEarlyIncome();
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
@@ -3678,6 +3777,8 @@ int main() {
     longRecoil();
     turnBolt();
     plainBoltLocks();
+    boltDesigner();
+    roundOverCut();
     physicalLugs();
     magazines();
     controlsAndSprings();

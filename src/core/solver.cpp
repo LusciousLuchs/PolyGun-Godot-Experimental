@@ -263,6 +263,12 @@ static void fireChamber(Sim& S) {  // the chamber that's swapped in goes off
     if (!S.chambers.empty()) S.chambers[S.cur].shotT = S.t;
     S.chambered = false; S.spent = leavesCase(S); S.shots++; S.recoilPeak = 0; S.recoilImpulse = 0;
     S.events.push_back({Ev::Bang, S.t});
+    // designed lugs too small for the push: they shear, and nothing holds the bolt any more
+    for (auto& J : S.joints)
+        if (J.type == JT::AutoLug && J.engaged && !J.broken && J.strength > 0 && J.strength < 1) {
+            J.broken = true;
+            if (S.malf == Malf::None) { S.malf = Malf::LugsSheared; S.malfCount[(int)Malf::LugsSheared]++; S.events.push_back({Ev::Malfunction, S.t}); }
+        }
 }
 static constexpr int MAX_SPAWNED = 200;  // magazines and loose rounds added during a test
 static void reshapeRolled(Body& b);
@@ -435,7 +441,8 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
     for (auto& b : s.bodies) {
         const BodyDef* d = b.d;
         if (!d || !d->rollOn || b.fixed || b.invIr <= 0 || b.root || b.slice) continue;
-        // (any part that turns on the bore is a turning bolt, whether or not it's marked as the breech)
+        // (a bolt: marked as one, the breech, or with a bolt handle. A barrel that turns, say, locks the way its joints say)
+        if (!(d->bolt || d->handle > 0 || (s.design.breech.on && s.design.breech.breech == d->id))) continue;
         bool own = false;
         for (auto& j : s.design.joints) if (j.type == "lug" && j.a == d->id) own = true;
         // lugs drawn as parts welded to it (solid ones that turn with it) lock it by their shape instead
@@ -447,11 +454,19 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
             if (j.type == "weld" && ((j.a == d->id && solidPiece(j.b)) || (j.b == d->id && solidPiece(j.a)))) own = true;
         if (!d->weld.empty())
             for (auto& o : s.design.bodies) if (&o != d && o.weld == d->weld && solidPiece(o.id)) own = true;
-        if (own) continue;
+        bool camHead = false;   // (a straight pull's head: it locks to the receiver whatever's welded on; its body turns it)
+        for (auto& j : s.design.joints) if (j.type == "cam" && j.a == d->id) camHead = true;
+        if (own && !d->lugs.on && !camHead) continue;   // (lugs designed in the Bolt tab lock it whatever else is welded on)
+        bool ownJoint = false;
+        for (auto& j : s.design.joints) if (j.type == "lug" && j.a == d->id) ownJoint = true;
+        if (ownJoint) continue;
         // what it rides on: its track's part, else the chamber's part
         const JointDef* tr = nullptr;
         for (auto& j : s.design.joints) if (j.type == "track" && j.a == d->id) { tr = &j; break; }
         Body* B = tr ? s.find(tr->b) : s.find(s.design.breech.chamber);
+        // (riding in a part that moves itself: a straight pull's head in its bolt body. It locks into what's fixed:
+        // the chamber's part, home where it's drawn)
+        if (B && B != &s.world && !B->fixed) { B = s.find(s.design.breech.chamber); tr = nullptr; }
         if (!B || B == &b) B = &s.world;
         auto jd = std::make_unique<JointDef>();
         jd->type = "autolug"; jd->a = d->id; jd->b = B == &s.world ? "world" : B->id;
@@ -465,6 +480,8 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
             J.rel0.x += best;
         }
         J.un = boltUnlockDeg(*d) * D2R;
+        J.strength = lugStrength(s.design, *d);
+        J.raceway = camHead;
         s.autoJoints.push_back(std::move(jd));
         s.joints.push_back(J);
     }
@@ -1498,14 +1515,18 @@ void substep(Sim& S) {
             B.x -= ax * du * B.invM; B.y -= ay * du * B.invM;
         } else if (J.type == JT::Lug) {
             double u = axial(A, B, J.rel0), un = j.unlock * D2R;
-            if (u > 0) solveAxial(A, B, -u);
-            J.engaged = std::fabs(A.roll) < un && u > -0.0006;
+            // (a bolt can't go forward of home in a fixed receiver; a barrel locked to a moving slide parts from it
+            // freely once unlocked: the slide runs on back without it)
+            if (u > 0 && (B.fixed || &B == &S.world)) solveAxial(A, B, -u);
+            J.engaged = std::fabs(A.roll) < un && u > -0.0006 && u < 0.0015;   // (turned shut and at home in it, not just turned)
             if (J.engaged) solveAxial(A, B, -axial(A, B, J.rel0));
             if (j.blockOpen && u < -0.002 && A.invIr > 0 && A.roll < un) A.roll = un;
         } else if (J.type == JT::AutoLug) {
+            if (J.broken) { J.engaged = false; continue; }
             double u = axial(A, B, J.rel0), dir = A.rmax >= A.rmin ? 1 : -1, turned = (A.roll - A.rmin) * dir;
             J.engaged = turned < J.un && u > -0.0015;
             if (J.engaged) solveAxial(A, B, -u);                          // turned shut at home: held there
+            else if (J.raceway && u < -0.0015) A.roll = A.rmax;          // a straight pull's head: fully turned until it's home
             else if (turned < J.un) A.roll = A.rmin + dir * J.un;        // away from home it can't turn shut (the lugs ride in their raceways)
         } else if (J.type == JT::Latch && !j.holdShut) {
             double u = axial(A, B, J.rel0) * 1000, c = j.catchAt;

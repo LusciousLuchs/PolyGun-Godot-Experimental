@@ -8,6 +8,20 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.8-alpha
+
+- **The test bench is a test-firing bunker**: a concrete room with the gun clamped in a vise on a steel table, firing into a tube through the wall. The vise grips somewhere a magazine or trigger isn't in the way. The studded floor and the old gun holder are gone; the designer has its workbench (without the gun stand).
+- **A Bolt tab** with everything about the bolt in one place:
+  - **How it opens**: a turning bolt, a straight pull with a turning head (Steyr-Mannlicher, Schmidt-Rubin), a straight pull with a tilting bolt (Lee Navy), or no lock.
+  - **How far it turns**: any amount, with quick 45/60/70/90 degree buttons.
+  - **Locking lugs**: how many, length, height, width, at the head or the back, and colour. Wide lugs need a longer turn, and lugs wider than the turn never let it open. Lugs too small for the cartridge shear on the shot, and the bolt blows back.
+  - **The handle**: length, straight / bent down / swept back / butter knife, a ball / pear / flat knob, its size, where it sits, how far it hangs, and its colour.
+- **Two new examples**: straight-pull rifles with a turning head and with a tilting bolt (15 of 15 rounds each in the reliability test).
+- **Rotating barrels and other parts that turn on a cam**: in *How it moves*, a part can *Turn on the bore*, be *Turned by a cam* as it slides (choose where it starts and stops turning, and how far), and *Lock to* another part until it has turned. A new example, a rotating-barrel pistol in the style of the Steyr-Hahn: barrel and slide recoil locked together until the frame's cam turns the barrel free (15 of 15 rounds).
+- **Round-over cut**: a new cut shape, the space between a square's corner and the circle through it. Put it on an edge to round the edge over.
+- **Round parts' thickness can be typed** (tubes, rods, barrels): it scales the part across, bore and cuts included.
+- **Fix: cut parts' black outlines** follow the cut shape instead of floating where the uncut box's edges used to be.
+
 ## 0.9.7-alpha
 
 - **Fix: turning bolts lock.** A bolt turned shut can no longer be pulled back or blown back by a shot when nothing was drawn to lock it. It has to be turned most of the way up first, and can only be turned shut once it's home. Lugs you draw yourself still lock it by their shape, as before.

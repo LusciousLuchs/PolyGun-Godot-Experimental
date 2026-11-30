@@ -12,6 +12,20 @@ namespace sim {
 
 namespace {
 
+// Does a spring bring the part the hand works home by itself? The breech (a slide, a self-loading bolt): as the build
+// worked out. A separate part worked by hand (a straight pull's bolt body, a pump's fore-end, an operating rod): only a
+// spring from it (or its assembly) to the frame does; one inside the bolt (a striker's) doesn't.
+static bool workedSprung(Sim& S, Body* B) {
+    Body* br = S.BR ? (S.BR->root ? S.BR->root : S.BR) : nullptr;
+    if (B == br) return S.breechSprung;
+    for (auto& J : S.joints) {
+        if (J.type != JT::Spring) continue;
+        Body* a = J.A->root ? J.A->root : J.A;
+        Body* b = J.B->root ? J.B->root : J.B;
+        if ((a == B && (b->fixed || b == &S.world)) || (b == B && (a->fixed || a == &S.world))) return true;
+    }
+    return false;
+}
 struct Runner {
     Sim& S;
     Body* B;               // the breech assembly the shooter works
@@ -99,7 +113,7 @@ struct Runner {
             S.rollHand = {true, B, B->rmin, 0}; run(S, 0.18);
             S.rollHand.on = false;
         }
-        else if (!S.breechSprung) {  // nothing springs it shut (a straight-pull bolt, a sliding breech): push it home
+        else if (!workedSprung(S, B)) {  // nothing springs it shut (a straight-pull bolt, a sliding breech): push it home
             handMove(home(0.005));
             run(S, 0.1);
         }
@@ -260,7 +274,7 @@ Animation autoWorkAction(Sim& S) {
     an.keys.push_back(key(t, grip, true, turn0));
     if (R.rolling) an.keys.push_back(key(t += 0.15, grip, true, turn1));              // lift the handle
     an.keys.push_back(key(t += stroke, back, true, turn1));                            // draw it back
-    if (R.rolling || !S.breechSprung) {
+    if (R.rolling || !workedSprung(S, B)) {
         an.keys.push_back(key(t += stroke, {grip.x + R.dir.x * 0.5, grip.y + R.dir.y * 0.5}, true, turn1));   // home
         if (R.rolling) an.keys.push_back(key(t += 0.15, {grip.x + R.dir.x * 0.5, grip.y + R.dir.y * 0.5}, true, turn0));   // and down
         an.keys.push_back(key(t += 0.1, an.keys.back().firing.on && firing ? an.keys.back().firing.at : an.keys.back().support.at, false));
@@ -287,7 +301,7 @@ ReliabilityReport runReliability(const Design& design, const ReliabilityOptions&
     Runner run_{S, B, L0.ok ? L0.dir : V2{1, 0}, breechStroke(S, B), B->invIr > 0, cancel};
     run_.findHinge();
     run_.stall = o.stallSeconds;
-    R.manual = run_.rolling || !S.breechSprung;
+    R.manual = run_.rolling || !workedSprung(S, B);
     const bool cyl = hasCylinder(S);   // a revolving cylinder: the pull turns it; reloading swings it out and fills it
     // loaded by hand: no magazine to feed it (whatever "Feeds from" says: a new gun starts on Magazine), and no
     // built-in counter of rounds

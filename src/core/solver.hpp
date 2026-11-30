@@ -117,6 +117,9 @@ struct Joint {
     bool merged = false;                     // weld inside a rigid assembly: nothing left to solve
     V2 nrm;                                  // leaf spring: push direction in A's frame
     double un = 0;                           // AutoLug: radians the bolt turns from shut before it's free to move
+    double strength = 0;                     // AutoLug: its designed lugs against the shot (< 1: they shear on it; 0: not designed)
+    bool broken = false;                     // AutoLug: the lugs have sheared off: nothing holds the bolt any more
+    bool raceway = false;                    // AutoLug: away from home it's held fully turned (a straight pull's head: its lugs in their raceways)
     double zOut = 0;                         // magwell of a side magazine: how far it has slid out sideways (m)
     bool buckled = false;                    // coil spring with no guide rod, bent sideways
     double bow = 0;                          // ...by this much at its middle (m)
@@ -141,7 +144,7 @@ struct Pusher {
 enum class Ev { Bang, Eject, EjectLive, Click, Chambered, Malfunction, MagLoaded, ClipOut, Index };   // Index: a cylinder turned one chamber  // MagLoaded: a round pushed into a magazine  // EjectLive: an unfired round thrown out
 
 // What can go wrong when a gun cycles. Physical feeding lets these happen for real.
-enum class Malf { None, FailureToFeed, DoubleFeed, Stovepipe, FailureToEject, FailureToReturn, LightStrike, FailureToCock, Count };
+enum class Malf { None, FailureToFeed, DoubleFeed, Stovepipe, FailureToEject, FailureToReturn, LightStrike, FailureToCock, LugsSheared, Count };
 const char* malfName(Malf m);
 const char* malfAdvice(Malf m);
 struct Event { Ev kind; double t; };

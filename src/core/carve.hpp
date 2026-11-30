@@ -23,6 +23,7 @@ double leadIn(const CarveDef& c);
 // The cutter as a solid: the shape at its start and at its end (design mm; z absolute, as BodyDef::z).
 struct Prism { std::vector<P3> lo, hi; };
 Prism prism(const CarveDef& c, const BodyDef& b);
+std::vector<Prism> prisms(const CarveDef& c, const BodyDef& b);   // convex pieces (a cove: wedges)
 // Its outward-facing polygons (with smooth normals round curves), for csg::subtract.
 std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c);
 // Where the cutter crosses the side-view plane at depth z: a convex polygon (design mm), or empty.

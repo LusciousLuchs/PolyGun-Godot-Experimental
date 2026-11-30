@@ -1118,6 +1118,21 @@ std::string designToJson(const Design& d, bool pretty) {
         }
         if (b.barrel.on) jb["barrel"] = {{"cartridge", cartToJson(b.barrel.cart)}, {"rifled", b.barrel.rifled}, {"twist", b.barrel.twist}, {"grooves", b.barrel.grooves}, {"muzzleEnd", b.barrel.muzzleEnd}};
         if (b.rollOn) jb["roll"] = {{"on", true}, {"min", b.rollMin}, {"max", b.rollMax}, {"handle", b.handle}};
+        if (b.lugs.on) {
+            const auto& L = b.lugs;
+            jb["lugs"] = {{"count", L.count}, {"length", L.length}, {"height", L.height}, {"width", L.width}, {"at", L.at}, {"rear", L.rear}, {"angle", L.angle}};
+            if (!L.color.empty()) jb["lugs"]["color"] = L.color;
+        }
+        {
+            const BodyDef dd;
+            bool look = b.handleShape != dd.handleShape || b.handleKnob != dd.handleKnob || b.handleAt != dd.handleAt || b.handleRest != dd.handleRest ||
+                        b.knobSize != dd.knobSize || !b.handleColor.empty() || (!b.rollOn && b.handle > 0);
+            if (look) {
+                jb["handleLook"] = {{"shape", b.handleShape}, {"knob", b.handleKnob}, {"at", b.handleAt}, {"rest", b.handleRest}, {"knobSize", b.knobSize}};
+                if (!b.handleColor.empty()) jb["handleLook"]["color"] = b.handleColor;
+                if (!b.rollOn) jb["handleLook"]["len"] = b.handle;
+            }
+        }
         if (b.ctrl != "none") jb["control"] = {{"kind", b.ctrl}, {"key", b.key}, {"at", v2j(b.ctrlPt)}, {"dir", b.ctrlDir}, {"force", b.ctrlForce}};
         json pts = json::array();
         for (auto& p : b.pts) pts.push_back(v2j(p));
@@ -1371,6 +1386,21 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             b.rollMin = opt<double>(r, "min", 0);
             b.rollMax = opt<double>(r, "max", 90);
             b.handle = opt<double>(r, "handle", 0);
+        }
+        if (jb.contains("lugs") && jb["lugs"].is_object()) {
+            auto& r = jb["lugs"]; auto& L = b.lugs;
+            L.on = true;
+            L.count = std::clamp(opt<int>(r, "count", 2), 1, 12);
+            L.length = std::max(0.5, opt<double>(r, "length", 9)); L.height = std::max(0.2, opt<double>(r, "height", 3));
+            L.width = std::clamp(opt<double>(r, "width", 45), 2.0, 300.0); L.at = opt<double>(r, "at", 2);
+            L.rear = opt<bool>(r, "rear", false); L.angle = opt<double>(r, "angle", 0); L.color = opt<std::string>(r, "color", "");
+        }
+        if (jb.contains("handleLook") && jb["handleLook"].is_object()) {
+            auto& r = jb["handleLook"];
+            b.handleShape = opt<std::string>(r, "shape", "straight"); b.handleKnob = opt<std::string>(r, "knob", "ball");
+            b.handleAt = std::clamp(opt<double>(r, "at", 0.78), 0.0, 1.0); b.handleRest = opt<double>(r, "rest", 20);
+            b.knobSize = std::max(0.0, opt<double>(r, "knobSize", 0)); b.handleColor = opt<std::string>(r, "color", "");
+            if (r.contains("len")) b.handle = std::max(0.0, opt<double>(r, "len", 0));
         }
         if (jb.contains("rail") && jb["rail"].is_object()) {
             auto& r = jb["rail"];
@@ -1721,7 +1751,214 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
 }
 
 double boltUnlockDeg(const BodyDef& d) {
-    return std::fabs(d.rollMax - d.rollMin) * 0.8;   // (most of the way up: the lugs clear their seats late in the turn)
+    // designed lugs leave their seats once they've turned their own width (and a little); without, most of the way up
+    if (d.lugs.on) return d.lugs.width + 3;
+    return std::fabs(d.rollMax - d.rollMin) * 0.8;
+}
+double materialStrengthMPa(const std::string& m) {
+    if (m == "" || m == "steel") return 900;      // a hardened bolt steel
+    if (m == "iron") return 250;
+    if (m == "brass") return 200;
+    if (m == "aluminum") return 120;
+    if (m == "alloy") return 420;
+    if (m == "wood") return 35;
+    if (m == "polymer") return 80;
+    if (m == "rubber") return 10;
+    if (m == "glass") return 40;
+    if (m == "clear") return 60;
+    return 900;
+}
+double lugStrength(const Design& d, const BodyDef& b, std::string* why) {
+    if (!b.lugs.on) return 0;
+    const auto& L = b.lugs;
+    // the shot's push on the bolt face at its peak (about 3.5 times the average the bench uses over the push)
+    const BreechDef& br = d.breech;
+    double push = std::max(1.0, br.impulse / (std::max(0.05, br.dur) / 1000) * 3.5);   // N
+    double r = b.thick / 2;                                    // the bolt's radius
+    double arc = (r + L.height / 2) * L.width * PI_ / 180;     // each lug's width round the bolt, mm
+    double sigma = materialStrengthMPa(b.material);            // N per mm^2
+    double shear = 0.6 * sigma * L.count * L.length * arc;     // sheared off at their roots
+    double bear = sigma * L.count * L.height * arc;            // crushed on their faces
+    double hold = std::min(shear, bear);
+    if (why) {
+        char t[200];
+        std::snprintf(t, sizeof t, "The shot pushes the bolt back with about %.1f kN; its lugs hold %.1f kN before they %s.", push / 1000, hold / 1000,
+                      bear < shear ? "crush (taller lugs hold more)" : "shear off (longer or wider lugs hold more)");
+        *why = t;
+    }
+    return hold / push;
+}
+std::string boltActionKind(const Design& d, int i) {
+    if (i < 0 || i >= (int)d.bodies.size()) return "fixed";
+    const BodyDef& b = d.bodies[i];
+    if (b.fixed) return "fixed";
+    int tracks = 0;
+    for (auto& j : d.joints) if (j.type == "track" && j.a == b.id) tracks++;
+    if (b.rollOn) {
+        for (auto& j : d.joints) if (j.type == "cam" && j.a == b.id) return "straight";
+        return "turn";
+    }
+    if (tracks >= 2) return "tilt";
+    return "slide";
+}
+namespace {
+std::string freshId(const Design& d, const std::string& base) {
+    std::string id = base;
+    for (int n = 2; d.bodyIndex(id) >= 0; n++) id = base + "_" + std::to_string(n);
+    return id;
+}
+void boltBounds(const BodyDef& b, double& x0, double& x1, double& y0, double& y1) {
+    x0 = y0 = 1e9; x1 = y1 = -1e9;
+    for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+}
+JointDef* trackOf(Design& d, const std::string& id) {
+    for (auto& j : d.joints) if (j.type == "track" && j.a == id) return &j;
+    return nullptr;
+}
+// undo any earlier straight pull or tilting bolt made from this bolt: its body and handle part, the extra joints
+void unmakeBolt(Design& d, BodyDef& b) {
+    std::string carrier;
+    for (auto& j : d.joints) if ((j.type == "cam" && j.a == b.id) || (j.type == "track" && j.a == b.id && j.b != "world" && d.bodyIndex(j.b) >= 0 &&
+                                    d.bodies[d.bodyIndex(j.b)].name == "Bolt body")) carrier = j.b;
+    for (auto& j : d.joints) if (j.type == "track" && j.a == b.id && d.bodyIndex(j.b) >= 0 && d.bodies[d.bodyIndex(j.b)].name == "Operating handle") carrier = j.b;
+    if (!carrier.empty()) {
+        bool own = false;   // (the bolt keeps its own track; if it hasn't one, it takes the body's)
+        for (auto& j : d.joints) if (j.type == "track" && j.a == b.id && j.b != carrier) own = true;
+        if (!own)
+            for (auto& j : d.joints) if (j.type == "track" && j.a == carrier && (j.b == "world" || (d.bodyIndex(j.b) >= 0 && d.bodies[d.bodyIndex(j.b)].fixed))) {
+                JointDef t = j; t.a = b.id; d.joints.push_back(t); break;
+            }
+        for (size_t k = d.joints.size(); k-- > 0;) if (d.joints[k].a == carrier || d.joints[k].b == carrier) d.joints.erase(d.joints.begin() + k);
+        int ci = d.bodyIndex(carrier);
+        if (ci >= 0) { if (b.handle <= 0) b.handle = d.bodies[ci].handle; d.bodies.erase(d.bodies.begin() + ci); }
+    }
+    for (size_t k = d.joints.size(); k-- > 0;) if (d.joints[k].a == b.id && d.joints[k].type == "cam") d.joints.erase(d.joints.begin() + k);
+    // a tilting bolt's second track goes; its first one is straight again
+    int seen = 0;
+    for (size_t k = 0; k < d.joints.size(); k++)
+        if (d.joints[k].type == "track" && d.joints[k].a == b.id) {
+            if (seen++ > 0) { d.joints.erase(d.joints.begin() + k); k--; }
+        }
+}
+}  // namespace
+std::string makeTurnBolt(Design& d, int i) {
+    if (i < 0 || i >= (int)d.bodies.size()) return "Pick the bolt first.";
+    BodyDef& b = d.bodies[i];
+    if (b.fixed) return "A fixed part can't open: untick Fixed first.";
+    int bi = i; std::string id = b.id;
+    unmakeBolt(d, b);
+    bi = d.bodyIndex(id);
+    BodyDef& c = d.bodies[bi];
+    c.rollOn = true;
+    if (std::fabs(c.rollMax - c.rollMin) < 1) { c.rollMin = 0; c.rollMax = 90; }
+    if (c.handle <= 0) c.handle = 30;
+    if (c.ctrl == "handle") c.ctrl = "none";
+    if (!trackOf(d, c.id)) return "It turns now; give it a track to slide on (How it moves > Slides) so it can be drawn back.";
+    return "";
+}
+std::string makeStraightPull(Design& d, int i, double camLen) {
+    camLen = std::max(camLen, 8.0);
+    if (i < 0 || i >= (int)d.bodies.size()) return "Pick the bolt first.";
+    if (d.bodies[i].fixed) return "A fixed part can't open: untick Fixed first.";
+    std::string id = d.bodies[i].id;
+    unmakeBolt(d, d.bodies[i]);
+    int bi = d.bodyIndex(id);
+    JointDef* tr = trackOf(d, id);
+    if (!tr || tr->path.size() < 2) return "Put the bolt on a track first (How it moves > Slides): the bolt body rides on it.";
+    BodyDef& b = d.bodies[bi];
+    b.rollOn = true;
+    if (std::fabs(b.rollMax - b.rollMin) < 1) { b.rollMin = 0; b.rollMax = 45; }
+    double x0, x1, y0, y1;
+    boltBounds(b, x0, x1, y0, y1);
+    const BreechDef& br = d.breech;
+    const double fwd = br.on && br.muzzle.x < br.face.x ? -1 : 1;
+    const double yc = (y0 + y1) / 2, r = (y1 - y0) / 2, len = x1 - x0;
+    // the bolt body: a sleeve over the back of the bolt, with the handle; it slides on the bolt's old track
+    BodyDef c;
+    c.id = freshId(d, b.id + "_body"); c.name = "Bolt body";
+    c.layer = "none";   // (it carries the head by its joints; nothing to bump into)
+    c.color = b.color; c.material = b.material; c.edLayer = b.edLayer;
+    double back = fwd > 0 ? x0 : x1, cl = std::max(30.0, len * 0.55);
+    double a0 = back - fwd * 12, a1 = back + fwd * cl;
+    c.pts = {{std::min(a0, a1), yc - r * 1.3}, {std::max(a0, a1), yc - r * 1.3}, {std::max(a0, a1), yc + r * 1.3}, {std::min(a0, a1), yc + r * 1.3}};
+    c.thick = b.thick * 1.3; c.z = b.z;
+    c.mass = b.mass > 0 ? b.mass * 0.7 : 0;
+    c.damp = 40;   // (worked by hand: it stays where the hand leaves it, it isn't shoved about by the head's cam)
+    c.handle = b.handle > 0 ? b.handle : 30; b.handle = 0;
+    c.handleShape = b.handleShape; c.handleKnob = b.handleKnob; c.handleColor = b.handleColor; c.knobSize = b.knobSize; c.handleRest = 0;
+    c.handleAt = 0.35;
+    c.ctrl = "handle"; c.ctrlPt = {back + fwd * cl * 0.35, yc}; c.ctrlDir = fwd > 0 ? 180 : 0;
+    JointDef ct = *tr; ct.a = c.id;   // the body rides on a track of its own, alongside the bolt's (the head keeps its own: the receiver guides it)
+    {   // anchored at its own middle (a track held far from a part's middle, with its turn locked, creeps along), and long
+        // enough that the head, a slot's length behind it, still travels the whole way
+        V2 m{(a0 + a1) / 2, yc}, sh{m.x - ct.p.x, m.y - ct.p.y};
+        ct.p = m;
+        for (auto& q : ct.path) { q.x += sh.x; q.y += sh.y; }
+        auto far = std::min_element(ct.path.begin(), ct.path.end(), [&](const V2& u, const V2& v) { return u.x * fwd < v.x * fwd; });
+        far->x -= fwd * camLen;
+    }
+    JointDef ht; ht.type = "track"; ht.a = b.id; ht.b = c.id; ht.p = {(x0 + x1) / 2, yc};
+    // (how far the head can run ahead of its body; a millimetre of slack behind where it sits, so the head settling on
+    // its lugs doesn't ratchet the body back)
+    ht.path = {{ht.p.x - fwd * 1.0, yc}, {ht.p.x + fwd * camLen, yc}}; ht.lockRot = false;
+    JointDef cam; cam.type = "cam"; cam.a = b.id; cam.b = c.id; cam.p = ht.p;
+    const double th = b.rollMax - b.rollMin;
+    // (a dwell first: the body's first 4 mm leave the head locked, so a body nudged off home doesn't start turning it)
+    cam.table = {{-fwd * 2.0, b.rollMin}, {fwd * std::min(4.0, camLen * 0.35), b.rollMin}, {fwd * camLen, b.rollMin + th}};
+    if (fwd < 0) std::reverse(cam.table.begin(), cam.table.end());
+    d.bodies.push_back(c);
+    d.joints.push_back(ct);
+    d.joints.push_back(ht);
+    d.joints.push_back(cam);
+    return "";
+}
+std::string makeTiltingBolt(Design& d, int i, double rise) {
+    if (i < 0 || i >= (int)d.bodies.size()) return "Pick the bolt first.";
+    if (d.bodies[i].fixed) return "A fixed part can't open: untick Fixed first.";
+    std::string id = d.bodies[i].id;
+    unmakeBolt(d, d.bodies[i]);
+    int bi = d.bodyIndex(id);
+    JointDef* tr = trackOf(d, id);
+    if (!tr || tr->path.size() < 2) return "Put the bolt on a track first (How it moves > Slides).";
+    BodyDef& b = d.bodies[bi];
+    b.rollOn = false;
+    double x0, x1, y0, y1;
+    boltBounds(b, x0, x1, y0, y1);
+    const BreechDef& br = d.breech;
+    const double fwd = br.on && br.muzzle.x < br.face.x ? -1 : 1;
+    const double yc = (y0 + y1) / 2, len = x1 - x0;
+    double pmin = 1e9, pmax = -1e9;
+    for (auto& p : tr->path) { pmin = std::min(pmin, p.x - tr->p.x); pmax = std::max(pmax, p.x - tr->p.x); }
+    const double stroke = pmax - pmin;
+    const std::string rcv = tr->b;
+    // its front rides straight along the bore (free to tip); its back drops into a notch in the receiver at home and is
+    // lifted out of it by a slot in the operating handle as that's drawn back, before the handle takes the bolt along
+    // (it tips about its face: a pivot further back dips the face into the chamber's edge as the back lifts)
+    V2 pf{fwd > 0 ? x1 - 1.5 : x0 + 1.5, yc}, pr{fwd > 0 ? x0 + len * 0.12 : x1 - len * 0.12, yc};
+    tr->p = pf; tr->lockRot = false;
+    tr->path = {{pf.x - fwd * (stroke + rise * 2), pf.y}, pf};
+    const double camLen = rise * 2.5;
+    JointDef rt; rt.type = "track"; rt.a = b.id; rt.b = rcv; rt.p = pr; rt.lockRot = false;
+    rt.path = {{pr.x - fwd * (stroke + rise * 2), pr.y - rise}, {pr.x, pr.y - rise}, pr};   // back along the top, then down the notch
+    // the handle: a slide along the bolt's back on its own straight track, the bolt's back pin in its slanted slot
+    BodyDef h;
+    h.id = freshId(d, b.id + "_handle"); h.name = "Operating handle";
+    h.layer = "none"; h.color = b.color; h.material = b.material; h.edLayer = b.edLayer;
+    double hb = pr.x - fwd * 18, hf = pr.x + fwd * 30;
+    h.pts = {{std::min(hb, hf), yc - 5}, {std::max(hb, hf), yc - 5}, {std::max(hb, hf), yc + 5}, {std::min(hb, hf), yc + 5}};
+    h.thick = b.thick + 4; h.z = b.z; h.damp = 40;
+    h.handle = b.handle > 0 ? b.handle : 28; b.handle = 0;
+    h.handleShape = "straight"; h.handleKnob = b.handleKnob; h.handleColor = b.handleColor; h.handleRest = 0; h.handleAt = 0.2;
+    h.ctrl = "handle"; h.ctrlPt = {hb + fwd * 8, yc}; h.ctrlDir = fwd > 0 ? 180 : 0;
+    JointDef ht; ht.type = "track"; ht.a = h.id; ht.b = rcv; ht.p = {(hb + hf) / 2, yc}; ht.lockRot = true;
+    ht.path = {{ht.p.x - fwd * (stroke + camLen + rise * 2), yc}, ht.p};
+    JointDef sl; sl.type = "track"; sl.a = b.id; sl.b = h.id; sl.p = pr; sl.lockRot = false;
+    sl.path = {pr, {pr.x + fwd * camLen, pr.y - rise}};   // the handle drawn back: the pin climbs its slot
+    d.bodies.push_back(h);
+    d.joints.push_back(rt);
+    d.joints.push_back(ht);
+    d.joints.push_back(sl);
+    return "";
 }
 double groundLevelMM(const Design& d) {
     double y1 = 60, extra = 0;
@@ -1745,13 +1982,60 @@ double groundLevelMM(const Design& d) {
 const std::vector<PresetInfo>& presetList() {
     static std::vector<PresetInfo> v = [] {
         std::vector<PresetInfo> l;
-        for (auto& p : PRESETS) if (p.menu) l.push_back({p.key, p.label});
+        for (auto& p : PRESETS) {
+            if (!p.menu) continue;
+            if (std::string(p.key) == "blank") {   // (0.9.7) two made from the bolt-action by the Bolt tab's own conversions
+                l.push_back({"straightpull", "Straight-pull rifle, turning head (5.56 mm, Mannlicher style)"});
+                l.push_back({"tiltpull", "Straight-pull rifle, tilting bolt (5.56 mm, Lee Navy style)"});
+                l.push_back({"rotbarrel", "Rotating-barrel pistol (.380, Steyr-Hahn style short recoil)"});
+            }
+            l.push_back({p.key, p.label});
+        }
         return l;
     }();
     return v;
 }
 
 Design loadPreset(const std::string& key) {
+    if (key == "rotbarrel") {
+        // the blowback pistol with its barrel freed: it slides back 5 mm in the frame, a cam in the frame turns it 20
+        // degrees after the first 1.5 mm, and its lugs hold it to the slide until it has turned 15 (Steyr-Hahn M1912)
+        Design d = loadPreset("blowback");
+        int bi = d.bodyIndex("barrel");
+        if (bi < 0) return d;
+        BodyDef& b = d.bodies[bi];
+        b.fixed = false; b.rollOn = true; b.rollMin = 0; b.rollMax = 20; b.mass = 70;
+        JointDef t; t.type = "track"; t.a = "barrel"; t.b = "grip_l"; t.p = {105, 20}; t.path = {{100, 20}, {105, 20}}; t.lockRot = true; d.joints.push_back(t);
+        JointDef c; c.type = "cam"; c.a = "barrel"; c.b = "grip_l"; c.p = {105, 20}; c.table = {{0, 0}, {-1.5, 0}, {-4.5, 20}}; d.joints.push_back(c);
+        JointDef l; l.type = "lug"; l.a = "barrel"; l.b = "slide"; l.unlock = 15; l.blockOpen = true; d.joints.push_back(l);
+        d.name = "Rotating-barrel pistol";
+        return d;
+    }
+    if (key == "straightpull" || key == "tiltpull") {
+        // the bolt-action rifle, converted the way the Bolt tab does it
+        Design d = loadPreset("boltaction");
+        if (key == "straightpull") {
+            makeStraightPull(d, d.bodyIndex("bolt"));
+            d.name = "Straight-pull rifle (turning head)";
+            return d;
+        }
+        // a tilting bolt locks at its back, so the turn bolt's lugs, their shoulders and its stop go; a rib under the
+        // head strips each round off the magazine (the lower lug did), and the cocking piece reaches the sear even with
+        // the bolt's back lifted
+        for (const char* id : {"lug_r", "lug_l", "shoulder_r", "shoulder_l", "boltstop"}) { int k = d.bodyIndex(id); if (k >= 0) d.bodies.erase(d.bodies.begin() + k); }
+        for (size_t k = d.joints.size(); k-- > 0;) if (d.joints[k].a.rfind("lug_", 0) == 0) d.joints.erase(d.joints.begin() + k);
+        int bi = d.bodyIndex("bolt"), ci = d.bodyIndex("clug");
+        if (bi < 0) return d;
+        BodyDef rib; rib.id = "rib"; rib.name = "Feed rib"; rib.layer = d.bodies[bi].layer; rib.thick = 5; rib.mass = 6; rib.color = d.bodies[bi].color;
+        rib.pts = {{108, 25.5}, {117, 25.5}, {117, 28.5}, {108, 28.5}}; rib.edLayer = d.bodies[bi].edLayer;
+        if (d.bodies[bi].weld.empty()) d.bodies[bi].weld = "w-bolt";
+        rib.weld = d.bodies[bi].weld;   // (welded to the bolt)
+        d.bodies.push_back(rib);
+        if (ci >= 0) for (auto& p : d.bodies[ci].pts) if (p.y > 30) p.y += 2.5;
+        makeTiltingBolt(d, d.bodyIndex("bolt"));
+        d.name = "Straight-pull rifle (tilting bolt)";
+        return d;
+    }
     const char* src = PRESET_BLANK;
     for (auto& p : PRESETS) if (key == p.key) src = p.json;
     Design d;

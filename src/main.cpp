@@ -321,6 +321,17 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("GUNSMITH_WALKINS")) career::addWalkins(CAREER, std::atoi(e), CAREER.here);   // (screenshots) customers waiting
     }
     if (const char* c = std::getenv("GUNSMITH_NPCCAM")) std::sscanf(c, "%f,%f,%f,%f", &NE.dist, &NE.yaw, &NE.pitch, &NE.targetY);   // (screenshots) the NPC editor's camera
+    if (const char* c = std::getenv("GUNSMITH_BOLTDEMO")) {   // (screenshots) designed lugs and a styled handle on the breech's bolt: "shape,knob,count"
+        char sh[16] = "bent", kn[16] = "pear"; int n = 3;
+        std::sscanf(c, "%15[^,],%15[^,],%d", sh, kn, &n);
+        int k = A.design.bodyIndex(A.design.breech.breech);
+        if (k >= 0) {
+            BodyDef& b = A.design.bodies[k];
+            b.lugs.on = true; b.lugs.count = n; b.lugs.width = 40; b.lugs.length = 10; b.lugs.height = 3; b.lugs.color = "#b8862f";
+            for (auto& o : A.design.bodies) if (o.handle > 0) { o.handleShape = sh; o.handleKnob = kn; o.handleColor = "#3a2a1c"; }
+            commit();
+        }
+    }
     if (const char* c = std::getenv("GUNSMITH_LOOK")) {   // (screenshots) the character maker's choices: body,hair,top,pants,extras
         char body[16] = "", hair[16] = "", top[16] = "", pants[16] = "", ex[16] = "", feet[16] = "", gst[16] = "", hst[16] = "", topc[16] = "", shc[16] = "";
         std::sscanf(c, "%15[^,],%15[^,],%15[^,],%15[^,],%15[^,],%15[^,],%15[^,],%15[^,],%15[^,],%15s", body, hair, top, pants, ex, feet, gst, hst, topc, shc);   // (then feet, glasses style, hat style, top colour, shoe colour)
@@ -564,6 +575,17 @@ int main(int argc, char** argv) {
         if (A.showTutorials) tutorialsWindow();
         else if (A.showPause || A.showSettings) pauseMenu();
         if (fireArg && frame < 30) A.fireBtnHeld = true;
+        if (std::getenv("GUNSMITH_CUTDEMO") && frame == 5 && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()) {
+            BodyDef& b = A.design.bodies[A.sel.idx];   // (screenshots) a slide's edges cut: chamfers along the top, a round-over below, a slot on top
+            double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+            for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+            for (int sd : {-1, 1}) {
+                CarveDef c; c.shape = "rect"; c.w = c.h = 5; c.at = {x1, y0}; c.atZ = sd * b.thick / 2; c.dx = -1; c.dy = 0; c.dz = 0; c.spin = 45; c.depth = 0; b.carves.push_back(c);
+            }
+            CarveDef r; r.shape = "cove"; r.w = r.h = 6; r.at = {x1, y1 - 3}; r.atZ = b.thick / 2 - 3; r.dx = -1; r.dy = 0; r.dz = 0; r.depth = 0; r.spin = 0; b.carves.push_back(r);
+            CarveDef sl; sl.shape = "rect"; sl.w = 30; sl.h = 4; sl.at = {(x0 + x1) / 2, y0}; sl.atZ = 0; sl.dx = 0; sl.dy = 1; sl.dz = 0; sl.depth = 3; b.carves.push_back(sl);
+            commit();
+        }
         if (std::getenv("GUNSMITH_CUTNUDGE") && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size() && frame >= 10 && frame < 14) {
             BodyDef& b = A.design.bodies[A.sel.idx];   // (tests) cuts added, then one edited as dragging its size would
             if (b.carves.empty()) {

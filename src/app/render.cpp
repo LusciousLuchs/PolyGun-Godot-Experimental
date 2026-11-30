@@ -9,6 +9,7 @@
 #include "app/scene.hpp"
 #include "app/engrave.hpp"
 #include "app/refpics.hpp"
+#include "app/bunker.hpp"
 #include "rlgl.h"
 
 #include <algorithm>
@@ -195,7 +196,7 @@ static std::vector<std::vector<csg::Poly>> partCutters(const BodyDef& d, V2 c) {
     }
     for (auto& cv : cuts) {
         std::vector<csg::Poly> ps;
-        for (auto& q : carve::prismPolys(carve::prism(cv, d), cv)) {
+        for (auto& pr : carve::prisms(cv, d)) for (auto& q : carve::prismPolys(pr, cv)) {
             std::vector<csg::Vert> vs;
             for (auto it = q.v.rbegin(); it != q.v.rend(); ++it)  // mirroring y turns the winding round
                 vs.push_back({{it->p.x - c.x, -(it->p.y - c.y), it->p.z - d.z}, {it->n.x, -it->n.y, it->n.z}});
@@ -386,7 +387,9 @@ static void drawOutline(int i, Matrix M, Color c) {
     V2 cen = centroidOf(d);
     // (a round part always: its flat side-view outline drawn on its middle plane showed, from the front or a slant, as
     // a line straight across its end and its bore. A flat part that is only cut keeps its plain outline.)
-    bool realEdges = meshShaped(d) || d.shade > 0 || d.round || d.smooth > 0 || carve::tilted(d);
+    // (0.9.8, the owner's: "parts with multiple cuts still have these black outlines": the plain box outline floated
+    // where cuts took its edges away. A cut or hollow part draws the edges of the solid as cut, too.)
+    bool realEdges = meshShaped(d) || d.shade > 0 || d.round || d.smooth > 0 || carve::tilted(d) || !d.carves.empty() || carve::hollowOn(d);
     if (realEdges && !(depthShaped(d) && !meshShaped(d)) && i < (int)A.meshes.size() && A.meshes[i].ok) {
         // shaped freely in 3D, rounded, leaned, cut, hollow or smooth: the edges of the solid as built (where it has real
         // corners), not the flat outline it started from (that showed as a ghost line round a sculpted or rounded part)
@@ -531,22 +534,101 @@ static Matrix alignX(Vector3 dir) {  // rotation taking +X onto dir
     if (dot < -0.9999f) return MatrixRotateY(PI);
     return MatrixRotate(Vector3Normalize(Vector3CrossProduct(x, d)), std::acos(dot));
 }
-bool boltHandle(const RB& r, BoltHandle& h) {
-    const BodyDef& d = A.design.bodies[r.tmpl];
-    if (!d.rollOn || d.handle <= 0) return false;
+// A bolt handle as designed (BodyDef handleShape/handleKnob/handleAt/handleRest/knobSize), in the part's own frame
+// (world units, round its middle): the shaft's points from the axis out to the knob, and the knob's size
+struct HandleGeo { std::vector<Vector3> pts; float knobR = 0; Vector3 knobDir{0, 0, 1}; bool ok = false; };
+static HandleGeo handleGeo(const BodyDef& d) {
+    HandleGeo g;
+    if (d.handle <= 0) return g;
     V2 c = centroidOf(d);
     double x0 = 1e9, x1 = -1e9;
     for (auto& p : d.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
-    float hd = bodyDepth(d) / 2;
-    h.localMM = x0 + (x1 - x0) * 0.78 - c.x;
-    float hx = (float)h.localMM * U;
-    h.base = Vector3Transform({hx, 0, 0}, r.M);
-    Vector3 dirL{0, -std::sin(h.restDeg * DEG2RAD), std::cos(h.restDeg * DEG2RAD)};  // drawn 20 degrees below level at roll 0
-    h.radius = (float)d.handle * U + hd;
-    Vector3 tipL = Vector3Scale(dirL, h.radius);
-    h.tip = Vector3Transform({hx + tipL.x, tipL.y, tipL.z}, r.M);
-    h.axis = Vector3Normalize(Vector3Subtract(Vector3Transform({hx + 1, 0, 0}, r.M), h.base));
+    const float R = bodyDepth(d) / 2, L = (float)d.handle * U;
+    const float hx = (float)(x0 + (x1 - x0) * d.handleAt - c.x) * U;
+    const float rest = (float)d.handleRest * DEG2RAD;
+    Vector3 out{0, -std::sin(rest), std::cos(rest)};   // straight out to your side, tipped down by its rest angle
+    Vector3 o{hx, 0, 0};
+    auto at = [&](Vector3 p, Vector3 dir, float t) { return Vector3Add(p, Vector3Scale(dir, t)); };
+    g.pts.push_back(o);
+    const std::string& sh = d.handleShape;
+    if (sh == "bent") {   // out, then turned down (a sporter's bent handle)
+        Vector3 p1 = at(o, out, R + L * 0.55f);
+        Vector3 d2 = Vector3Normalize(Vector3Add(Vector3Scale(out, 0.45f), Vector3{0, -1, 0}));
+        g.pts.push_back(p1); g.pts.push_back(at(p1, d2, L * 0.45f)); g.knobDir = d2;
+    } else if (sh == "swept") {   // out and back toward the stock
+        Vector3 p1 = at(o, out, R + L * 0.4f);
+        Vector3 d2 = Vector3Normalize(Vector3Add(out, Vector3{-0.9f, -0.25f, 0}));
+        g.pts.push_back(p1); g.pts.push_back(at(p1, d2, L * 0.6f)); g.knobDir = d2;
+    } else {
+        g.pts.push_back(at(o, out, R + L)); g.knobDir = out;
+    }
+    g.knobR = d.knobSize > 0 ? (float)d.knobSize / 2 * U : std::clamp((float)d.handle * 0.2f, 5.f, 9.f) * U;
+    g.ok = true;
+    return g;
+}
+bool boltHandle(const RB& r, BoltHandle& h) {
+    const BodyDef& d = A.design.bodies[r.tmpl];
+    if (!d.rollOn || d.handle <= 0) return false;
+    HandleGeo g = handleGeo(d);
+    if (!g.ok) return false;
+    V2 c = centroidOf(d);
+    double x0 = 1e9, x1 = -1e9;
+    for (auto& p : d.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+    h.localMM = x0 + (x1 - x0) * d.handleAt - c.x;
+    h.restDeg = (float)d.handleRest;
+    h.base = Vector3Transform(g.pts.front(), r.M);
+    h.tip = Vector3Transform(g.pts.back(), r.M);
+    h.radius = Vector3Length(Vector3{0, g.pts.back().y, g.pts.back().z});
+    h.axis = Vector3Normalize(Vector3Subtract(Vector3Transform(Vector3Add(g.pts.front(), {1, 0, 0}), r.M), h.base));
     return true;
+}
+// the handle drawn: its shaft, then its knob (a ball, a pear, a flat "butter knife")
+static void drawHandle(const BodyDef& d, Matrix M, bool hot) {
+    HandleGeo g = handleGeo(d);
+    if (!g.ok) return;
+    Color hc = d.handleColor.empty() ? Color{226, 196, 124, 255} : hexColor(d.handleColor);
+    if (hot) hc = shade(hc, 1.18f);
+    const float shaft = std::clamp((float)d.handle * 0.07f, 1.8f, 3.4f) * U;
+    std::vector<Vector3> w;
+    for (auto& p : g.pts) w.push_back(Vector3Transform(p, M));
+    setSpecular(0.6f);
+    for (size_t i = 0; i + 1 < w.size(); i++) {
+        drawCyl(w[i], w[i + 1], shaft, hc);
+        if (i + 2 < w.size()) drawSphereLit(w[i + 1], shaft, hc);   // (the bend)
+    }
+    Vector3 tip = w.back(), dir = Vector3Normalize(Vector3Subtract(Vector3Transform(Vector3Add(g.pts.back(), g.knobDir), M), tip));
+    const float k = g.knobR;
+    const std::string& kn = d.handleShape == "flat" ? std::string("flat") : d.handleKnob;
+    if (kn == "ball") drawSphereLit(tip, k, hc);
+    else if (kn == "pear") {   // swelling out toward the end
+        drawCyl(Vector3Subtract(tip, Vector3Scale(dir, k * 1.6f)), tip, k * 0.62f, hc);
+        drawSphereLit(Vector3Subtract(tip, Vector3Scale(dir, k * 1.4f)), k * 0.62f, hc);
+        drawSphereLit(tip, k, hc);
+    } else if (kn == "flat") {   // a flat paddle, broad face up and down
+        Matrix R = MatrixMultiply(MatrixScale(k * 2.6f, k * 0.55f, k * 1.7f), MatrixIdentity());
+        Vector3 x = dir, up{0, 1, 0};
+        Vector3 z = Vector3Normalize(Vector3CrossProduct(x, up)), y = Vector3CrossProduct(z, x);
+        Matrix B = {x.x, y.x, z.x, 0, x.y, y.y, z.y, 0, x.z, y.z, z.z, 0, 0, 0, 0, 1};
+        Vector3 mid = Vector3Subtract(tip, Vector3Scale(dir, k * 0.6f));
+        drawMesh(G.cube, MatrixMultiply(MatrixMultiply(R, B), MatrixTranslate(mid.x, mid.y, mid.z)), hc);
+    }
+    setSpecular(0.3f);
+}
+// a turning bolt's designed lugs: blocks standing out round it, turning with it
+static void drawLugs(const BodyDef& d, Matrix M) {
+    const auto& L = d.lugs;
+    V2 c = centroidOf(d);
+    double x0 = 1e9, x1 = -1e9;
+    for (auto& p : d.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+    const float R = bodyDepth(d) / 2, h = (float)L.height * U, len = (float)L.length * U;
+    const float wide = (float)((d.thick / 2 + L.height / 2) * L.width * PI / 180) * U;
+    const float lx = (float)((L.rear ? x0 + L.at + L.length / 2 : x1 - L.at - L.length / 2) - c.x) * U;
+    Color col = L.color.empty() ? shade(hexColor(d.color), 0.92f) : hexColor(L.color);
+    for (int k = 0; k < L.count; k++) {
+        float ang = (float)(L.angle + k * 360.0 / L.count) * DEG2RAD;
+        Matrix B = MatrixMultiply(MatrixMultiply(MatrixScale(len, wide, h + 0.05f), MatrixTranslate(0, 0, R + h / 2 - 0.025f)), MatrixRotateX(-ang));
+        drawMesh(G.cube, MatrixMultiply(MatrixMultiply(B, MatrixTranslate(lx, 0, 0)), M), col);
+    }
 }
 static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float bright = 1.f, const Cartridge* cart = nullptr) {
     const Cartridge& c = cart ? *cart : A.design.breech.cart;
@@ -818,30 +900,6 @@ static void drawLeaf(size_t slot, Vector3 a, Vector3 mid, Vector3 b, float thick
     drawDyn(D, c);
 }
 static float partZ(const std::string& id) { int i = A.design.bodyIndex(id); return i >= 0 ? bodyZ(i) : 0.f; }
-static void drawStands(float py) {  // one slim post behind the main fixed part, holding it above the floor
-    auto& D = A.design;
-    int best = -1; double bestA = 0;
-    for (size_t i = 0; i < D.bodies.size(); i++) {
-        if (!D.bodies[i].fixed) continue;
-        double ar = std::fabs(sim::polyArea(outlineOf(D.bodies[i])));
-        if (ar > bestA) { bestA = ar; best = (int)i; }
-    }
-    if (best < 0) return;
-    auto& d = D.bodies[best];
-    V2 c = centroidOf(d);
-    float top = -(float)c.y * U, h = top - py;
-    float back = 0;  // behind the furthest part
-    for (size_t i = 0; i < D.bodies.size(); i++) back = std::min(back, bodyZ((int)i) - bodyDepth(D.bodies[i]) / 2);
-    float z = back - 1.0f, x = (float)c.x * U;
-    Color steel{64, 69, 78, 255};
-    setSpecular(0.55f);
-    if (h > 0.05f) {
-        drawCyl({x, py, z}, {x, top, z}, 0.55f, steel);
-        drawCyl({x, py, z}, {x, py + 0.35f, z}, 3.2f, steel);  // foot
-    }
-    drawCyl({x, top, z}, {x, top, z + 0.9f}, 0.9f, steel);    // the clamp that holds the frame
-    setSpecular(0.3f);
-}
 BenchLayout benchLayout() {
     BenchLayout L;
     const Design& D = A.design;
@@ -880,17 +938,10 @@ static void drawWorkbench() {
         double h = k % big == 0 ? 9 : k % mid == 0 ? 6 : (imp && k % 4 == 0) ? 4.5 : 3;
         drawBox(P(x, rtop + h / 2, rz + 0.7), {0.35f * U, (float)h * U, 0.2f * U}, ink);
     }
-    // dressing (Smiffy's layout): a gun mount under the gun, ammo boxes, loose cases and a magazine rack on the left,
+    // dressing (Smiffy's layout; 0.9.7: no gun mount, the gun lies on the bench): ammo boxes, loose cases and a magazine rack on the left,
     // oil cans on the right; past the gun's ends so the side view stays clear
     double ty = L.top, gx0 = L.x0 + 320, gx1 = L.x1 - 320, gl = gx1 - gx0, zm = (L.zFront + L.zBack) / 2;
-    double zg = ((L.zFront - 160) + (L.zBack + 420)) / 2;  // under the middle of the gun
-    const Color blue{58, 112, 196, 255}, maroon{122, 34, 34, 255}, brass{214, 168, 78, 255}, grey{150, 154, 160, 255};
-    // the gun mount: a blue base along the gun with a padded rest at each end, just under it
-    drawBox(P(gx0 + gl / 2, ty - 6, zg), {(float)(gl * 0.8) * U, 12 * U, 70 * U}, blue);
-    for (double f : {0.18, 0.82}) {
-        drawBox(P(gx0 + gl * f, ty - 16, zg), {26 * U, 20 * U, 60 * U}, blue);
-        drawBox(P(gx0 + gl * f, ty - 25, zg), {30 * U, 3 * U, 44 * U}, Color{40, 40, 44, 255});  // rubber pads
-    }
+    const Color maroon{122, 34, 34, 255}, brass{214, 168, 78, 255}, grey{150, 154, 160, 255};
     // ammo boxes
     drawBox(P(gx0 - 210, ty - 30, L.zBack + 230), {130 * U, 60 * U, 90 * U}, maroon);
     drawBox(P(gx0 - 210, ty - 61, L.zBack + 230), {134 * U, 3 * U, 94 * U}, shade(maroon, 0.8f));
@@ -997,15 +1048,19 @@ static void drawSceneImpl(bool gunOnly) {
     SceneLook look = sceneLook();
     if (!gunOnly) setFog(A.showcase ? Color{16, 18, 22, 255} : look.fog);
     bool building = A.mode == Mode::Build && !A.showcase;
-    if (!A.showcase && !A.posing && !gunOnly) {
-        // the bench always has a floor and a stand; the designer shows them only in the classic studio look
-        if (!building || look.studs) {
-            if (look.studs) DrawMesh(G.plate, G.plateMat, MatrixTranslate(A.target.x, py, 0));
-            else drawFloor(py);
-            drawStands(py);
-        }
+    // (0.9.7, the owner's: no studs and no gun holder on the bench) Test mode stands in the test-firing bunker, the gun
+    // clamped in its vise; the designer has the workbench (or a plain floor); Pose has its own floor
+    static bool bunkerLit = false;
+    bool bunker = !A.showcase && !A.posing && !gunOnly && A.mode == Mode::Test && A.screen == Screen::Workshop;
+    if (!gunOnly) {
+        if (bunker) { drawTestBunker(D, py); bunkerLit = true; }
+        else if (bunkerLit) { testBunkerLightsOff(); bunkerLit = false; }
     }
-    if (building && CFG.workbench && !A.showcase && !gunOnly) drawWorkbench();
+    if (!A.showcase && !gunOnly && !bunker) {
+        if (building && CFG.workbench) drawWorkbench();
+        else if (!A.posing || !building) drawFloor(py);
+    }
+    (void)look;
     // drafting board behind the part plane
     if (building && !gunOnly) {
         float back = 0;
@@ -1038,26 +1093,25 @@ static void drawSceneImpl(bool gunOnly) {
     for (auto& r : list) if (!isGhost(r)) drawMarks(r.tmpl, r.M);   // engravings, on the parts they're cut into
     for (auto& r : list) drawRifling(r.tmpl, r.M);
     drawEngravePreview();
-    // rotating-bolt lugs and handles
+    // turning bolts' lugs, and bolt handles (a turning bolt's, or a straight pull's on its bolt body)
     for (auto& r : list) {
         auto& d = D.bodies[r.tmpl];
-        if (!d.rollOn) continue;
-        V2 c = centroidOf(d);
-        double x0 = 1e9, x1 = -1e9;
-        for (auto& p : d.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
-        float hd = bodyDepth(d) / 2;
-        Color lc = shade(hexColor(d.color), 0.8f);
-        float lx = (float)(x1 - 7 - c.x) * U;
-        for (float sgn : {1.f, -1.f}) {
-            Matrix L = MatrixMultiply(MatrixScale(0.7f, 0.9f, 0.55f), MatrixTranslate(lx, 0, sgn * (hd + 0.25f)));
-            drawMesh(G.cube, MatrixMultiply(L, r.M), lc);
+        if (building && !partShown(D, d)) continue;
+        if (d.rollOn && d.lugs.on) drawLugs(d, r.M);
+        else if (d.rollOn && d.handle > 0) {   // (older designs: the two small lugs it was always drawn with)
+            V2 c = centroidOf(d);
+            double x1 = -1e9;
+            for (auto& p : d.pts) x1 = std::max(x1, p.x);
+            float hd = bodyDepth(d) / 2;
+            float lx = (float)(x1 - 7 - c.x) * U;
+            for (float sgn : {1.f, -1.f}) {
+                Matrix L = MatrixMultiply(MatrixScale(0.7f, 0.9f, 0.55f), MatrixTranslate(lx, 0, sgn * (hd + 0.25f)));
+                drawMesh(G.cube, MatrixMultiply(L, r.M), shade(hexColor(d.color), 0.8f));
+            }
         }
-        BoltHandle h;
-        if (boltHandle(r, h)) {
-            bool hot = !building && r.sb && (A.handleBody == r.sb || (A.hover == r.sb && A.hoverHandle));
-            Color hc = hot ? Color{255, 226, 150, 255} : Color{226, 196, 124, 255};
-            drawCyl(h.base, h.tip, 0.32f, hc);
-            drawSphereLit(h.tip, hot ? 1.0f : 0.85f, hc);
+        if (d.handle > 0 && (d.rollOn || d.ctrl == "handle")) {
+            bool hot = !building && r.sb && (A.handleBody == r.sb || (A.hover == r.sb && (A.hoverHandle || !d.rollOn)));
+            drawHandle(d, r.M, hot);
         }
     }
     // magazine contents
