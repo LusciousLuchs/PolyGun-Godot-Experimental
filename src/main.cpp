@@ -584,6 +584,12 @@ int main(int argc, char** argv) {
             }
             CarveDef r; r.shape = "cove"; r.w = r.h = 6; r.at = {x1, y1 - 3}; r.atZ = b.thick / 2 - 3; r.dx = -1; r.dy = 0; r.dz = 0; r.depth = 0; r.spin = 0; b.carves.push_back(r);
             CarveDef sl; sl.shape = "rect"; sl.w = 30; sl.h = 4; sl.at = {(x0 + x1) / 2, y0}; sl.atZ = 0; sl.dx = 0; sl.dy = 1; sl.dz = 0; sl.depth = 3; b.carves.push_back(sl);
+            if (std::string(std::getenv("GUNSMITH_CUTDEMO")) == "2") {   // a rounded slot in the side: a rectangle and a circle at each end, all as deep
+                b.carves.clear();
+                double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, L = std::min(40.0, (x1 - x0) * 0.5), H2 = std::min(8.0, (y1 - y0) * 0.6);
+                CarveDef r2; r2.shape = "rect"; r2.w = L; r2.h = H2; r2.at = {cx, cy}; r2.atZ = b.thick / 2; r2.dz = -1; r2.dx = r2.dy = 0; r2.depth = 2; b.carves.push_back(r2);
+                for (int e : {-1, 1}) { CarveDef c2 = r2; c2.shape = "circle"; c2.w = c2.h = H2; c2.at = {cx + e * L / 2, cy}; b.carves.push_back(c2); }
+            }
             commit();
         }
         if (const char* e = std::getenv("GUNSMITH_ARMPOINT"); e && frame == 3) {   // (screenshots) pick a point: "kind,i,v" (2 = a track's path point)

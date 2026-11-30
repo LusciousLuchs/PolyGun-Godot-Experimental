@@ -22,6 +22,8 @@ struct Built {
     Vector3 origin{0, 0, 0};         // world position of the local origin
     std::vector<Lamp> lamps;         // in world units
     long long key = -1;
+    Vector3 lo{0, 0, 0}, hi{0, 0, 0};   // the room's inside, world units
+    double drawnAt = -1;             // when it was last drawn (the camera is kept inside it while it's showing)
 };
 Built gB;
 
@@ -54,7 +56,8 @@ Grip gripOf(const Design& D) {
         }
         return y;
     };
-    double bestD = 1e18;
+    double bestD = 1e18, anyD = 1e18;
+    Grip any;   // (0.9.10) nowhere clear: the vise still takes the frame, nearest the chamber (it was left out, the gun floating)
     for (double x = fx0 + 10; x <= fx1 - 10; x += 3) {
         double by = -1e9; int part = -1;
         for (size_t i = 0; i < D.bodies.size(); i++) {
@@ -63,6 +66,10 @@ Grip gripOf(const Design& D) {
             if (y > by) { by = y; part = (int)i; }
         }
         if (part < 0) continue;
+        if (std::fabs(x - mid) < anyD) {
+            anyD = std::fabs(x - mid); any.x = x; any.bottom = by; any.ok = true;
+            any.zFar = D.bodies[part].z - D.bodies[part].thick / 2; any.zNear = D.bodies[part].z + D.bodies[part].thick / 2;
+        }
         bool clear = true;
         for (size_t i = 0; i < D.bodies.size() && clear; i++) {
             const BodyDef& q = D.bodies[i];
@@ -81,6 +88,7 @@ Grip gripOf(const Design& D) {
             g.ok = true;
         }
     }
+    if (!g.ok) g = any;
     g.len = fx1 - fx0;
     return g;
 }
@@ -119,55 +127,100 @@ static void build(const Design& D, float py) {
     const unsigned C_CONC = 0xC9C4BAFFu, C_BAND = 0x5E6670FFu, C_STEEL = 0x8C9299FFu, C_DARK = 0x2A2C30FFu, C_BLUE = 0x3F5B78FFu,
                    C_OLIVE = 0x4E5638FFu, C_YELLOW = 0xE2B12AFFu, C_BLACK = 0x1B1C1EFFu, C_RED = 0xB8342CFFu, C_WHITE = 0xF0EEE8FFu, C_PLY = 0xC9A878FFu;
 
-    // ---- the room: a concrete box, open toward you
-    const double floorY = -0.92, ceilY = floorY + 2.75;
+    // ---- the room: a closed concrete box (0.9.10: the front wall too; the camera is kept inside it, bunkerClampCamera).
+    // The low painted band is the wall's own lower course, not a skin laid on it (that flickered against the wall).
+    const double floorY = -0.92, ceilY = floorY + 2.75, bandY = floorY + 1.05;
     const double xW = std::max(LX(muzzle) + 0.45, LX(x1) + 0.25);        // the firing wall, a little past the muzzle
     const double xL = std::min(LX(x0) - 2.3, -1.8);                      // the wall with the door
-    const double zB = -1.7, zF = 3.2;                                    // back wall, and how far the room comes toward you
-    box({xL - 3, floorY - 0.12, zB - 0.5}, {xW + 3, floorY, zF}, "concrete_dark", 0xB8B4AEFFu, 0.8);               // floor slab
-    box({xL - 0.6, floorY, zB - 0.5}, {xW + 0.9, ceilY, zB}, "formwork", C_CONC, 0.7);                              // back wall
-    box({xL - 0.6, floorY, zB}, {xL, ceilY, zF}, "formwork", C_CONC, 0.7);                                           // door wall
-    box({xL - 0.6, ceilY, zB - 0.5}, {xW + 0.9, ceilY + 0.35, zF}, "concrete", 0xB2AEA6FFu, 0.8);                  // ceiling
-    box({xL, floorY, zB}, {xW, floorY + 1.05, zB + 0.008}, "paint_white", C_BAND);                                   // a painted band low on the walls
-    box({xL, floorY, zB}, {xL + 0.008, floorY + 1.05, zF}, "paint_white", C_BAND);
-    // the firing wall, with a square opening round the bore for the tube
-    const double by = LY(boreY), hole = 0.16;
-    box({xW, floorY, zB}, {xW + 0.9, by - hole, zF}, "formwork", C_CONC, 0.7);
-    box({xW, by + hole, zB}, {xW + 0.9, ceilY, zF}, "formwork", C_CONC, 0.7);
-    box({xW, by - hole, zB}, {xW + 0.9, by + hole, -hole}, "formwork", C_CONC, 0.7);
-    box({xW, by - hole, hole}, {xW + 0.9, by + hole, zF}, "formwork", C_CONC, 0.7);
-    box({xW, floorY, zB}, {xW - 0.008, floorY + 1.05, zF}, "paint_white", C_BAND);
-    // the tube: a steel pipe through the wall into the dark, a flange on the face, a bullet trap at the far end
+    const double zB = -1.7, zF = 2.6;                                    // back wall and front wall
+    const double T = 0.4;                                                // walls' thickness
+    box({xL - T, floorY - 0.15, zB - T}, {xW + 1.8, floorY, zF + T}, "concrete_dark", 0xB8B4AEFFu, 0.8);          // floor slab
+    box({xL - T, ceilY, zB - T}, {xW + 1.8, ceilY + 0.3, zF + T}, "concrete", 0xB2AEA6FFu, 0.8);                   // ceiling
+    auto wall = [&](V3 lo, V3 hi) {   // a wall: its lower course painted, the rest bare concrete
+        if (lo.y < bandY) box(lo, {hi.x, std::min(hi.y, bandY), hi.z}, "formwork", C_BAND, 0.7);   // (a piece wholly above the band has none)
+        if (hi.y > bandY) box({lo.x, std::max(lo.y, bandY), lo.z}, hi, "formwork", C_CONC, 0.7);
+    };
+    wall({xL - T, floorY, zB - T}, {xW, ceilY, zB});        // back
+    wall({xL - T, floorY, zF}, {xW, ceilY, zF + T});        // front (behind you)
+    wall({xL - T, floorY, zB}, {xL, ceilY, zF});            // the door's wall
+    // the firing wall: thick, with a square hole just round the tube (the port's plate covers the rest)
+    const double by = LY(boreY), rIn = 0.1, pipeW = 0.014, rOut = rIn + pipeW, hole = rOut + 0.004, WT = 0.6;
+    wall({xW, floorY, zB - T}, {xW + WT, by - hole, zF + T});
+    wall({xW, by + hole, zB - T}, {xW + WT, ceilY, zF + T});
+    wall({xW, by - hole, zB - T}, {xW + WT, by + hole, -hole});
+    wall({xW, by - hole, hole}, {xW + WT, by + hole, zF + T});
+    box({xW + 1.45, floorY, zB - T}, {xW + 1.8, ceilY, zF + T}, "concrete", 0x6E6A64FFu, 1);   // earth behind it, past the bullet trap (the tube runs through the dark to it)
+    gB.lo = {gB.origin.x + (float)xL * 100, gB.origin.y + (float)floorY * 100, (float)zB * 100};
+    gB.hi = {gB.origin.x + (float)xW * 100, gB.origin.y + (float)ceilY * 100, (float)zF * 100};
+    // ---- the port: a heavy square steel plate on the wall with a round mouth, bolted; the tube's lining through the wall
+    // into a bullet trap; inside, baffle rings step down the tube, darker the further in
     {
-        const int N = 16; const double rIn = 0.105, wall = 0.012, len = 1.0;
+        const int N = 24; const double PI2 = 2 * 3.14159265358979;
+        const double P = 0.21, pt = 0.03;   // the plate's half size and thickness
+        auto sq = [&](double a) {   // where a ray from the middle at angle a meets the square's edge
+            double c = std::cos(a), s2 = std::sin(a), k = P / std::max(std::fabs(c), std::fabs(s2));
+            return std::pair<double, double>{k * s2, k * c};   // (y, z)
+        };
         for (int k = 0; k < N; k++) {
-            double a = 2 * 3.14159265358979 * (k + 0.5) / N, rr = rIn + wall / 2, w = 2 * 3.14159265358979 * rr / N * 1.08;
-            V3 c{xW + len / 2 - 0.08, by + rr * std::sin(a), rr * std::cos(a)};
-            gmap::Brush s = gmap::makeBox({c.x - len / 2, c.y - wall / 2, c.z - w / 2}, {c.x + len / 2, c.y + wall / 2, c.z + w / 2}, M("steel"));
-            gmap::rotateAxis(s, {1, 0, 0}, -a + 1.5707963, c);
-            put(s, 0x6E747BFFu, 1);
-            // the flange: a ring of plates on the wall's face
-            double fr = 0.16, fw = 2 * 3.14159265358979 * 0.135 / N * 1.1;
-            V3 f{xW - 0.012, by + 0.135 * std::sin(a), 0.135 * std::cos(a)};
-            gmap::Brush fl = gmap::makeBox({f.x - 0.012, f.y - (fr - rIn) / 2, f.z - fw / 2}, {f.x + 0.012, f.y + (fr - rIn) / 2, f.z + fw / 2}, M("steel"));
-            gmap::rotateAxis(fl, {1, 0, 0}, -a + 1.5707963, f);
-            put(fl, 0x7C838BFFu, 1);
+            double a0 = PI2 * k / N, a1 = PI2 * (k + 1) / N;
+            // the plate, a wedge at a time: the mouth's arc to the square's edge (and its corner when it's between)
+            std::vector<V3> pts;
+            for (double x : {xW - pt, xW}) {
+                pts.push_back({x, by + rIn * std::sin(a0), rIn * std::cos(a0)});
+                pts.push_back({x, by + rIn * std::sin(a1), rIn * std::cos(a1)});
+                auto e0 = sq(a0), e1 = sq(a1);
+                pts.push_back({x, by + e0.first, e0.second});
+                pts.push_back({x, by + e1.first, e1.second});
+                for (int c = 0; c < 4; c++) {   // a corner inside this wedge
+                    double ac = PI2 / 8 + c * PI2 / 4;
+                    if (ac > a0 && ac < a1) pts.push_back({x, by + P * (c == 0 || c == 1 ? 1 : -1), P * (c == 0 || c == 3 ? 1 : -1)});
+                }
+            }
+            gmap::Brush wedge;
+            if (gmap::brushFromPoints(pts, M("metal_plate"), wedge)) put(wedge, 0x4C5157FFu, 0.4);
+            // the lining: a ring of staves from the plate's face to the trap, four lengths, each darker than the last
+            double am = (a0 + a1) / 2, rr = rIn + pipeW / 2, w = PI2 * rr / N * 1.12;
+            const unsigned shades[4] = {0x5E646BFFu, 0x41464CFFu, 0x2B2F33FFu, 0x1A1C1FFFu};
+            for (int seg = 0; seg < 4; seg++) {
+                double sx0 = xW - pt + seg * 0.35, sx1 = sx0 + 0.35;
+                V3 c{(sx0 + sx1) / 2, by + rr * std::sin(am), rr * std::cos(am)};
+                gmap::Brush stave = gmap::makeBox({sx0, c.y - pipeW / 2, c.z - w / 2}, {sx1, c.y + pipeW / 2, c.z + w / 2}, M("steel"));
+                gmap::rotateAxis(stave, {1, 0, 0}, -am + 1.5707963, c);
+                put(stave, shades[seg], 1);
+            }
         }
-        for (int k = 0; k < 8; k++) {   // flange bolts
-            double a = 2 * 3.14159265358979 * k / 8;
-            bar({xW - 0.026, by + 0.148 * std::sin(a), 0.148 * std::cos(a)}, 0.012, 0.008, 0, 6, "steel", 0x9AA0A6FFu);
+        for (int seg = 1; seg < 4; seg++) {   // baffle rings where the lengths meet: lips standing in from the lining
+            const int NB = 16;
+            for (int k = 0; k < NB; k++) {
+                double am = PI2 * (k + 0.5) / NB, r0 = rIn - 0.018, rr = (r0 + rIn) / 2, w = PI2 * rIn / NB * 1.1;
+                V3 c{xW - pt + seg * 0.35, by + rr * std::sin(am), rr * std::cos(am)};
+                gmap::Brush lip = gmap::makeBox({c.x - 0.012, c.y - (rIn - r0) / 2, c.z - w / 2}, {c.x + 0.012, c.y + (rIn - r0) / 2, c.z + w / 2}, M("steel"));
+                gmap::rotateAxis(lip, {1, 0, 0}, -am + 1.5707963, c);
+                put(lip, seg == 1 ? 0x50555BFFu : seg == 2 ? 0x34383DFFu : 0x202326FFu, 1);
+            }
         }
-        box({xW + len - 0.1, by - 0.12, -0.12}, {xW + len - 0.08, by + 0.12, 0.12}, "steel", 0x141516FFu);   // the trap's face, in the dark
-        // hazard stripes round the opening: alternating yellow and black squares on the wall's face
-        const double S = 0.05, R = 0.27;
-        int n = 0;
-        for (double t = -R; t < R - 1e-6; t += S, n++) {
-            unsigned col = n % 2 ? C_BLACK : C_YELLOW;
-            box({xW - 0.004, by + R - S, t}, {xW, by + R, t + S}, "paint_white", col);
-            box({xW - 0.004, by - R, -t - S}, {xW, by - R + S, -t}, "paint_white", col);
-            box({xW - 0.004, by + t, -R}, {xW, by + t + S, -R + S}, "paint_white", n % 2 ? C_YELLOW : C_BLACK);
-            box({xW - 0.004, by - t - S, R - S}, {xW, by - t, R}, "paint_white", n % 2 ? C_YELLOW : C_BLACK);
+        box({xW - pt + 1.38, by - rOut, -rOut}, {xW - pt + 1.42, by + rOut, rOut}, "steel", 0x0E0F10FFu);   // the trap's angled plate, in the dark
+        for (int k = 0; k < 8; k++) {   // plate bolts, in from its corners and edges
+            double a = PI2 * k / 8 + PI2 / 16, rb = 0.17;
+            bar({xW - pt - 0.008, by + rb * std::sin(a), rb * std::cos(a)}, 0.016, 0.011, 0, 6, "steel", 0x9AA0A6FFu);
         }
+        // hazard stripes framing the plate: four strips that don't overlap, painted in alternating blocks, standing 1.5 cm
+        // off the wall (a skin laid on it flickered)
+        const double R0 = P + 0.04, R1 = P + 0.1, d = 0.015;
+        auto stripe = [&](double y0, double y1, double z0, double z1, bool alongZ) {
+            double L = alongZ ? z1 - z0 : y1 - y0;
+            int n = std::max(1, (int)std::round(L / 0.06));
+            for (int k = 0; k < n; k++) {
+                double t0 = (alongZ ? z0 : y0) + L * k / n, t1 = (alongZ ? z0 : y0) + L * (k + 1) / n;
+                unsigned col = k % 2 ? C_BLACK : C_YELLOW;
+                if (alongZ) box({xW - d, y0, t0}, {xW, y1, t1}, "paint_white", col);
+                else box({xW - d, t0, z0}, {xW, t1, z1}, "paint_white", col);
+            }
+        };
+        stripe(by + R0, by + R1, -R1, R1, true);     // top, full width
+        stripe(by - R1, by - R0, -R1, R1, true);     // bottom
+        stripe(by - R0, by + R0, -R1, -R0, false);   // the sides, between them
+        stripe(by - R0, by + R0, R0, R1, false);
         // sandbags along the foot of the firing wall
         for (int row = 0; row < 2; row++)
             for (int k = 0; k < 7; k++) {
@@ -232,9 +285,9 @@ static void build(const Design& D, float py) {
             box({sx, floorY + 1.48, zB + 0.04}, {sx + 0.3, floorY + 1.66, zB + 0.18}, "metal_plate", C_OLIVE, 0.4);
         box({gx - 1.85, floorY + 1.3, zB}, {gx - 1.836, floorY + 1.45, zB + 0.22}, "steel", 0x8A9096FFu);     // its brackets
         box({gx - 0.964, floorY + 1.3, zB}, {gx - 0.95, floorY + 1.45, zB + 0.22}, "steel", 0x8A9096FFu);
-        box({gx - 0.72, floorY + 1.1, zB}, {gx - 0.4, floorY + 1.55, zB + 0.012}, "paint_white", C_WHITE);    // a notice, and its red heading
-        box({gx - 0.72, floorY + 1.47, zB + 0.012}, {gx - 0.4, floorY + 1.55, zB + 0.016}, "paint_white", C_RED);
-        for (int k = 0; k < 5; k++) box({gx - 0.69, floorY + 1.4 - k * 0.055, zB + 0.012}, {gx - 0.48 - (k % 2) * 0.05, floorY + 1.41 - k * 0.055, zB + 0.016}, "paint_white", 0x55585CFFu);
+        box({gx - 0.72, floorY + 1.1, zB}, {gx - 0.4, floorY + 1.55, zB + 0.015}, "paint_white", C_WHITE);    // a notice (1.5 cm off the wall), and its red heading
+        box({gx - 0.72, floorY + 1.47, zB + 0.015}, {gx - 0.4, floorY + 1.55, zB + 0.025}, "paint_white", C_RED);
+        for (int k = 0; k < 5; k++) box({gx - 0.69, floorY + 1.4 - k * 0.055, zB + 0.015}, {gx - 0.48 - (k % 2) * 0.05, floorY + 1.41 - k * 0.055, zB + 0.025}, "paint_white", 0x55585CFFu);
         cylY({xL + 0.15, floorY, 2.2}, {xL + 0.33, floorY + 0.55, 2.38}, 12, "paint_orange", C_RED);         // an extinguisher
         cylY({xL + 0.21, floorY + 0.55, 2.26}, {xL + 0.27, floorY + 0.62, 2.32}, 8, "steel", C_DARK);
         for (double lx : {-0.55, 0.55}) {                                                                    // the ceiling lights
@@ -273,5 +326,26 @@ void drawTestBunker(const Design& D, float py) {
     setFog(Color{40, 42, 46, 255});
     Matrix M = MatrixMultiply(MatrixScale(100, 100, 100), MatrixTranslate(gB.origin.x, gB.origin.y, gB.origin.z));
     mapDrawBrushes(gB.room, M);
+    gB.drawnAt = GetTime();
 }
-void testBunkerLightsOff() { setLighting(Lighting{}); setLamps({}); }
+void testBunkerLightsOff() { setLighting(Lighting{}); setLamps({}); gB.drawnAt = -1; }
+// (0.9.10, the owner's: "the camera zoom lets you see outside of it") the camera stays inside the room: pulled in along
+// its line to the gun until it's a hand's width inside the walls
+void bunkerClampCamera(Camera3D& cam) {
+    if (gB.drawnAt < 0 || GetTime() - gB.drawnAt > 0.5 || gB.key < 0) return;
+    const float m = 12;   // 12 cm inside the walls
+    Vector3 lo{gB.lo.x + m, gB.lo.y + m, gB.lo.z + m}, hi{gB.hi.x - m, gB.hi.y - m, gB.hi.z - m};
+    Vector3 t = cam.target, d = Vector3Subtract(cam.position, t);
+    float len = Vector3Length(d);
+    if (len < 1e-4f) return;
+    if (t.x < lo.x || t.x > hi.x || t.y < lo.y || t.y > hi.y || t.z < lo.z || t.z > hi.z) return;   // (looking from outside at something outside)
+    Vector3 u = Vector3Scale(d, 1 / len);
+    float tmax = len;
+    const float* uu = &u.x; const float* tt = &t.x; const float* l = &lo.x; const float* h = &hi.x;
+    for (int k = 0; k < 3; k++) {
+        if (uu[k] > 1e-6f) tmax = std::min(tmax, (h[k] - tt[k]) / uu[k]);
+        else if (uu[k] < -1e-6f) tmax = std::min(tmax, (l[k] - tt[k]) / uu[k]);
+    }
+    tmax = std::max(tmax, 1.f);
+    cam.position = Vector3Add(t, Vector3Scale(u, tmax));
+}

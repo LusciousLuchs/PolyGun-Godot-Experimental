@@ -8,6 +8,14 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.10-alpha
+
+- **The test bunker is a closed room**: four walls, floor and ceiling, and the camera stays inside it however far you zoom out.
+- **No more flickering** on the bunker's walls, hazard stripes and notice board.
+- **A proper firing port**: a bolted steel plate with a round mouth, and a lined tube running back into the dark past baffle rings to the bullet trap.
+- **The vise always holds the gun**, even when no clear spot under the frame is found (the gun sat on the table without one).
+- **Fix: stray circles and lines inside cuts** (on a cut's flat floor) are gone; only real edges are outlined.
+
 ## 0.9.9-alpha
 
 - **Points keep straight**: dragging a track's end, a pin, a spring's end, the breech face or the muzzle now obeys X and Y (one axis only), like parts do, and Shift keeps it in a straight line from where it started (level, upright or 45 degrees).

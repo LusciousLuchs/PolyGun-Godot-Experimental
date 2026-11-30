@@ -717,6 +717,17 @@ std::vector<Vector3> featureEdges(const Mesh& m, double deg) {
         Vector3 n = faceN(m.vertices + t * 9, m.vertices + t * 9 + 3, m.vertices + t * 9 + 6);
         float l = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         if (l < 1e-12f) continue;
+        // (0.9.10, the owner's: circles and lines inside a cut's flat floor) a sliver the cutting left (its height under
+        // 1% of its longest side) has a normal that's only noise: it doesn't say where an edge is
+        {
+            const float* v = m.vertices + t * 9;
+            float e2 = 0;
+            for (int k = 0; k < 3; k++) {
+                const float *p = v + k * 3, *q = v + ((k + 1) % 3) * 3;
+                e2 = std::max(e2, (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+            }
+            if (l < 0.01f * e2) continue;   // (l = twice the area; height = l / longest side)
+        }
         n = {n.x / l, n.y / l, n.z / l};
         for (int k = 0; k < 3; k++) {
             int ia = t * 3 + k, ib = t * 3 + (k + 1) % 3;
