@@ -524,6 +524,10 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
         auto& ua = I(("Upper arm " + s).c_str()); auto& fa = I(("Forearm " + s).c_str()); auto& hd = I(("Hand " + s).c_str());
         auto& th = I(("Thigh " + s).c_str()); auto& sh = I(("Shin " + s).c_str()); auto& ft = I(("Foot " + s).c_str());
         if (fem) { ua.side *= 0.9; th.side *= 1.05; }
+        // (0.9.7) the arms hang beside the body, a little out, so the hands are by the thighs (they angled in 8
+        // degrees and the forearms went through the hips); the elbows soft, the palms toward the legs
+        ua.turn = (std::string(sd) == "left" ? 1 : -1) * 184.5;
+        fa.bend = 9;
         const bool sleeves = L.top != "tshirt" && L.top != "tank";   // (long sleeves, and every jacket)
         ua.color = L.top == "tank" ? L.skin : L.topColor;
         fa.color = sleeves ? L.topColor : L.skin;
@@ -766,7 +770,12 @@ NpcDef characterFromLook(const CharLook& L, const NpcDef* keep) {
         for (auto& g : keep->bones) {
             if (g.gen || !npcCoreBone(g.name)) continue;
             int k = find(g.name.c_str());
-            if (k >= 0) { n.bones[k].bend = g.bend; n.bones[k].turn = g.turn; n.bones[k].twist = g.twist; }
+            if (k >= 0) {
+                n.bones[k].bend = g.bend; n.bones[k].twist = g.twist;
+                // (an upper arm still at the old rest angle, 172: the new rest, so older characters' arms clear the hips too)
+                if (!(g.name.rfind("Upper arm", 0) == 0 && std::fabs(std::fabs(g.turn) - 172) < 1e-6)) n.bones[k].turn = g.turn;
+                if (g.name.rfind("Forearm", 0) == 0 && std::fabs(g.bend - 12) < 1e-6) n.bones[k].bend = 9;
+            }
         }
     // your own gear, kept: on the bone of the same name (else the chest)
     if (keep)
@@ -800,7 +809,7 @@ void npcRelaxedStance(NpcDef& n, unsigned seed) {
     for (const char* sd : {"left", "right"}) {
         std::string s = std::string(" (") + sd + ")";
         double sg = std::string(sd) == "left" ? 1 : -1;
-        if (NpcBone* ua = find("Upper arm" + s)) { ua->turn -= sg * 0 + out; ua->bend += 4 + 6 * rnd(); }
+        if (NpcBone* ua = find("Upper arm" + s)) { ua->turn += sg * out; ua->bend += 4 + 6 * rnd(); }   // (0.9.7: both away from the body; the right one went in, through the hip)
         if (NpcBone* fa = find("Forearm" + s)) fa->bend += elbow + 6 * (rnd() - 0.5);
         if (NpcBone* th = find("Thigh" + s)) th->turn -= 2 + 2 * rnd();   // (feet a little apart)
     }

@@ -672,6 +672,8 @@ bool designFromJson(const std::string& text, Design& out, std::string* err = nul
 
 // Height of the baseplate (mm, y down): below every part, with room for magazines to drop clear.
 double groundLevelMM(const Design& d);
+// How far (degrees) a turning bolt turns from shut before its lugs are free and it can be drawn back
+double boltUnlockDeg(const BodyDef& d);
 
 // Barrels: where a barrel part's chamber mouth and muzzle are (design mm), and the firing system kept in step with the
 // barrels drawn: the first is the breech's chamber, the rest its further chambers, each with its own cartridge.

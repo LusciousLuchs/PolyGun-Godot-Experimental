@@ -2,6 +2,7 @@
 #include "app/radio.hpp"
 #include "app/pose.hpp"
 #include "app/app.hpp"
+#include "npcai.hpp"
 #include "app/pieces.hpp"
 #include "app/fitbench.hpp"
 #include "app/npcedit.hpp"
@@ -331,6 +332,7 @@ int main(int argc, char** argv) {
         if (*shc) L.shoes = std::string("#") + shc;
         std::string e = ex; L.belt = e.find('b') != std::string::npos; L.hat = e.find('c') != std::string::npos; L.headphones = e.find('h') != std::string::npos; L.glasses = e.find('g') != std::string::npos;
         NE.npc = characterFromLook(L, &NE.npc);
+        if (const char* w = std::getenv("GUNSMITH_WALKPOSE")) NE.npc = npcai::walking(NE.npc, std::atof(w), 1.25);   // (screenshots) a moment of the walk
         npcCommit();
     }
     if (npcArg) { if (const char* k = std::getenv("GUNSMITH_NPC")) NE.npc = npcPreset(k); enterNpcEditor(); if (const char* k = std::getenv("GUNSMITH_NPC")) { NE.npc = npcPreset(k); NE.sel = 0; npcFrame(); }

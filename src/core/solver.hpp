@@ -97,7 +97,7 @@ struct Body {
     int born = 0;                        // spawned copies: the order they came in (the oldest goes first when there are too many)
 };
 
-enum class JT { Pin, Weld, Track, Spring, Cam, Lug, Latch, Magwell };
+enum class JT { Pin, Weld, Track, Spring, Cam, Lug, Latch, Magwell, AutoLug };   // (AutoLug: a turning bolt's own lock, see finishBuild)
 enum class LatchState { Armed, Hold, Released };
 
 struct Joint {
@@ -116,6 +116,7 @@ struct Joint {
     bool attached = false, latched = false;  // magwell
     bool merged = false;                     // weld inside a rigid assembly: nothing left to solve
     V2 nrm;                                  // leaf spring: push direction in A's frame
+    double un = 0;                           // AutoLug: radians the bolt turns from shut before it's free to move
     double zOut = 0;                         // magwell of a side magazine: how far it has slid out sideways (m)
     bool buckled = false;                    // coil spring with no guide rod, bent sideways
     double bow = 0;                          // ...by this much at its middle (m)
@@ -150,6 +151,7 @@ struct Sim {
     std::vector<Body> bodies;
     Body world;
     std::vector<Joint> joints;
+    std::vector<std::unique_ptr<JointDef>> autoJoints;   // joints the simulation adds itself (a turning bolt's lock)
     std::vector<std::pair<Body*, Body*>> pairs;
     double t = 0, fireT = -1e9;
     bool trigger = false, pressed = false;

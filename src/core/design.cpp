@@ -1720,6 +1720,9 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
     return true;
 }
 
+double boltUnlockDeg(const BodyDef& d) {
+    return std::fabs(d.rollMax - d.rollMin) * 0.8;   // (most of the way up: the lugs clear their seats late in the turn)
+}
 double groundLevelMM(const Design& d) {
     double y1 = 60, extra = 0;
     for (auto& b : d.bodies) for (auto& p : outlineOf(b)) y1 = std::max(y1, p.y);

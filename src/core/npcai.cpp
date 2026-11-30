@@ -108,13 +108,68 @@ nav::Agent agentOf(const Actor& a) { return {a.tune.halfWidth, a.tune.standH, a.
 
 NpcDef posed(const Actor& a) {
     if (a.dead) return a.def;
-    return walking(a.def, a.walkPhase, gmap::len(flat(a.body.vel)));
+    return walking(a.def, a.walkPhase, gmap::len(flat(a.body.vel)), a.def.gun.empty());   // (an NPC with a gun: its arms are the gun's, only its legs walk)
 }
-NpcDef walking(const NpcDef& def, double walkPhase, double speed) {
+NpcDef walking(const NpcDef& def, double walkPhase, double speed, bool armsFree) {
     NpcDef n = def;
     if (speed < 0.05) return n;
+    auto find = [&](const std::string& nm) -> NpcBone* { for (auto& b : n.bones) if (b.name == nm) return &b; return nullptr; };
+    // (0.9.7) a person: a real gait, after reference footage of a walk. One cycle (2 pi) is a whole stride: the left
+    // heel strikes at 0, the right at pi. Hips swing the legs, knees fold in the swing and soften as the foot lands, the
+    // ankle pushes off the toes, the pelvis turns and dips, and free arms swing against the legs with soft elbows.
+    if (find("Thigh (left)") && find("Shin (left)") && find("Thigh (right)") && find("Shin (right)")) {
+        const double k = std::clamp(speed / 1.25, 0.25, 1.3), TAU = 2 * PI_A;
+        auto bump = [](double p, double at, double w) { double d = std::remainder(p - at, 1.0); return std::exp(-d * d / (2 * w * w)); };
+        double pelvisTurn = 0;
+        for (int side = 0; side < 2; side++) {
+            const char* sd = side == 0 ? " (left)" : " (right)";
+            const double sg = side == 0 ? 1 : -1;
+            double p = std::fmod(walkPhase / TAU + (side == 0 ? 0 : 0.5), 1.0);
+            if (p < 0) p += 1;
+            // joint angles through the stride (degrees, from walking studies): the hip forward at heel strike, back until
+            // just before the toe leaves (60%), then flexing through the swing; the knee gives a little as the foot takes
+            // the weight and folds to ~60 degrees in the swing; the ankle slaps down, rolls over, pushes off the toes
+            static const double HIP[][2] = {{0, 24}, {0.15, 18}, {0.35, 2}, {0.5, -12}, {0.6, -9}, {0.7, 6}, {0.85, 24}, {1, 24}};
+            static const double KNEE[][2] = {{0, 3}, {0.12, 15}, {0.3, 6}, {0.45, 5}, {0.6, 36}, {0.72, 60}, {0.85, 28}, {0.95, 4}, {1, 3}};
+            static const double ANKLE[][2] = {{0, 0}, {0.06, -6}, {0.3, 5}, {0.45, 9}, {0.6, -16}, {0.7, -6}, {0.85, 2}, {1, 0}};
+            auto curve = [&](const double (*K)[2], int n) {   // smooth (cosine) between the keys
+                for (int i = 0; i + 1 < n; i++)
+                    if (p <= K[i + 1][0]) {
+                        double u = (p - K[i][0]) / std::max(1e-9, K[i + 1][0] - K[i][0]), w = 0.5 - 0.5 * std::cos(PI_A * u);
+                        return K[i][1] + (K[i + 1][1] - K[i][1]) * w;
+                    }
+                return K[n - 1][1];
+            };
+            double hip = curve(HIP, 8) * k, knee = curve(KNEE, 9) * std::min(1.0, k * 1.1), ankle = curve(ANKLE, 8) * k;
+            if (NpcBone* th = find("Thigh" + std::string(sd))) th->bend += hip;
+            if (NpcBone* sh = find("Shin" + std::string(sd))) sh->bend -= knee;
+            if (NpcBone* ft = find("Foot" + std::string(sd))) ft->bend += ankle;   // (+ toes up)
+            if (side == 0) pelvisTurn = 5 * k * std::cos(TAU * p);   // (the hip of the leg in front comes forward)
+            if (armsFree) {   // the arm on this side swings with the other leg; the elbow bends more as it comes forward
+                double fwd = -std::cos(TAU * (p - 0.03)) * k;   // + forward
+                if (NpcBone* ua = find("Upper arm" + std::string(sd))) ua->bend += 16 * fwd;
+                if (NpcBone* fa = find("Forearm" + std::string(sd))) fa->bend += 6 + 10 * std::max(0.0, fwd) * k;
+            }
+            (void)sg;
+        }
+        if (NpcBone* pv = find("Pelvis")) pv->twist += pelvisTurn;
+        if (NpcBone* ch = find("Chest")) { ch->twist -= pelvisTurn * (armsFree ? 1.6 : 1.0); ch->bend += 3 * k; }   // (the shoulders turn against the hips; leaning into the walk)
+        if (NpcBone* hd = find("Neck")) hd->twist += pelvisTurn * 0.6;   // (the head keeps looking ahead)
+        // the body drops until the lower foot is on the ground (as low as standing): lowest with both feet down, highest
+        // passing over the standing leg, the bob coming from the legs themselves
+        auto lowest = [&](const NpcDef& m) {
+            auto P = npcPose(m);
+            double y = 1e9;
+            for (size_t i = 0; i < P.size(); i++)
+                if (m.bones[i].name.rfind("Foot", 0) == 0 || m.bones[i].name.rfind("Shin", 0) == 0)
+                    y = std::min({y, P[i].a[1], P[i].b[1]});
+            return y;
+        };
+        n.rootHeight -= lowest(n) - lowest(def);
+        return n;
+    }
+    // anything else: every chain of bones that reaches the ground swings from the bone where it hangs off the root
     struct { double walkPhase; } a{walkPhase};
-    // its legs: every chain of bones that reaches the ground swings from the bone where it hangs off the root
     auto P = npcPose(n);
     double h = npcHeight(n);
     std::vector<bool> swung(n.bones.size(), false);
@@ -276,7 +331,7 @@ void think(std::vector<Actor>& actors, const gmap::Map& map, V3 eye, V3 feet, bo
                 doors::toggle(map, door, a.body.feet);
         }
         a.stuckT = move && gmap::len(flat(a.body.vel)) < 0.15 ? a.stuckT + dt : 0;   // (pressing on and getting nowhere: plan again)
-        a.walkPhase += gmap::len(flat(a.body.vel)) * dt * 2 * PI_A / std::max(0.4, a.tune.standH * 0.9);
+        a.walkPhase += gmap::len(flat(a.body.vel)) * dt * 2 * PI_A / std::max(0.5, a.tune.standH * 0.8);   // (a whole stride, both feet: ~1.4 m for a person)
         // attacking
         if (!alive || !a.aware || a.react > 0) { a.burstLeft = 0; continue; }
         if (explode) {

@@ -429,6 +429,45 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
         } else continue;
         s.joints.push_back(J);
     }
+    // (0.9.7) A bolt that turns locks when it's turned shut, whatever else is drawn: it holds at home and can't be pulled
+    // back (or blown back by a shot) until it has turned far enough to free its lugs, and it can't be turned shut
+    // anywhere but home. Drawn lugs still lock it as before; a lug joint of the player's own replaces this.
+    for (auto& b : s.bodies) {
+        const BodyDef* d = b.d;
+        if (!d || !d->rollOn || b.fixed || b.invIr <= 0 || b.root || b.slice) continue;
+        // (any part that turns on the bore is a turning bolt, whether or not it's marked as the breech)
+        bool own = false;
+        for (auto& j : s.design.joints) if (j.type == "lug" && j.a == d->id) own = true;
+        // lugs drawn as parts welded to it (solid ones that turn with it) lock it by their shape instead
+        auto solidPiece = [&](const std::string& id) {
+            int k = s.design.bodyIndex(id);
+            return k >= 0 && !s.design.bodies[k].fixed && s.design.bodies[k].layer != "none";
+        };
+        for (auto& j : s.design.joints)
+            if (j.type == "weld" && ((j.a == d->id && solidPiece(j.b)) || (j.b == d->id && solidPiece(j.a)))) own = true;
+        if (!d->weld.empty())
+            for (auto& o : s.design.bodies) if (&o != d && o.weld == d->weld && solidPiece(o.id)) own = true;
+        if (own) continue;
+        // what it rides on: its track's part, else the chamber's part
+        const JointDef* tr = nullptr;
+        for (auto& j : s.design.joints) if (j.type == "track" && j.a == d->id) { tr = &j; break; }
+        Body* B = tr ? s.find(tr->b) : s.find(s.design.breech.chamber);
+        if (!B || B == &b) B = &s.world;
+        auto jd = std::make_unique<JointDef>();
+        jd->type = "autolug"; jd->a = d->id; jd->b = B == &s.world ? "world" : B->id;
+        Joint J; J.j = jd.get(); J.A = &b; J.B = B; J.type = JT::AutoLug;
+        J.rel0 = rel(*B, b);
+        if (tr && tr->path.size() >= 2) {   // home: the end of its track toward the muzzle (it may be drawn open)
+            const BreechDef& br = s.design.breech;
+            double fwd = br.muzzle.x >= br.face.x ? 1 : -1, best = 0;
+            bool first = true;
+            for (auto& p : tr->path) { double dx = (p.x - tr->p.x) / 1000; if (first || dx * fwd > best * fwd) best = dx; first = false; }
+            J.rel0.x += best;
+        }
+        J.un = boltUnlockDeg(*d) * D2R;
+        s.autoJoints.push_back(std::move(jd));
+        s.joints.push_back(J);
+    }
     for (auto& am : s.design.addMass) {   // attachments fitted to the gun: their weight on the part they ride on
         Body* b = s.find(am.first);
         if (!b || b == &s.world || am.second <= 0) continue;
@@ -1463,6 +1502,11 @@ void substep(Sim& S) {
             J.engaged = std::fabs(A.roll) < un && u > -0.0006;
             if (J.engaged) solveAxial(A, B, -axial(A, B, J.rel0));
             if (j.blockOpen && u < -0.002 && A.invIr > 0 && A.roll < un) A.roll = un;
+        } else if (J.type == JT::AutoLug) {
+            double u = axial(A, B, J.rel0), dir = A.rmax >= A.rmin ? 1 : -1, turned = (A.roll - A.rmin) * dir;
+            J.engaged = turned < J.un && u > -0.0015;
+            if (J.engaged) solveAxial(A, B, -u);                          // turned shut at home: held there
+            else if (turned < J.un) A.roll = A.rmin + dir * J.un;        // away from home it can't turn shut (the lugs ride in their raceways)
         } else if (J.type == JT::Latch && !j.holdShut) {
             double u = axial(A, B, J.rel0) * 1000, c = j.catchAt;
             if (J.state == LatchState::Armed && u <= c) J.state = LatchState::Hold;

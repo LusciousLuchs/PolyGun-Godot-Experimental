@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.7-alpha
+
+- **Fix: turning bolts lock.** A bolt turned shut can no longer be pulled back or blown back by a shot when nothing was drawn to lock it. It has to be turned most of the way up first, and can only be turned shut once it's home. Lugs you draw yourself still lock it by their shape, as before.
+- **Arms hang beside the body** instead of reaching in through the hips.
+- **People walk properly**: heel strike, the knee folding through the swing, a push off the toes, the hips turning, and free arms swinging against the legs. Someone holding a gun keeps their hands on it; only their legs walk.
+
 ## 0.9.6-alpha
 
 - **Glasses styles**: round sunglasses, aviators, square frames with clear lenses, wrap-round shooting glasses and safety glasses with side shields. Pick the lens tint too: clear, dark, yellow, amber, green or blue.

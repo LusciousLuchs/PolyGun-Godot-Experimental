@@ -664,7 +664,7 @@ void testPanel() {
             }
         }
         for (auto& J : S.joints) {
-            if (J.type == sim::JT::Lug) { ImGui::Text("Lugs (%s)", J.A->d->name.c_str()); ImGui::SameLine(); ImGui::TextColored(J.engaged ? colGood() : colBad(), J.engaged ? "locked" : "unlocked"); }
+            if (J.type == sim::JT::Lug || J.type == sim::JT::AutoLug) { ImGui::Text("Lugs (%s)", J.A->d->name.c_str()); ImGui::SameLine(); ImGui::TextColored(J.engaged ? colGood() : colBad(), J.engaged ? "locked" : "unlocked"); }
             if (J.type == sim::JT::Latch) ImGui::Text("Catch (%s)  %s", J.A->d->name.c_str(), J.state == sim::LatchState::Hold ? "holding" : J.state == sim::LatchState::Armed ? "armed" : "released");
         }
         for (auto& b : S.bodies) {

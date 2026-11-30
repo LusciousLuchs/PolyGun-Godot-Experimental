@@ -3606,6 +3606,36 @@ static void handSkinTest() {
     CHECK(left < 1.0, "a knuckle reaches where it's dragged");
     CHECK(h.digits[DIGIT_INDEX].bend[1] == before.bend[1] && h.digits[DIGIT_INDEX].bend[2] == before.bend[2], "the joints past it keep their bend");
 }
+// (0.9.7, the owner's emergency: "the bolt can move when locked") a plain turning bolt in a tube, nothing drawn to lock it
+static const char* PLAIN_BOLT = R"({"name":"plain turn bolt","bodies":[
+ {"id":"rcv","name":"Receiver","fixed":true,"layer":"none","thick":30,"pts":[[0,30],[140,30],[140,62],[0,62]]},
+ {"id":"barrel","name":"Barrel","fixed":true,"layer":"ABC","thick":16,"pts":[[139,38],[400,40],[400,52],[139,54]]},
+ {"id":"bolt","name":"Bolt","layer":"ABC","thick":14,"mass":300,"damp":4,"bolt":true,"roll":{"on":true,"min":0,"max":90,"handle":30},"pts":[[20,39],[138,39],[138,53],[20,53]]}],
+ "joints":[{"type":"track","a":"bolt","b":"rcv","p":[80,46],"path":[[-20,46],[80,46]],"lockRot":true}],
+ "breech":{"breech":"bolt","chamber":"barrel","face":[138,46],"muzzle":[400,46],"cartridge":"7.62x54mmR","loaded":true,"feedMode":"single"}})";
+static void plainBoltLocks() {
+    std::printf("A turning bolt with nothing drawn to lock it still locks\n");
+    Design d; designFromJson(PLAIN_BOLT, d);
+    auto S = sim::build(d);
+    auto* b = S->find("bolt");
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.08, b->y0}}; sim::run(*S, 0.5); S->hand.on = false;
+    std::printf("  (pulled with the handle down: %.2f mm)\n", travel(*S, "bolt"));
+    CHECK(travel(*S, "bolt") > -0.5, "handle down: it can't be pulled back");
+    S->pressed = true; sim::run(*S, 0.05); S->pressed = false;
+    CHECK(S->shots == 1 && travel(*S, "bolt") > -0.5, "a shot doesn't blow it back");
+    S->rollHand = {true, b, 45 * sim::D2R}; sim::run(*S, 0.3);
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.08, b->y0}}; sim::run(*S, 0.5);
+    CHECK(travel(*S, "bolt") > -0.5, "half turned it's still locked");
+    S->rollHand.t = 90 * sim::D2R; sim::run(*S, 0.3); sim::run(*S, 0.5);
+    CHECK(travel(*S, "bolt") < -60, "turned up, it draws back");
+    S->rollHand.t = 0; sim::run(*S, 0.3);
+    CHECK(b->roll > 60 * sim::D2R, "open, the handle can't be turned down");
+    S->hand.t = {b->x0 + 0.01, b->y0}; sim::run(*S, 0.6); S->hand.on = false;
+    S->rollHand.t = 0; sim::run(*S, 0.4); S->rollHand.on = false;
+    CHECK(std::fabs(travel(*S, "bolt")) < 0.5 && b->roll < 5 * sim::D2R, "pushed home it turns down and locks");
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.08, b->y0}}; sim::run(*S, 0.5); S->hand.on = false;
+    CHECK(travel(*S, "bolt") > -0.5, "and holds again");
+}
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
@@ -3628,6 +3658,7 @@ int main() {
         else if (o == "cheats") cheatsTest();
         else if (o == "furniture") furnitureTest();
         else if (o == "clips") stripperClipAnim();
+        else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
         else if (o == "career") careerEarlyIncome();
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
@@ -3646,6 +3677,7 @@ int main() {
     tilting();
     longRecoil();
     turnBolt();
+    plainBoltLocks();
     physicalLugs();
     magazines();
     controlsAndSprings();

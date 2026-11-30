@@ -322,7 +322,7 @@ void stepWalkers(float dt) {
             gmap::V3 probe = w.pos; int door = -1;
             if (doors::pushOut(ME.map, probe, 0.45, 1.7, &door) && !doors::isOpen(ME.map, door)) doors::toggle(ME.map, door, w.pos);
         }
-        w.phase += moved * 2 * 3.14159265358979 / 0.8;
+        w.phase += moved * 2 * 3.14159265358979 / 1.35;   // (a whole stride, both feet)
         if (w.path.empty()) {
             if (w.leaving) { it = gWalkers.erase(it); continue; }
             double dy = std::remainder(w.goalYaw - w.yaw, 360.0);
