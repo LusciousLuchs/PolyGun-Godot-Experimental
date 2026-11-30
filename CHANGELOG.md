@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.9-alpha
+
+- **Points keep straight**: dragging a track's end, a pin, a spring's end, the breech face or the muzzle now obeys X and Y (one axis only), like parts do, and Shift keeps it in a straight line from where it started (level, upright or 45 degrees).
+- **Move arrows on points**: click a point once and arrows appear on it; drag one to move it exactly along or up (Ctrl or the snap steps by the grid).
+- **Tracks to the millimetre**: a track's panel can make it level, line it up with the bore, set its length exactly, and type each point's position.
+
 ## 0.9.8-alpha
 
 - **The test bench is a test-firing bunker**: a concrete room with the gun clamped in a vise on a steel table, firing into a tube through the wall. The vise grips somewhere a magazine or trigger isn't in the way. The studded floor and the old gun holder are gone; the designer has its workbench (without the gun stand).

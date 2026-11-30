@@ -27,7 +27,7 @@ void drawOverlay() {
     drawMoveGuides();
     drawHoverHelp();
     drawMeshTool();
-    if (A.mode == Mode::Build) { partRingsDraw(); cornerArrowsDraw(); refOverlay(); }
+    if (A.mode == Mode::Build) { partRingsDraw(); cornerArrowsDraw(); pointArrowsDraw(); refOverlay(); }
     auto& D = A.design;
     A.handles.clear();
     Vector2 m = GetMousePosition();
@@ -119,11 +119,15 @@ void drawOverlay() {
     if (A.axisLock && (A.dragKind == 1 || A.dragKind == 2)) {  // which way a drag is held to
         static const char* what[] = {"", "X: side to side only", "Y: up and down only", "Z: depth only (move the mouse up and down)"};
         Color lc = A.axisLock == 1 ? Color{235, 90, 80, 255} : A.axisLock == 2 ? Color{110, 220, 120, 255} : Color{90, 150, 240, 255};
-        Vector2 s0 = toScreen(W3(A.dragKind == 2 ? A.dragStart : A.dragMM, 0));
+        V2 at = A.dragKind == 2 ? A.dragStart : A.dragMM, pp;
+        if (A.dragKind == 1 && A.dragH.kind != 0 && A.dragH.kind != 7 && pointGet(A.dragH.kind, A.dragH.i, A.dragH.v, pp)) at = pp;   // (a point: through it)
+        Vector2 s0 = toScreen(W3(at, 0));
         if (A.axisLock == 1) DrawLineEx({0, s0.y}, {(float)A.vw, s0.y}, 1.5f, Color{lc.r, lc.g, lc.b, 150});
         if (A.axisLock == 2) DrawLineEx({s0.x, (float)TOOLBAR_H}, {s0.x, (float)(TOOLBAR_H + A.vh)}, 1.5f, Color{lc.r, lc.g, lc.b, 150});
         viewText(what[A.axisLock], m.x + 16, m.y + 12, 13, lc);
-    }
+    } else if (A.dragKind == 1 && A.dragLive && A.dragH.kind != 0 && A.dragH.kind != 7)   // (dragging a point: how to keep it straight)
+        viewText(IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) ? "Shift: in a straight line (level, upright or 45Â°)" : "X or Y: keep to one axis   Shift: in a straight line",
+                 m.x + 16, m.y + 12, 13, Color{230, 230, 235, 220});
     if (A.mode == Mode::Build && CFG.workbench && !A.showcase) {  // the ruler's numbers, as many as fit
         BenchLayout L = benchLayout();
         bool imp = CFG.units == Units::Imperial;

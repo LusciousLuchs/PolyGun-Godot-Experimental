@@ -586,6 +586,10 @@ int main(int argc, char** argv) {
             CarveDef sl; sl.shape = "rect"; sl.w = 30; sl.h = 4; sl.at = {(x0 + x1) / 2, y0}; sl.atZ = 0; sl.dx = 0; sl.dy = 1; sl.dz = 0; sl.depth = 3; b.carves.push_back(sl);
             commit();
         }
+        if (const char* e = std::getenv("GUNSMITH_ARMPOINT"); e && frame == 3) {   // (screenshots) pick a point: "kind,i,v" (2 = a track's path point)
+            std::sscanf(e, "%d,%d,%d", &A.armedKind, &A.armedI, &A.armedV);
+            if (A.armedKind >= 1 && A.armedKind <= 4) A.sel = {2, A.armedI, -1};
+        }
         if (std::getenv("GUNSMITH_CUTNUDGE") && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size() && frame >= 10 && frame < 14) {
             BodyDef& b = A.design.bodies[A.sel.idx];   // (tests) cuts added, then one edited as dragging its size would
             if (b.carves.empty()) {

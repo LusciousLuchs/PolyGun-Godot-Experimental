@@ -9,6 +9,10 @@ bool partRingsInput(bool overUI);   // the selected part's rotation rings (Selec
 void partRingsDraw();
 bool cornerArrowsInput(bool overUI);   // Select tool: move arrows on the picked corners (true while they have the mouse)
 void cornerArrowsDraw();
+bool pointArrowsInput(bool overUI);    // ...and on a picked point (a joint's dot, the breech face, the muzzle, a round path's dot)
+void pointArrowsDraw();
+bool pointGet(int kind, int i, int v, V2& p);   // a point by its handle kind (1 joint p, 2 path, 3 pa, 4 pb, 5 face, 6 muzzle, 8 round path)
+void pointSet(int kind, int i, int v, V2 p);
 void partRingTest(int axis, double deg);   // (tests)  // turn in the side view (about Z), with what's attached
 void moveBody(int i, double dx, double dy);
 void deleteSel();

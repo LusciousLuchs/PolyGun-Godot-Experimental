@@ -1636,6 +1636,42 @@ static void inspectJoint(JointDef& j) {
         pBody("Rider", j.a, true); pBody("Track is in", j.b, true);
         pCheck("No turning", j.lockRot, "The rider keeps its angle, like a slide on a straight rail.");
         muted("%d points. The ends are hard stops.", (int)j.path.size());
+        // (0.9.9, the owner's: tracks went off true while being dragged) exact: straighten it, its length, each point
+        if (j.path.size() >= 2) {
+            float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+            if (ImGui::Button(ICON_FA_RULER_HORIZONTAL "  Level", {w2, 0})) { for (auto& q : j.path) q.y = j.p.y; editedAny = true; }
+            if (tipHover()) ImGui::SetTooltip("Every point level with the rider's dot: a straight slot along the side view.");
+            ImGui::SameLine();
+            if (ImGui::Button(ICON_FA_CROSSHAIRS "  Along the bore", {w2, 0}) && D.breech.on) {
+                double bx = D.breech.muzzle.x - D.breech.face.x, by = D.breech.muzzle.y - D.breech.face.y, bl = std::hypot(bx, by);
+                if (bl > 1e-6) {
+                    bx /= bl; by /= bl;
+                    for (auto& q : j.path) { double t = (q.x - j.p.x) * bx + (q.y - j.p.y) * by; q = {j.p.x + bx * t, j.p.y + by * t}; }
+                    editedAny = true;
+                }
+            }
+            if (tipHover()) ImGui::SetTooltip("Every point on a line through the rider's dot, parallel to the bore.");
+            if (j.path.size() == 2) {
+                // its length: the end nearer the rider's dot stays, the other moves along the slot
+                V2 &a = j.path[0], &b = j.path[1];
+                bool aNear = std::hypot(a.x - j.p.x, a.y - j.p.y) <= std::hypot(b.x - j.p.x, b.y - j.p.y);
+                V2 &keep = aNear ? a : b, &far = aNear ? b : a;
+                double L = std::hypot(far.x - keep.x, far.y - keep.y), L0 = L;
+                if (pNumU("Length", L, 0.5, Q::Length, -1, "How far the rider can travel. The end by its dot stays put.", 0.1) && L0 > 1e-6 && L > 0.05) {
+                    far = {keep.x + (far.x - keep.x) * L / L0, keep.y + (far.y - keep.y) * L / L0};
+                    editedAny = true;
+                }
+            }
+            if (section("Its points", false)) {
+                for (size_t k = 0; k < j.path.size(); k++) {
+                    ImGui::PushID((int)k);
+                    pNumU(TextFormat("Point %d along", (int)k + 1), j.path[k].x, 0.5, Q::Length, -1, nullptr, SIGNED);
+                    double up = -j.path[k].y;
+                    if (pNumU(TextFormat("Point %d up", (int)k + 1), up, 0.5, Q::Length, -1, nullptr, SIGNED)) { j.path[k].y = -up; editedAny = true; }
+                    ImGui::PopID();
+                }
+            }
+        }
     }
     if (j.type == "magwell") { pBody("Magazine", j.a, false); pBody("Well is in", j.b, true); muted("Select the magazine part to set its capacity, travel and angle."); }
     if (j.type == "spring") {

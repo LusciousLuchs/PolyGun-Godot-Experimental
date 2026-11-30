@@ -191,6 +191,97 @@ void cornerArrowsDraw() {
     cornerArrowsSetup();   // (while dragging too: they follow the corners)
     arrowsDraw(gCornerA, [](Vector3 w) { return toScreen(w); }, "mm", 1 / U);
 }
+// ---------------------------------------------------------------- points: joint dots, the breech face and muzzle, round paths
+// (0.9.9, the owner's: "no ability to lock the orientation or movement of tracks when moving them"; "the X Y Z movement
+// locks need to apply to all points for all things, including tracks, springs and pins")
+bool pointGet(int kind, int i, int v, V2& p) {
+    auto& D = A.design;
+    auto& br = D.breech;
+    if (kind >= 1 && kind <= 4) {
+        if (i < 0 || i >= (int)D.joints.size()) return false;
+        auto& j = D.joints[i];
+        if (kind == 1) p = j.p;
+        else if (kind == 2) { if (v < 0 || v >= (int)j.path.size()) return false; p = j.path[v]; }
+        else if (kind == 3) p = j.pa;
+        else p = j.pb;
+        return true;
+    }
+    if (kind == 5) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].face : br.face; return true; }
+    if (kind == 6) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].muzzle : br.muzzle; return true; }
+    if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) { p = D.bodies[i].roundPath[v]; return true; }
+    return false;
+}
+void pointSet(int kind, int i, int v, V2 p) {
+    auto& D = A.design;
+    auto& br = D.breech;
+    if (kind >= 1 && kind <= 4 && i >= 0 && i < (int)D.joints.size()) {
+        auto& j = D.joints[i];
+        if (kind == 1) j.p = p;
+        else if (kind == 2 && v >= 0 && v < (int)j.path.size()) j.path[v] = p;
+        else if (kind == 3) j.pa = p;
+        else if (kind == 4) j.pb = p;
+    } else if (kind == 5) { if (i >= 0 && i < (int)br.more.size()) br.more[i].face = p; else br.face = p; }
+    else if (kind == 6) { if (i >= 0 && i < (int)br.more.size()) br.more[i].muzzle = p; else br.muzzle = p; }
+    else if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) D.bodies[i].roundPath[v] = p;
+}
+namespace {
+Arrows gPointA;
+V2 gPointOrig;
+int gPK = -1, gPI = -1, gPV = -1;   // the point the arrows are on (while dragging them)
+bool pointArrowsShown() {
+    if (!(A.mode == Mode::Build && (A.tool == Tool::Select || A.tool == Tool::Faces) && !A.rotateMode && A.dragKind == 0 && !A.faceDragging && !A.posing && CFG.editArrows)) return false;
+    int k = A.armedKind;
+    if (!((k >= 1 && k <= 6) || k == 8)) return false;
+    if (k == 2 && A.armedI >= 0 && A.armedI < (int)A.design.joints.size() && A.armedV == 0 && A.design.joints[A.armedI].type == "magwell") return false;   // (the seat moves the magazine: drag it)
+    V2 p;
+    return pointGet(k, A.armedI, A.armedV, p);
+}
+float pointZ(int kind, int i) {
+    if (kind >= 1 && kind <= 4 && i >= 0 && i < (int)A.design.joints.size()) {
+        const auto& j = A.design.joints[i];
+        return std::max(frontZ(j.a), frontZ(j.b)) + 0.2f;
+    }
+    if (kind == 8 && i >= 0 && i < (int)A.design.bodies.size()) return bodyFront(i);
+    return 0.2f;
+}
+void pointArrowsSetup(int kind, int i, int v) {
+    V2 p;
+    if (!pointGet(kind, i, v, p)) return;
+    gPointA.c = W3(p, pointZ(kind, i));
+    gPointA.ax[0] = {1, 0, 0}; gPointA.ax[1] = {0, 1, 0}; gPointA.ax[2] = {0, 0, 0};
+    gPointA.label[0] = "Along"; gPointA.label[1] = "Up"; gPointA.label[2] = "";
+    arrowsFit(gPointA, [](Vector3 w) { return toScreen(w); }, 56);
+}
+}  // namespace
+bool pointArrowsInput(bool overUI) {
+    ToScreen ts = [](Vector3 w) { return toScreen(w); };
+    if (gPointA.axis >= 0) {
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { gPointA.axis = -1; commit(); return true; }
+        bool snap = (A.snapOn && !IsKeyDown(KEY_LEFT_ALT)) || IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+        double mm = arrowsDrag(gPointA, GetMousePosition()) / U;
+        if (snap) mm = snapv(mm, true);
+        gPointA.moved = mm * U;
+        V2 p = gPointOrig;
+        if (gPointA.axis == 0) p.x += mm; else p.y -= mm;   // (the designer's y runs down the screen)
+        pointSet(gPK, gPI, gPV, p);
+        return true;
+    }
+    gPointA.hot = -1;
+    if (!pointArrowsShown()) return false;
+    pointArrowsSetup(A.armedKind, A.armedI, A.armedV);
+    gPointA.hot = overUI ? -1 : arrowsPick(gPointA, ts, GetMousePosition());
+    if (gPointA.hot < 0 || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return false;
+    gPK = A.armedKind; gPI = A.armedI; gPV = A.armedV;
+    pointGet(gPK, gPI, gPV, gPointOrig);
+    arrowsBegin(gPointA, gPointA.hot, ts, GetMousePosition());
+    return true;
+}
+void pointArrowsDraw() {
+    if (gPointA.axis >= 0) pointArrowsSetup(gPK, gPI, gPV);
+    else if (pointArrowsShown()) pointArrowsSetup(A.armedKind, A.armedI, A.armedV);
+    else return;
+    arrowsDraw(gPointA, [](Vector3 w) { return toScreen(w); }, "mm", 1 / U);
+}
 void partRingTest(int axis, double deg) {   // (tests) as a drag of ring `axis` by `deg` would
     if (!partRingsShown()) { std::printf("PARTRING: nothing selected\n"); return; }
     partRingsSetup();
@@ -596,6 +687,7 @@ void buildInput(bool overUI) {
     if (A.tool == Tool::Faces || (A.faceDragging && A.tool != Tool::Select)) { facesInput(overUI); return; }
     if (partRingsInput(overUI)) return;   // the selected part's rotation rings
     if (cornerArrowsInput(overUI)) return;   // the picked corners' move arrows
+    if (pointArrowsInput(overUI)) return;    // ...and a picked point's (a track's end, a pin, a spring's end)
     if (selectFacesInput(overUI)) return;
     if (A.tool == Tool::Select && A.sel.kind == 1 && A.dragKind == 0 && IsKeyPressed(KEY_E)) { facesInput(overUI); if (A.faceDragging) return; }
     Vector2 m = GetMousePosition();
@@ -1010,7 +1102,7 @@ void buildInput(bool overUI) {
             // X, Y or Z while dragging: keep to one axis (press it again to free it). Z moves a part in depth.
             for (auto [key, ax] : {std::pair{KEY_X, 1}, std::pair{KEY_Y, 2}, std::pair{KEY_Z, 3}})
                 if (IsKeyPressed(key)) {
-                    if (ax == 3 && A.dragKind != 2) { toast("Only a whole part moves in depth: corners stay on its outline."); continue; }
+                    if (ax == 3 && A.dragKind != 2) { toast("Only a whole part moves in depth: corners and points stay in the side view."); continue; }
                     A.axisLock = A.axisLock == ax ? 0 : ax;
                     A.zDrag = A.zDragLast = 0;
                 }
@@ -1045,6 +1137,24 @@ void buildInput(bool overUI) {
                 auto& h = A.dragH;
                 auto& br = A.design.breech;
                 V2 p = w;
+                // (0.9.9) a point keeps to the X or Y lock like a part does, and Shift keeps it in a straight line from where
+                // it started (level, upright or 45 degrees): a track stays straight
+                static V2 p0; static int p0k = -100, p0i = -1, p0v = -1; static Vector2 p0press{};
+                if (h.kind != 0 && h.kind != 7) {
+                    if (p0k != h.kind || p0i != h.i || p0v != h.v || p0press.x != A.dragPress.x || p0press.y != A.dragPress.y) {
+                        if (!pointGet(h.kind, h.i, h.v, p0)) p0 = w;
+                        p0k = h.kind; p0i = h.i; p0v = h.v; p0press = A.dragPress;
+                    }
+                    if (A.axisLock == 1) p.y = p0.y;
+                    if (A.axisLock == 2) p.x = p0.x;
+                    if (!A.axisLock && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {
+                        double dx = p.x - p0.x, dy = p.y - p0.y, a = std::atan2(dy, dx), q = std::round(a / (PI / 4)) * (PI / 4);
+                        double l = dx * std::cos(q) + dy * std::sin(q);
+                        p = {p0.x + l * std::cos(q), p0.y + l * std::sin(q)};
+                        if (std::fabs(std::cos(q)) < 1e-9) p.x = p0.x;
+                        if (std::fabs(std::sin(q)) < 1e-9) p.y = p0.y;
+                    }
+                }
                 if (h.kind == 0 || h.kind == 7) {  // move every selected vertex by the same snapped amount
                     auto& d = A.design.bodies[h.i];
                     float z = bodyFront(h.i);
