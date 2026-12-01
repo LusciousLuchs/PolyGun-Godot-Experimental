@@ -136,3 +136,39 @@ add_executable(gunsmith3d_tests tests/solver_tests.cpp tests/map_tests.cpp)
 target_link_libraries(gunsmith3d_tests PRIVATE gunsmith_core)
 enable_testing()
 add_test(NAME solver COMMAND gunsmith3d_tests)
+
+# ---- the new graphics engine (bgfx: Vulkan, Direct3D 12, OpenGL), being built up beside raylib (see CLAUDE.md,
+# "Renderer switch"). Off by default: the game still draws with raylib until the new engine draws every screen.
+# The engine is fetched at configure time, pinned; FETCHCONTENT_SOURCE_DIR_BGFXCMAKE=<dir> uses a local copy.
+option(GUNSMITH_BGFX "Build the new graphics engine (bgfx) and its test program" OFF)
+if(GUNSMITH_BGFX AND GUNSMITH_BUILD_APP)
+  include(FetchContent)
+  set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BGFX_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  set(BGFX_INSTALL OFF CACHE BOOL "" FORCE)
+  set(BGFX_WITH_WAYLAND OFF CACHE BOOL "" FORCE)   # (our window is X11, as the game's)
+  FetchContent_Declare(bgfxcmake
+    GIT_REPOSITORY https://github.com/bkaradzic/bgfx.cmake.git
+    GIT_TAG v1.172.9657-622
+    GIT_SHALLOW TRUE
+    GIT_SUBMODULES_RECURSE TRUE)
+  FetchContent_MakeAvailable(bgfxcmake)
+  # a window of our own, from the GLFW raylib carries (compiled on its own here: the new engine has no raylib)
+  add_library(glfw_only STATIC ${RL}/rglfw.c)
+  target_include_directories(glfw_only PUBLIC ${RL}/external/glfw/include)
+  if(WIN32)
+    target_link_libraries(glfw_only PUBLIC gdi32)
+  else()
+    target_compile_definitions(glfw_only PRIVATE _GLFW_X11)
+    target_compile_options(glfw_only PRIVATE "SHELL:-idirafter ${TP}/x11-fallback")
+    target_link_libraries(glfw_only PUBLIC m dl pthread)
+  endif()
+  add_executable(gunsmith3d_gfx2probe src/gfx2/probe.cpp)
+  target_include_directories(gunsmith3d_gfx2probe PRIVATE src/gfx2)
+  set_target_properties(gunsmith3d_gfx2probe PROPERTIES CXX_STANDARD 20)   # (bx needs C++20; the game stays on C++17)
+  target_link_libraries(gunsmith3d_gfx2probe PRIVATE bgfx bx glfw_only)
+  if(NOT MSVC)
+    target_link_options(gunsmith3d_gfx2probe PRIVATE -static-libstdc++ -static-libgcc)
+  endif()
+endif()
