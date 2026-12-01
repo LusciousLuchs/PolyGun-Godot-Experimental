@@ -486,9 +486,11 @@ static void boltRifle() {
         S->hand = {true, b, {0, 0}, {b->x0 - 0.05, b->y0}}; sim::run(*S, 0.3); S->hand.on = false;
         CHECK(travel(*S, "bolt") > -1.0, "with the handle down the lugs sit behind their shoulders: the bolt won't come back");
         sim::run(*S, 0.2);
-        for (int i = 0; i < 6; i++) workBolt(*S);
+        for (int i = 0; i < 6; i++) { workBolt(*S); if (std::getenv("GUNSMITH_BOLTDBG")) std::printf("   cycle %d: shots %d fed %d chambered %d spent %d gap %.2f malf %s\n", i, S->shots, S->fed, (int)S->chambered, (int)S->spent, sim::breechGap(*S), sim::malfName(S->malf));
+            if (std::getenv("GUNSMITH_BOLTDBG") && sim::breechGap(*S) > 1) for (auto& x : S->bodies) if (x.isRound && !x.gone) std::printf("     round rs %d case %d x %.1f y %.1f a %.1f tilt %.1f inCh %d\n", (int)x.rs, (int)x.isCase, x.x * 1000, x.y * 1000, x.a * 57.3, x.tilt * 57.3, (int)x.inChamber); }
         int cases = 0;
         for (auto& x : S->bodies) if (x.isCase && !x.gone && x.rs == sim::RS::Loose) cases++;
+        std::printf("  bolt: shots %d fed %d malf %s\n", S->shots, S->fed, sim::malfName(S->malf));
         CHECK(S->shots == 6 && S->fed == 5 && S->malf == sim::Malf::None, "fires the chambered round and all five from the magazine, one per stroke of the bolt");
         CHECK(cases == 6, "every empty case is pulled out and thrown clear by the ejector");
     }
@@ -501,10 +503,18 @@ static void boltRifle() {
     }
     {
         Design d = base;
+        d.breech.feedHelp = 0;   // (only the parts as drawn)
         for (auto& b : d.bodies) if (b.magazine) { b.gen.top.y += 4; generateMagazine(d, (int)(&b - &d.bodies[0])); }
         auto S = sim::build(d); sim::run(*S, 0.1);
         workBolt(*S);
         CHECK(S->shots == 1 && S->malf == sim::Malf::FailureToFeed, "a magazine sitting too low: the bolt rides over the round, failure to feed");
+        auto lowBy = [&](double low, double help) {
+            Design e = base; e.breech.feedHelp = help;
+            for (auto& b : e.bodies) if (b.magazine) { b.gen.top.y += low; generateMagazine(e, (int)(&b - &e.bodies[0])); }
+            auto T = sim::build(e); sim::run(*T, 0.1); workBolt(*T);
+            return T->shots == 1 && T->chambered && T->malf == sim::Malf::None;
+        };
+        CHECK(lowBy(4, 1) && !lowBy(6, 1), "feeding help: 4 mm low it still feeds, 6 mm low it jams");
     }
     {   // the single shot: open, put a round from the bench into the action by hand, close, fire
         auto S = sim::build(loadPreset("single"));

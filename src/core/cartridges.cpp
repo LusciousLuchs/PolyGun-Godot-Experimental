@@ -419,6 +419,13 @@ static double feedHelpOf(const Sim& S) {
     static const char* e = std::getenv("GUNSMITH_FEEDHELP");
     return std::clamp(e ? std::atof(e) : S.design.breech.feedHelp, 0.0, 1.0);
 }
+// the breech face right behind a round's head (pushing it), not one coasting on ahead of it
+static bool pushedByFace(const Sim& S, const Body& b, const BoreLine& L) {
+    if (!S.BR) return false;
+    V2 bf = wpt(*S.BR, S.faceB), head = wpt(b, {b.headLx, 0});
+    double a = vdot(vsub(head, bf), L.dir);
+    return a > -0.004 && a < 0.0015;   // (a face that has passed over the head isn't pushing it)
+}
 // where a round's nose is aimed to go in: just inside the chamber's mouth
 static V2 mouthAim(const BoreLine& L) { return {L.face.x + L.dir.x * 0.003, L.face.y + L.dir.y * 0.003}; }
 // turn a round about its head by `da` (rad), without giving it any spin or speed
@@ -444,6 +451,7 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
     if (std::fabs(lH) > c.headDia() / 1000 * 2.5 + 0.008) return;   // well off the bore line: on its way out of the gun
     V2 v{(b.x - b.px) / H - S.CH->vx, (b.y - b.py) / H - S.CH->vy};
     if (vdot(v, u) < 0.02) return;   // only one going toward the chamber
+    if (!pushedByFace(S, b, L)) return;   // and only while the breech face is pushing it (not one coasting ahead of it)
     double k = help * std::clamp((aH + oal * 1.6) / (oal * 0.8), 0.0, 1.0);
     V2 m = mouthAim(L);
     double want = std::atan2(m.y - head.y, m.x - head.x);
@@ -469,9 +477,7 @@ static void chamberContacts(Sim& S, Body& r, const BoreLine& L) {
         // a round fed from one side of a double-position magazine also comes in at an angle sideways: steep for a short
         // pistol round, gentle for a long rifle round
         double side = r.zFeed != 0 ? std::atan2(std::fabs(r.zFeed), (r.isCase ? c.caseLen : c.oal) / 1000 * 0.75) : 0;
-        double help = r.isCase ? 0 : feedHelpOf(S);   // (feeding help: a wider, smoother mouth)
-        if (ta > -0.001 - 0.001 * help && ta < 0.004 && std::fabs(tl) < chamberRadius(S, std::max(0.0, ta)) + 0.0008 + 0.0007 * help &&
-            std::hypot(ra, side) < (12 + 8 * help) * D2R) {
+        if (ta > -0.001 && ta < 0.004 && std::fabs(tl) < chamberRadius(S, std::max(0.0, ta)) + 0.0008 && std::hypot(ra, side) < 12 * D2R) {
             r.inChamber = true;  // at the mouth
             r.zFeed = 0; r.zVis = 0;
         }
@@ -739,12 +745,14 @@ static void chamberStep(Sim& S, bool main) {
                                                                                                 // (a side magazine's goes in sideways)
                 if (e < -low) solve(b, Mg, h, {h.x - n.x * (e + low), h.y - n.y * (e + low)}, n.x, n.y, -(e + low));
                 bool lifted = presentedContacts(S, b, f, n, s);
-                if (double help = feedHelpOf(S); help > 0 && s > 0.001 && !b.sideFeed && !b.isCase) {   // feeding help: the nose
+                if (double help = feedHelpOf(S); help > 0 && s > 0.001 && !b.sideFeed && !b.isCase && pushedByFace(S, b, L)) {   // feeding help: the nose
                     V2 m = mouthAim(L), hh = wpt(b, {b.headLx, 0});                                       // tips toward the mouth
                     double want = std::remainder(std::atan2(m.y - hh.y, m.x - hh.x) - fa, 2 * 3.14159265358979323846);
                     want = std::clamp(want, -25 * D2R, 25 * D2R);
                     double k = help * std::clamp(s / (c.oal / 1000 * 0.3), 0.0, 1.0);
-                    b.tilt += (want - b.tilt) * std::min(1.0, 0.25 * k);
+                    double dt = (want - b.tilt) * std::min(1.0, 0.25 * k);
+                    turnAboutHead(b, dt);   // (about its head, which the lips hold: turned about its middle it was kicked forward)
+                    b.tilt += dt;
                 }
                 b.wasOut = true;
                 {   // held by the lips; the follower can lift it briskly but contacts can't fling it about
