@@ -417,6 +417,7 @@ void cartridgeForces(Sim& S) {
 // Feeding help (BreechDef::feedHelp): 0 none .. 1 full. GUNSMITH_FEEDHELP overrides it (measurements).
 static double feedHelpOf(const Sim& S) {
     static const char* e = std::getenv("GUNSMITH_FEEDHELP");
+    if (S.cheatForce) return 0;   // (brute force works the action at five times a hand's speed: it doesn't need the help)
     return std::clamp(e ? std::atof(e) : S.design.breech.feedHelp, 0.0, 1.0);
 }
 // the breech face right behind a round's head (pushing it), not one coasting on ahead of it
@@ -429,7 +430,7 @@ static bool pushedByFace(const Sim& S, const Body& b, const BoreLine& L) {
 static double gRate = std::getenv("XRATE") ? std::atof(std::getenv("XRATE")) : 0.3, gRateP = std::getenv("XRATEP") ? std::atof(std::getenv("XRATEP")) : 0.25;
 // where a round's nose is aimed: a fifth of its length into the chamber (3 mm, just inside the mouth, tipped it so
 // steeply it wedged; a fixed 10 mm still did with long rifle rounds)
-static V2 mouthAim(const Sim& S, const BoreLine& L) { double d = S.design.breech.cart.oal / 1000 * 0.2; return {L.face.x + L.dir.x * d, L.face.y + L.dir.y * d}; }
+static V2 mouthAim(const Sim& S, const BoreLine& L) { double oal = S.design.breech.cart.oal / 1000, d = oal > 0.06 ? oal * 0.2 : 0.010; return {L.face.x + L.dir.x * d, L.face.y + L.dir.y * d}; }
 // turn a round about its head by `da` (rad), without giving it any spin or speed
 static void turnAbout(Body& b, double lx, double da) {   // about the point lx along its axis
     V2 h = wpt(b, {lx, 0});
