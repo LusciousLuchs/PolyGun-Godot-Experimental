@@ -426,9 +426,18 @@ static bool pushedByFace(const Sim& S, const Body& b, const BoreLine& L) {
     double a = vdot(vsub(head, bf), L.dir);
     return a > -0.004 && a < 0.0015;   // (a face that has passed over the head isn't pushing it)
 }
-// where a round's nose is aimed: 10 mm into the chamber (3 mm, just inside the mouth, tipped it so steeply it wedged)
-static V2 mouthAim(const BoreLine& L) { return {L.face.x + L.dir.x * 0.010, L.face.y + L.dir.y * 0.010}; }
+static double gRate = std::getenv("XRATE") ? std::atof(std::getenv("XRATE")) : 0.3, gRateP = std::getenv("XRATEP") ? std::atof(std::getenv("XRATEP")) : 0.25;
+// where a round's nose is aimed: a fifth of its length into the chamber (3 mm, just inside the mouth, tipped it so
+// steeply it wedged; a fixed 10 mm still did with long rifle rounds)
+static V2 mouthAim(const Sim& S, const BoreLine& L) { double d = S.design.breech.cart.oal / 1000 * 0.2; return {L.face.x + L.dir.x * d, L.face.y + L.dir.y * d}; }
 // turn a round about its head by `da` (rad), without giving it any spin or speed
+static void turnAbout(Body& b, double lx, double da) {   // about the point lx along its axis
+    V2 h = wpt(b, {lx, 0});
+    double a = b.a + da, c = std::cos(a), sn = std::sin(a);
+    double nx = h.x - c * lx, ny = h.y - sn * lx;
+    b.px += nx - b.x; b.py += ny - b.y; b.pa += da;
+    b.x = nx; b.y = ny; b.a = a;
+}
 static void turnAboutHead(Body& b, double da) {
     V2 h = wpt(b, {b.headLx, 0});
     double a = b.a + da, c = std::cos(a), sn = std::sin(a);
@@ -441,10 +450,16 @@ static void turnAboutHead(Body& b, double da) {
 // chamber mouth would. It still has to be pushed there: a round that's never stripped, or is in the way of something
 // solid, still jams.
 static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
-    if (help <= 0 || b.isCase || b.thrown || b.inChamber || !S.CH) return;
+    if (help <= 0 || b.isCase || b.thrown || !S.CH) return;
     const Cartridge& c = S.design.breech.cart;
     double oal = c.oal / 1000;
     V2 u = L.dir, p{-u.y, u.x};
+    if (b.inChamber) {   // its nose in the mouth: straightened onto the bore about its nose, as the breech pushes it home
+        if (!pushedByFace(S, b, L)) return;
+        double da = std::remainder(std::atan2(u.y, u.x) - b.a, 2 * 3.14159265358979323846);
+        if (std::getenv("XINCH")) turnAbout(b, b.headLx + oal * 0.9, da * std::min(1.0, 0.1 * help));
+        return;
+    }
     V2 head = wpt(b, {b.headLx, 0});
     double aH = vdot(vsub(head, L.face), u), lH = vdot(vsub(head, L.face), p);
     if (aH > 0.0005 || aH < -oal * 1.6) return;
@@ -453,10 +468,10 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
     if (vdot(v, u) < 0.02) return;   // only one going toward the chamber
     if (!pushedByFace(S, b, L)) return;   // and only while the breech face is pushing it (not one coasting ahead of it)
     double k = help * std::clamp((aH + oal * 1.6) / (oal * 0.8), 0.0, 1.0);
-    V2 m = mouthAim(L);
+    V2 m = mouthAim(S, L);
     double want = std::atan2(m.y - head.y, m.x - head.x);
     double da = std::remainder(want - b.a, 2 * 3.14159265358979323846);
-    turnAboutHead(b, da * std::min(1.0, 0.3 * k));
+    turnAboutHead(b, da * std::min(1.0, gRate * k));
     b.pa = b.a - (b.a - b.pa) * (1 - 0.3 * k);   // its spin damped
     double vl = vdot(v, p);
     if (vl * lH > 0) {   // moving away from the bore line: that bounce damped
@@ -746,11 +761,11 @@ static void chamberStep(Sim& S, bool main) {
                 if (e < -low) solve(b, Mg, h, {h.x - n.x * (e + low), h.y - n.y * (e + low)}, n.x, n.y, -(e + low));
                 bool lifted = presentedContacts(S, b, f, n, s);
                 if (double help = feedHelpOf(S); help > 0 && s > 0.001 && !b.sideFeed && !b.isCase && pushedByFace(S, b, L)) {   // feeding help: the nose
-                    V2 m = mouthAim(L), hh = wpt(b, {b.headLx, 0});                                       // tips toward the mouth
+                    V2 m = mouthAim(S, L), hh = wpt(b, {b.headLx, 0});                                       // tips toward the mouth
                     double want = std::remainder(std::atan2(m.y - hh.y, m.x - hh.x) - fa, 2 * 3.14159265358979323846);
                     want = std::clamp(want, -25 * D2R, 25 * D2R);
                     double k = help * std::clamp(s / (c.oal / 1000 * 0.3), 0.0, 1.0);
-                    double dt = (want - b.tilt) * std::min(1.0, 0.25 * k);
+                    double dt = (want - b.tilt) * std::min(1.0, gRateP * k);
                     turnAboutHead(b, dt);   // (about its head, which the lips hold: turned about its middle it was kicked forward)
                     b.tilt += dt;
                 }

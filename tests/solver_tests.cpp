@@ -3125,8 +3125,15 @@ static void cheatsTest() {
         int shots0 = S->shots;
         for (int i = 0; i < 6; i++) {
             sim::setKey(*S, "fire", true); S->pressed = S->trigger = true; sim::run(*S, 0.08);
-            sim::setKey(*S, "fire", false); S->pressed = S->trigger = false; sim::run(*S, 1.3);
+            sim::setKey(*S, "fire", false); S->pressed = S->trigger = false;
+            if (std::getenv("GUNSMITH_BOLTDBG")) { double mx = 0; for (int q = 0; q < 130; q++) { sim::run(*S, 0.01); mx = std::max(mx, sim::breechGap(*S));
+                if (q % 5 == 0) { int fr = 0; for (auto& x : S->bodies) if (x.isRound && !x.gone && !x.isCase && x.rs == sim::RS::Free) { fr++; std::printf("      t%.2f free x %.1f y %.1f a %.1f inCh %d gap %.1f\n", S->t, x.x * 1000, x.y * 1000, x.a * 57.3, (int)x.inChamber, sim::breechGap(*S)); } } }
+                std::printf("   pull %d: roll %.1f cocked %d inB %d anim %d malf %s | shots %d fed %d ch %d mag %d maxgap %.1f\n", i, (S->BR->root ? S->BR->root : S->BR)->roll * 57.3, (int)S->cocked, (int)sim::inBattery(*S), (int)sim::animPlaying(*S), sim::malfName(S->malf), S->shots, S->fed, (int)S->chambered, sim::seatedMag(*S) ? sim::seatedMag(*S)->rounds : -1, mx); }
+            else sim::run(*S, 1.3);
         }
+        if (std::getenv("GUNSMITH_BOLTDBG")) { for (int t = 0; t < (int)sim::Malf::Count; t++) if (S->malfCount[t]) std::printf("   bf malf %s %d\n", sim::malfName((sim::Malf)t), S->malfCount[t]);
+            for (auto& x : S->bodies) if (x.isRound && !x.gone && x.rs != sim::RS::Loose) std::printf("     round rs %d case %d x %.1f y %.1f a %.1f inCh %d\n", (int)x.rs, (int)x.isCase, x.x * 1000, x.y * 1000, x.a * 57.3, (int)x.inChamber);
+            std::printf("   gap %.1f\n", sim::breechGap(*S)); }
         CHECK(S->shots - shots0 >= 4, ("brute force: a bolt action works itself (" + std::to_string(S->shots - shots0) + " of 6 pulls fired)").c_str());
     }
     sim::cheats() = sim::Cheats();
@@ -3230,6 +3237,7 @@ static void kitFittingTest() {
         Design f = fitKitTo(k, cart(c.round));
         sim::ReliabilityOptions o; o.rounds = 8; o.stallSeconds = 20;
         auto r = sim::runReliability(f, o);
+        if (std::getenv("GUNSMITH_BOLTDBG")) { for (int t = 0; t < (int)sim::Malf::Count; t++) if (r.byType[t]) std::printf("   %s: %s %d\n", c.round, sim::malfName((sim::Malf)t), r.byType[t]); }
         char b[200]; std::snprintf(b, sizeof b, "the %s kit fitted to %s (%.0f%% as long): %d/8 fired, %d jams", c.kit, c.round, 100 * kitScale(k, cart(c.round)), r.fired, r.jams);
         CHECK(r.fired == 8 && r.jams == 0 && f.breech.cart.name == c.round, b);
     }
