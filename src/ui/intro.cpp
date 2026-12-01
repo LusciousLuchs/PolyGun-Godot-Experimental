@@ -49,7 +49,7 @@ void splash(float dt) {
     a = std::fmax(0.f, std::fmin(1.f, a));
     a = a * a * (3 - 2 * a);   // eased
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight(), cx = W / 2, cy = H / 2;
-    // the studio's logo, on black, coming up slowly as it fades in and out
+    // the studio's logo, on black, fading in and out (it stays still)
     static Texture2D logo{};
     static bool tried = false;
     if (!tried) {
@@ -64,7 +64,7 @@ void splash(float dt) {
     }
     ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, {W, H}, IM_COL32(0, 0, 0, 255));
     if (logo.id) {
-        float grow = 1.0f + 0.03f * std::fmin(1.f, t / (FADE_IN + HOLD + FADE_OUT));
+        const float grow = 1.0f;   // (still: the owner doesn't want it zooming)
         float lw = std::fmin(W * 0.62f, H * 0.62f * logo.width / logo.height) * grow, lh = lw * logo.height / logo.width;
         ImGui::GetBackgroundDrawList()->AddImage((ImTextureID)(intptr_t)logo.id, {cx - lw / 2, cy - lh / 2}, {cx + lw / 2, cy + lh / 2},
                                                 {0, 0}, {1, 1}, IM_COL32(255, 255, 255, (int)(255 * a)));
@@ -79,8 +79,7 @@ void splash(float dt) {
     }
     if (t >= FADE_IN + HOLD + FADE_OUT) { t = 0; phase = CFG.titleSplash ? Phase::Title : agreed() ? Phase::Off : Phase::Eula; }
 }
-// The game's own title splash (the owner's art) after the studio's: the whole picture, covering the screen, slowly
-// drawing closer. Off in Settings > Interface.
+// The game's own title splash (the owner's art) after the studio's: the whole picture, still, fading in and out. Off in Settings > Interface.
 void title(float dt) {
     t += dt;
     bool skip = GetKeyPressed() != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
@@ -94,7 +93,7 @@ void title(float dt) {
     dl->AddRectFilled({0, 0}, {W, H}, IM_COL32(14, 21, 27, (int)(255 * a)));   // (the picture's own blueprint blue round it)
     Texture2D tex = artTexture(Art::TitleSplash);
     if (tex.id) {   // the whole picture, as big as fits
-        float grow = 1.0f + 0.04f * std::fmin(1.f, t / (FADE_IN + HOLD + FADE_OUT));   // (drawn closer, from the middle)
+        const float grow = 1.0f;   // (still: the owner doesn't want it zooming)
         float k = std::fmin(W / tex.width, H / tex.height) * grow;
         float gw = tex.width * k, gh = tex.height * k;
         dl->AddImage((ImTextureID)(intptr_t)tex.id, {(W - gw) / 2, (H - gh) / 2}, {(W + gw) / 2, (H + gh) / 2}, {0, 0}, {1, 1}, IM_COL32(255, 255, 255, (int)(255 * a)));

@@ -8,6 +8,10 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.17-alpha
+
+- The studio logo and title picture at start-up no longer zoom in: they just fade in and out.
+
 ## 0.9.16-alpha
 
 - **New graphics engine**: the game now draws with Vulkan, DirectX 12 or OpenGL instead of the old OpenGL-only engine. Everything looks the same as before; this is the groundwork for better looks and speed in the next updates.
