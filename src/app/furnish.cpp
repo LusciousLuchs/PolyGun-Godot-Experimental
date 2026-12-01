@@ -124,7 +124,7 @@ static void edges(const gmap::Brush& b, Color c) {
         auto p = gmap::facePolygon(b, (int)i);
         for (size_t k = 0; k < p.size(); k++) {
             V3 a = p[k], q = p[(k + 1) % p.size()];
-            DrawLine3D({(float)a.x, (float)a.y, (float)a.z}, {(float)q.x, (float)q.y, (float)q.z}, c);
+            if (!gDepthPrepass) DrawLine3D({(float)a.x, (float)a.y, (float)a.z}, {(float)q.x, (float)q.y, (float)q.z}, c);
         }
     }
 }

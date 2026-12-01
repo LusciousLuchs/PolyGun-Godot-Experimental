@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.15-alpha
+
+- **Shading in corners**: corners, crevices and the places where parts meet now darken softly, the way real light can't reach into them. Your gun's parts look like they sit together instead of floating, and rooms and the range look solid. On the bench, in the designer, on the range and walking round your shop.
+- **Shadows in the designer**: the gun now shades itself and casts onto the workbench while you build, not just on the test bench.
+- Settings > Display > *Shading in corners* turns it off on a slow computer.
+
 ## 0.9.14-alpha
 
 - **New lighting**: surfaces are now lit like real materials. Steel, aluminium and brass shine and pick up the room round them; wood, polymer and rubber stay matte. Set a part's *Material* to change how it looks.

@@ -33,7 +33,9 @@ void setShadow(bool on, const Matrix& lightVP = Matrix{}, unsigned depthTex = 0,
 void setSpecular(float s);          // 0 matte .. 1 polished, for the following draws (a non-metal)
 void setSurface(float metal, float rough);   // physically based: 0..1 metalness, 0..1 roughness, for the following draws
 void setSurfaceFor(const std::string& material);   // a part's material (materials() ids, "" = steel)
-void setExposure(float e);          // the tone mapper's exposure (1 = as tuned)
+void setExposure(float e);
+extern bool gDepthPrepass;          // the occlusion's prepass is drawing: lines and unlit things stay out of it
+void setDepthOnly(bool on, Vector3 camFwd);   // the lit shader draws each pixel's distance in front of the camera (the occlusion's prepass)          // the tone mapper's exposure (1 = as tuned)
 void setFog(Color c);               // far things fade to this colour
 void drawMesh(const Mesh& m, Matrix M, Color c, float alpha = 1.f);
 void drawMeshTex(const Mesh& m, Matrix M, Color c, Texture2D tex, float alpha = 1);  // with a picture on it (tinted by c)

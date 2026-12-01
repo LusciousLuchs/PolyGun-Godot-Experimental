@@ -29,6 +29,8 @@ uniform vec3 ambSky; uniform vec3 ambGround; uniform vec3 fogColor; uniform vec3
 uniform int nLamps; uniform vec4 lampPos[16]; uniform vec4 lampCol[16]; uniform vec4 lampDir[16];
 uniform int shadowOn; uniform mat4 lightVP; uniform sampler2D shadowMap; uniform float shadowTexel;
 uniform float exposure;
+uniform int depthOnly;   // (the occlusion's depth picture: nothing worked out)
+uniform int aoOn; uniform sampler2D aoMap; uniform vec4 aoRect;   // shading in corners and crevices (ao.cpp)
 out vec4 finalColor;
 const float PI=3.14159265;
 vec3 lin(vec3 c){ return pow(max(c,vec3(0.0)),vec3(2.2)); }
@@ -44,9 +46,13 @@ void light(vec3 L, vec3 n, vec3 V, vec3 rad, vec3 dif, vec3 f0, float a, inout v
  float NoV=max(dot(n,V),0.001), NoH=max(dot(n,H),0.0), VoH=max(dot(V,H),0.0);
  vec3 F=F_S(f0,VoH); vec3 spec=D_GGX(NoH,a)*Vis(NoV,NoL,a)*F;
  acc+=((1.0-F)*dif/PI+spec)*rad*NoL; }
-void main(){ vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNormal);
+uniform vec3 camFwd;
+void main(){ if(depthOnly==1){ finalColor=vec4(max(dot(fragPos-viewPos,camFwd),1e-4),0.0,0.0,1.0); return; }   // (the occlusion's prepass: distance in front of the camera)
+ vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNormal);
  vec3 V=normalize(viewPos-fragPos);
  if(dot(n,V)<0.0) n=-n;
+ float ao=1.0;
+ if(aoOn>=1){ vec2 auv=(gl_FragCoord.xy-aoRect.xy)/aoRect.zw; if(auv.x>=0.0&&auv.x<=1.0&&auv.y>=0.0&&auv.y<=1.0) ao=texture(aoMap,auv).r; }
  vec3 L=normalize(lightDir); vec3 Fd=normalize(fillDir);
  float sh=1.0;   // in the sun's shadow: something between here and the sun (3x3 soft edge)
  float dsun=dot(n,L);
@@ -73,7 +79,8 @@ void main(){ vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNorma
               +lin(lightCol)*pow(max(dot(R,L),0.0),48.0)*1.2*(1.0-r)*sh;
  vec3 env=mix(envSharp,irr,r*r)*ambK;
  vec3 kS=envBRDF(f0,r,NoV);
- acc+=dif*irr*(1.0-kS)+env*kS;
+ acc*=mix(1.0,ao,0.35);   // (direct light: only a touch, so crevices read without going black)
+ acc+=(dif*irr*(1.0-kS)+env*kS)*ao;
  for(int i=0;i<nLamps;i++){   // the map's lamps, a gun's light, a muzzle flash: xyz + reach; colour x power; aim + cone
   vec3 Lv=lampPos[i].xyz-fragPos; float dl=length(Lv); float rr=lampPos[i].w;
   if(dl>rr) continue;
@@ -83,6 +90,7 @@ void main(){ vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNorma
   vec3 lc=lampCol[i].rgb; lc=lc/(1.0+0.45*lc);   // (soft-limited so close lights don't burn out)
   light(l,n,V,lin(lc)*att*2.2,dif,f0,max(a,0.02),acc);
  }
+ if(aoOn==2){ finalColor=vec4(vec3(ao),1.0); return; }   // (GUNSMITH_AOVIEW: the shading on its own)
  vec3 c=aces(acc*exposure);
  c=pow(c,vec3(1.0/2.2));
  float dist=length(viewPos-fragPos); float f=clamp((dist-fogParam.x)/fogParam.y,0.0,fogParam.z); c=mix(c,fogColor,f);
@@ -109,6 +117,15 @@ void setSurface(float metal, float rough) {
     SetShaderValue(G.lit, G.locSpec, &rough, SHADER_UNIFORM_FLOAT);
 }
 void setSpecular(float s) { setSurface(0.f, std::clamp(0.9f - 0.75f * s, 0.12f, 1.f)); }   // (older callers: a shine 0..1 on a non-metal)
+bool gDepthPrepass = false;
+void setDepthOnly(bool on, Vector3 camFwd) {
+    gDepthPrepass = on;
+    static int loc = GetShaderLocation(G.lit, "depthOnly"), locF = GetShaderLocation(G.lit, "camFwd");
+    int v = on ? 1 : 0;
+    SetShaderValue(G.lit, loc, &v, SHADER_UNIFORM_INT);
+    float f[3] = {camFwd.x, camFwd.y, camFwd.z};
+    SetShaderValue(G.lit, locF, f, SHADER_UNIFORM_VEC3);
+}
 void setExposure(float e) { SetShaderValue(G.lit, G.locExposure, &e, SHADER_UNIFORM_FLOAT); }
 void setSurfaceFor(const std::string& material) {   // a part's material: how metallic and how rough it looks
     static const struct { const char* id; float metal, rough; } T[] = {

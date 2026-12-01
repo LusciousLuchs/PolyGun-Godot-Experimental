@@ -5,6 +5,7 @@
 // and leaves a mark where it lands. Recoil kicks the view by the cartridge's push against the gun's weight, a heavy gun
 // swings more slowly, and one held in one hand kicks more than one in the shoulder.
 #include "app/range.hpp"
+#include "app/ao.hpp"
 #include "app/radio.hpp"
 #include "app/doors.hpp"
 #include "app/furnish.hpp"
@@ -1893,6 +1894,17 @@ void rangeRender() {
     }
     // the gun, in the hands (placed first: its light shines on everything)
     placeGun(eye, f, gmap::norm(gmap::cross(f, up)), up);
+    bool shown = R.cur >= 0 && R.holsterU < 0.98f;   // (put away: out of sight)
+    aoPass(cam, false, 0, 0, (int)W, (int)H, 0.3f, [&] {   // shading in corners: 30 cm reach
+        mapDrawWorld();
+        drawRangeThings();
+        rlDrawRenderBatchActive();
+        rlPushMatrix();
+        rlMultMatrixf(MatrixToFloat(R.G));
+        if (shown) drawGunOnly();
+        rlDrawRenderBatchActive();
+        rlPopMatrix();
+    });
     mapBeginViewport(cam, 0, 0, W, H);
     mapApplyLook(R.map.look);
     mapSetLamps(R.map, eye, gunLamps());
@@ -1908,7 +1920,6 @@ void rangeRender() {
     rlPushMatrix();
     rlMultMatrixf(MatrixToFloat(R.G));
     setOpticSeeThrough(R.optic ? 1.f - 0.85f * std::clamp((R.aim - 0.3f) / 0.7f, 0.f, 1.f) : 1.f);
-    bool shown = R.cur >= 0 && R.holsterU < 0.98f;   // (put away: out of sight)
     if (shown) drawGunOnly();
     setOpticSeeThrough(1);
     if (shown && CFG.fpArms && A.design.pose.firing.on) {   // your arms and hands on it
@@ -1922,6 +1933,7 @@ void rangeRender() {
     mapEndViewport();
     mapRestoreLook();
     mapShadowsOff();   // (the bench and other screens have no sun shadows)
+    aoOff();
 }
 
 void rangeHud() {

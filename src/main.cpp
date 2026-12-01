@@ -16,6 +16,7 @@
 #include "app/editor.hpp"
 #include "app/meshtool.hpp"
 #include "app/render.hpp"
+#include "app/ao.hpp"
 #include "app/overlay.hpp"
 #include "app/bench.hpp"
 #include "app/input.hpp"
@@ -555,6 +556,10 @@ int main(int argc, char** argv) {
         {
         perf::Scope sceneT(perf::Scene);   // (drawing the 3D view)
         benchShadowPass();
+        aoPass(A.cam, A.ortho, (int)A.viewX, (int)TOOLBAR_H, A.vw, A.vh, 2.5f, [] {   // (shading in corners: 25 mm reach)
+            if (A.posing || (A.S && sim::animPlaying(*A.S))) { rlPushMatrix(); rlMultMatrixf(MatrixToFloat(poseGunMatrix())); drawScene(); rlPopMatrix(); drawPoseBody(); }
+            else drawScene();
+        });
         beginViewport3D();
         if (A.posing || (A.S && sim::animPlaying(*A.S))) {  // the gun at this hold's tilt, and the mannequin holding it
             rlPushMatrix(); rlMultMatrixf(MatrixToFloat(poseGunMatrix())); drawScene(); rlPopMatrix();
@@ -562,6 +567,7 @@ int main(int argc, char** argv) {
         } else drawScene();
         endViewport3D();
         setShadow(false);
+        aoOff();
         }
         if (A.posing) drawPoseOverlay(); else { drawOverlay(); drawFitOverlay(); }
         if (A.mode == Mode::Test) DrawRectangleLinesEx({0, TOOLBAR_H, (float)A.vw, (float)A.vh}, 2, Color{238, 122, 32, 90});

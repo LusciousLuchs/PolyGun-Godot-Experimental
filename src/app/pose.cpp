@@ -687,7 +687,7 @@ void drawPoseBody() {
         Vector3 d = Vector3Normalize(Vector3Subtract(Vector3Transform(W3({h.eye.x + dir.x * 100, h.eye.y + dir.y * 100}, (float)h.eyeZ * U), M), Vector3Transform(e, M)));
         drawSphereLit(e, 4 * U, Color{255, 80, 70, 255});
         drawCyl(Vector3Add(e, Vector3Scale(d, 8 * U)), Vector3Add(e, Vector3Scale(d, 6000 * U)), 0.8f * U, Color{255, 80, 70, 255});
-        DrawLine3D(e, Vector3Add(e, Vector3Scale(d, 6000 * U)), Color{255, 80, 70, 255});
+        if (!gDepthPrepass) DrawLine3D(e, Vector3Add(e, Vector3Scale(d, 6000 * U)), Color{255, 80, 70, 255});
     }
     // arms and hands
     ViewHands VH = viewHands();

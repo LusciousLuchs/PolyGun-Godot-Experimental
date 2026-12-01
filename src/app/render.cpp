@@ -383,6 +383,7 @@ static void drawRifling(int tmpl, Matrix M) {
 }
 float plateY() { return -(float)groundLevelMM(A.design) * U; }
 static void drawOutline(int i, Matrix M, Color c) {
+    if (gDepthPrepass) return;   // (lines would write wrong distances into the occlusion's prepass)
     const BodyDef& d = A.design.bodies[i];
     V2 cen = centroidOf(d);
     // (a round part always: its flat side-view outline drawn on its middle plane showed, from the front or a slant, as
@@ -1046,7 +1047,7 @@ void drawAttachments(const std::vector<RB>& list) {
 // a depth picture from the room's main light, so it shades itself (a slide over the frame, a trigger in its guard) and
 // casts onto the table, the vise and the floor. Before the 3D view is begun (it draws into its own picture).
 static bool benchShadowed() {
-    return CFG.shadows && !A.showcase && !A.posing && A.mode == Mode::Test && A.screen == Screen::Workshop && !A.design.bodies.empty();
+    return CFG.shadows && !A.showcase && !A.posing && A.screen == Screen::Workshop && !A.design.bodies.empty();   // (the designer too)
 }
 void benchShadowPass() {
     static RenderTexture2D rt{};
@@ -1068,7 +1069,8 @@ void benchShadowPass() {
     Vector3 focus{(float)((x0 + x1) / 2) * U, -(float)((y0 + y1) / 2) * U + plateY() * 0, 0};
     focus.y = -(float)((y0 + y1) / 2) * U;
     float span = (float)std::max(x1 - x0, y1 - y0) * U * 1.7f + 25;   // (the gun and the table round it)
-    Vector3 dir = Vector3Normalize(Vector3{-0.2f, 0.9f, 0.38f});        // toward the room's main light (bunker.cpp)
+    // toward the main light: the bunker's (bunker.cpp) on the test bench, the workshop's (gfx.hpp Lighting) in the designer
+    Vector3 dir = A.mode == Mode::Test ? Vector3Normalize(Vector3{-0.2f, 0.9f, 0.38f}) : Vector3Normalize(Vector3{-0.42f, 0.85f, 0.55f});
     Camera3D cam{};
     cam.position = Vector3Add(focus, Vector3Scale(dir, 200));
     cam.target = focus; cam.up = {1, 0, 0}; cam.fovy = span; cam.projection = CAMERA_ORTHOGRAPHIC;
@@ -1080,7 +1082,7 @@ void benchShadowPass() {
     BeginMode3D(cam);
     Matrix vp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
     for (auto& r : renderList()) if (D.bodies[r.tmpl].opacity >= 0.99) drawMesh(A.meshes[r.tmpl].mesh, r.M, WHITE);
-    drawTestBunkerCasters();
+    if (A.mode == Mode::Test) drawTestBunkerCasters();
     EndMode3D();
     EndTextureMode();
     setShadow(true, vp, rt.depth.id, 1.0f / SIZE);
@@ -1229,7 +1231,7 @@ static void drawSceneImpl(bool gunOnly) {
             Vector3 a = W3(j.path.front(), z), b = W3(j.path.back(), z);
             Color mc = selJ ? Color{255, 200, 60, 255} : Color{110, 220, 150, 255};
             int n = 14;
-            for (int k = 0; k < n; k += 2) DrawLine3D(Vector3Lerp(a, b, (float)k / n), Vector3Lerp(a, b, (float)(k + 1) / n), mc);
+            if (!gDepthPrepass) for (int k = 0; k < n; k += 2) DrawLine3D(Vector3Lerp(a, b, (float)k / n), Vector3Lerp(a, b, (float)(k + 1) / n), mc);
             drawSphereLit(a, 0.35f, mc);
             drawSphereLit(b, 0.35f, mc);
         }
@@ -1334,7 +1336,7 @@ static void drawSceneImpl(bool gunOnly) {
         for (size_t k = 0; k < br.more.size() && k + 1 < A.S->chambers.size(); k++)
             if (A.S->chambers[k + 1].shotT > last) { last = A.S->chambers[k + 1].shotT; fc = br.more[k].chamber; fm = br.more[k].muzzle; fh = br.more[k].hasMuzzle; }
     }
-    if (A.flash > 0 && br.on && fh) {
+    if (A.flash > 0 && br.on && fh && !gDepthPrepass) {
         Vector3 m = W3(curMM(fc, fm), 0);
         Vector3 ax = Vector3Normalize(Vector3Subtract(W3(curMM(fc, {fm.x + 1, fm.y}), 0), m));
         float k = A.flash / 0.12f;

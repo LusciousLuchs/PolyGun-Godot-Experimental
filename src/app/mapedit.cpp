@@ -1,5 +1,6 @@
 #include <cstdlib>
 // Gunsmith3D - The map editor (see mapedit.hpp).
+#include "app/ao.hpp"
 #include "app/paths.hpp"
 #include "app/mapedit.hpp"
 #include "app/gizmo.hpp"
@@ -1839,6 +1840,14 @@ void mapEditorRender() {
     } else mapShadowsOff();
     if (ME.top && !ME.walking) DrawRectangle((int)v.x, (int)v.y, (int)v.w, (int)v.h, Color{38, 42, 49, 255});
     else mapDrawSky(look, v.x, v.y, v.w, v.h, pitch, fov);
+    if (!(ME.top && !ME.walking))   // shading in corners (30 cm reach): the world, the furniture, doors and people
+        aoPass(cam, cam.projection == CAMERA_ORTHOGRAPHIC, (int)v.x, (int)v.y, (int)v.w, (int)v.h, 0.3f, [&] {
+            mapDrawWorld();
+            if (ME.walking) drawMapThings(ME.map, -1);
+            doors::draw(ME.map, ME.walking ? -1 : ME.ent);
+            if (shopActive()) shopDrawPeople();
+        });
+    else aoOff();
     mapBeginViewport(cam, v.x, v.y, v.w, v.h);
     if (ME.top && !ME.walking) { look.fogStart = 1e6; look.fogEnd = 2e6; }  // the top-view camera sits far above the map
     mapApplyLook(look);
@@ -1865,4 +1874,5 @@ void mapEditorRender() {
     if (ME.walking) { if (shopActive()) shopHud(); else drawWalkHud(); }
     else drawEditorOverlay();
     mapShadowsOff();
+    aoOff();
 }
