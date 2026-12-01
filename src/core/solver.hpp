@@ -156,6 +156,12 @@ struct Sim {
     std::vector<Joint> joints;
     std::vector<std::unique_ptr<JointDef>> autoJoints;   // joints the simulation adds itself (a turning bolt's lock)
     std::vector<std::pair<Body*, Body*>> pairs;
+    // Physics failsafe (0.9.13): what each pair of parts costs (sampled every 32nd substep, seconds, fading), pairs the
+    // failsafe stopped colliding, the round handling's cost, how long the physics has been over its budget, and what it
+    // did, for the bench and range to show (taken and cleared by the caller)
+    std::vector<float> pairCost; std::vector<char> pairOff;
+    float roundCost = 0; long costTick = 0; double overT = 0;
+    std::vector<std::string> notices;
     double t = 0, fireT = -1e9;
     bool trigger = false, pressed = false;
     bool chambered = true, inTransit = false, spent = false;
@@ -280,7 +286,9 @@ int chamberedCount(Sim& S);
 
 std::unique_ptr<Sim> build(const Design& d);
 void substep(Sim& S);
-int run(Sim& S, double dt, int maxSteps = 0);
+constexpr double PHYSICS_BUDGET_MS = 14;   // the bench and range: physics past this much real time a frame slows down instead
+int run(Sim& S, double dt, int maxSteps = 0, double budgetMs = 0);   // budgetMs > 0: stop early past that much real time
+                                                                    // (the game slows instead of freezing) and run the failsafe
 // Cheats, for fun: not realistic. Every gun built while one is on uses it (bench, range, reliability tests, career);
 // reports say so.
 struct Cheats { bool autoFeed = false, bruteForce = false; };

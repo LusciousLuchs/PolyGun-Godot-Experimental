@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.13-alpha
+
+- **The bench can't grind to a halt any more**: when the physics can't keep up, the gun runs in slow motion instead of freezing the game.
+- **It clears the jam itself**: if it stays overloaded, loose rounds and cases lying about are cleared away first; if two of your parts are pressed into each other and eating all the time, they stop colliding and a message names them so you can fix the overlap.
+- **Parts flung off into space** by a physics blow-up are put back where you drew them (loose rounds are taken away).
+
 ## 0.9.12-alpha
 
 - **Mark where the bolt is caught open**: with *Bolt hold-open* on, a blue dot on the bore shows where the catch holds the bolt; drag it anywhere along the bolt's travel (an open bolt's sear has an orange one). The panel warns if it's past the end of the bolt's track.

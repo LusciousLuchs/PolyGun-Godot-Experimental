@@ -92,7 +92,9 @@ void stepSim(float dt) {
     auto& S = *A.S;
     bool slow = CFG.slowOnShot && S.shots > 0 && (S.t - S.fireT) * 1000 < CFG.slowWindowMs;
     double speed = slow ? CFG.slowSpeed : CFG.benchSpeed;
-    { perf::Scope t(perf::Physics); perf::substeps(sim::run(S, dt * speed, 1200)); }
+    { perf::Scope t(perf::Physics); perf::substeps(sim::run(S, dt * speed, 1200, sim::PHYSICS_BUDGET_MS)); }
+    for (auto& n : S.notices) toast(n);   // (the physics failsafe: what it took away or stopped)
+    S.notices.clear();
     for (auto& p : S.pushers)   // a control held down that doesn't move: say why it might be
         if (p.on && !p.stuckTold && p.heldT > 0.35 && p.moved < 0.0003 && p.key != "fire" && p.b && p.b->d) {
             p.stuckTold = true;

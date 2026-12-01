@@ -1497,13 +1497,20 @@ void substep(Sim& S) {
     for (auto& b : S.bodies) bbox(b);
     for (int it = 0; it < 3; it++) {  // several passes so stacked contacts (rails, lugs) stay stiff under big impulses
         if (it) for (auto& b : S.bodies) if (!b.fixed) bbox(b);  // (once per pass; fixed parts never move)
-        for (auto& pr : S.pairs) {
-            Body &a = *pr.first, &b = *pr.second;
+        const bool sample = S.costTick % 32 == 0;   // (the failsafe's cost sampling: a timer round each pair now and then)
+        if (S.pairCost.size() != S.pairs.size()) { S.pairCost.assign(S.pairs.size(), 0.f); S.pairOff.assign(S.pairs.size(), 0); }
+        for (size_t pi = 0; pi < S.pairs.size(); pi++) {
+            if (S.pairOff[pi]) continue;   // (stopped by the failsafe)
+            Body &a = *S.pairs[pi].first, &b = *S.pairs[pi].second;
             if (a.bb[0] > b.bb[2] || b.bb[0] > a.bb[2] || a.bb[1] > b.bb[3] || b.bb[1] > a.bb[3]) continue;
             if (std::fabs(a.z - b.z) >= a.zh + b.zh - 1e-5) continue;  // passing each other in depth
             // friction between their materials: steel on steel is the design's own; rubber grips, polymer and brass slip
             double mu = it == 0 ? S.design.friction * std::sqrt((a.d ? materialOf(a.d->material).friction : 1.0) * (b.d ? materialOf(b.d->material).friction : 1.0)) : 0;
-            contacts(a, b, mu); contacts(b, a, mu);
+            if (sample) {
+                auto t0 = std::chrono::steady_clock::now();
+                contacts(a, b, mu); contacts(b, a, mu);
+                S.pairCost[pi] += (float)std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            } else { contacts(a, b, mu); contacts(b, a, mu); }
         }
     }
     // loose parts rest on the baseplate
@@ -1560,7 +1567,12 @@ void substep(Sim& S) {
     }
     for (auto& b : S.bodies)
         if (b.invIr > 0) b.roll = std::clamp(b.roll, b.rmin, b.rmax);
-    cartridgeStep(S);
+    if (S.costTick % 32 == 0) {
+        auto t0 = std::chrono::steady_clock::now();
+        cartridgeStep(S);
+        S.roundCost += (float)std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    } else cartridgeStep(S);
+    S.costTick++;
     for (auto& b : S.bodies) if (!b.pieces.empty() && !b.fixed) placePieces(b);
     for (auto& b : S.bodies) {
         if (b.fixed) continue;
@@ -1915,11 +1927,96 @@ static void animTick(Sim& S) {
         S.animTurning = true;
     } else if (S.animTurning) { S.rollHand.on = false; S.animTurning = false; }
 }
-int run(Sim& S, double dt, int maxSteps) {
+namespace {
+std::string partName(const Body& b) { return b.d ? (b.d->name.empty() ? b.d->id : b.d->name) : std::string("a part"); }
+bool spare(const Body& b) {   // a thing the failsafe may take away: a round or case that isn't feeding, or a magazine out of the gun
+    if (b.gone) return false;
+    if (b.isRound) return b.rs == RS::Loose || (b.rs == RS::Free && (b.isCase || b.thrown));
+    return b.isMag && b.loose;
+}
+// Anything flung off at an impossible speed (or broken numbers): a loose thing is taken away, a part of the gun is put
+// back where it was drawn, at rest
+void calmRunaways(Sim& S) {
+    for (auto& b : S.bodies) {
+        if (b.gone || b.fixed || b.root) continue;
+        auto off = [](const Body& x) {
+            double v = std::hypot(x.x - x.px, x.y - x.py) / H;
+            return !std::isfinite(x.x) || !std::isfinite(x.y) || !std::isfinite(x.a) || v > 400 || std::fabs(x.x - x.x0) > 5 || std::fabs(x.y - x.y0) > 5;
+        };
+        bool bad = off(b);
+        for (Body* p : b.pieces) bad = bad || off(*p);
+        if (!bad) continue;
+        if (spare(b) || b.isRound) { retireBody(S, b); S.notices.push_back("Took away a round or case that was flung off by the physics."); continue; }
+        for (Body* x : b.pieces) { x->x = x->px = x->x0; x->y = x->py = x->y0; x->a = x->pa = 0; x->vx = x->vy = x->w = 0; }   // (its welded pieces too)
+        b.x = b.px = b.x0; b.y = b.py = b.y0; b.a = b.pa = 0; b.vx = b.vy = b.w = 0;
+        S.notices.push_back(partName(b) + " was flung off by the physics and has been put back: check what it overlaps or what pushes it.");
+    }
+}
+// Less than 60% of the physics done each frame for a second: the costliest thing goes. Spare rounds, cases and dropped magazines are taken away; two
+// parts of the gun that cost the most stop colliding with each other (the player is told, to fix the design)
+void overloadCheck(Sim& S, double done, double dt) {   // done: the share of this frame's physics that got done
+    if (done < 0.6) S.overT += dt; else S.overT = std::max(0.0, S.overT - dt * 0.5);
+    for (auto& c : S.pairCost) c *= 0.97f;
+    S.roundCost *= 0.97f;
+    if (S.overT < 1.0) return;
+    S.overT = 0;
+    // cost by pair of parts (a cut part is several depth slices, each its own pair)
+    std::map<std::pair<const void*, const void*>, float> byParts;
+    float all = 0;
+    for (size_t i = 0; i < S.pairCost.size(); i++) if (!S.pairOff[i]) {
+        const void* x = S.pairs[i].first->d; const void* y = S.pairs[i].second->d;
+        if (x > y) std::swap(x, y);
+        byParts[{x, y}] += S.pairCost[i]; all += S.pairCost[i];
+    }
+    float most = 0; size_t mi = SIZE_MAX;
+    for (size_t i = 0; i < S.pairCost.size(); i++) if (!S.pairOff[i]) {
+        const void* x = S.pairs[i].first->d; const void* y = S.pairs[i].second->d;
+        if (x > y) std::swap(x, y);
+        if (byParts[{x, y}] > most) { most = byParts[{x, y}]; mi = i; }
+    }
+    if (most < 0.5f * all) mi = SIZE_MAX;   // (no one pair of parts hogging it: a big gun on a slow computer just runs slower, untouched)
+    // rounds and cases cost the most: the spare ones go, oldest first (half of them)
+    if (S.roundCost > most) {
+        std::vector<Body*> sp;
+        for (auto& b : S.bodies) if (b.isRound && spare(b)) sp.push_back(&b);
+        size_t k = std::max<size_t>(1, sp.size() / 2);
+        for (size_t i = 0; i < sp.size() && i < k; i++) retireBody(S, *sp[i]);
+        if (!sp.empty()) S.notices.push_back("The physics was overloaded: cleared away " + std::to_string(std::min(k, sp.size())) + " loose rounds and cases.");
+        S.roundCost = 0;
+        if (!sp.empty()) return;
+    }
+    if (mi == SIZE_MAX) return;
+    Body &a = *S.pairs[mi].first, &b = *S.pairs[mi].second;
+    Body* ra = a.root ? a.root : &a; Body* rb = b.root ? b.root : &b;
+    if (spare(*ra)) { retireBody(S, *ra); S.notices.push_back("The physics was overloaded: took away a dropped magazine."); }
+    else if (spare(*rb)) { retireBody(S, *rb); S.notices.push_back("The physics was overloaded: took away a dropped magazine."); }
+    else {
+        // every pair between those two parts (their depth slices too) stops colliding
+        for (size_t i = 0; i < S.pairs.size(); i++) {
+            Body* x = S.pairs[i].first; Body* y = S.pairs[i].second;
+            if ((x->d == a.d && y->d == b.d) || (x->d == b.d && y->d == a.d)) S.pairOff[i] = 1;
+        }
+        S.notices.push_back("The physics was overloaded by " + partName(a) + " and " + partName(b) +
+                            " pressing into each other, so they no longer collide on the bench. Check how they overlap in the designer.");
+    }
+    std::fill(S.pairCost.begin(), S.pairCost.end(), 0.f);
+}
+}  // namespace
+int run(Sim& S, double dt, int maxSteps, double budgetMs) {
     int n = (int)std::lround(dt / H);
     if (maxSteps > 0) n = std::min(n, maxSteps);
-    for (int i = 0; i < n; i++) { animTick(S); substep(S); if (S.cheatForce && i % 20 == 0) bruteForceTick(S); }
-    return n;
+    auto t0 = std::chrono::steady_clock::now();
+    int done = 0;
+    for (int i = 0; i < n; i++) {
+        animTick(S); substep(S); done++;
+        if (S.cheatForce && i % 20 == 0) bruteForceTick(S);
+        if (budgetMs > 0 && (i & 7) == 7 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > budgetMs) break;
+    }
+    if (budgetMs > 0) {
+        calmRunaways(S);
+        overloadCheck(S, n > 0 ? (double)done / n : 1.0, dt);
+    }
+    return done;
 }
 
 }  // namespace sim

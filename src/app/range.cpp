@@ -1378,7 +1378,7 @@ void rangeUpdate(float dt, bool modal) {
     R.aim = std::clamp(R.aim + (aimWant ? rate : -rate) * dt, 0.f, 1.f);
     if (gForceAim) R.aim = 1;
     // the gun: the trigger is the left mouse button; R reloads, B works the action
-    if (A.S && R.dead) { A.S->trigger = false; sim::setKey(*A.S, "fire", false); { perf::Scope t(perf::Physics); perf::substeps(sim::run(*A.S, dt, 1200)); } A.S->events.clear(); }
+    if (A.S && R.dead) { A.S->trigger = false; sim::setKey(*A.S, "fire", false); { perf::Scope t(perf::Physics); perf::substeps(sim::run(*A.S, dt, 1200, sim::PHYSICS_BUDGET_MS)); } A.S->events.clear(); }
     if (A.S && !R.dead) {
         auto& S = *A.S;
         bool atReady = R.readyU > 0.15f || R.holsterU > 0.05f || R.wallU > 0.3f;   // (the muzzle off the target: the finger stays off the trigger until it's back)
@@ -1427,7 +1427,9 @@ void rangeUpdate(float dt, bool modal) {
         }
         turnSelector(S, actDown(Act::Selector), actPressed(Act::Selector));
         sim::setKey(S, "k1", held[1]); sim::setKey(S, "k2", held[2]); sim::setKey(S, "k3", held[3]); sim::setKey(S, "k4", held[4]);
-        { perf::Scope t(perf::Physics); perf::substeps(sim::run(S, dt, 1200)); }
+        { perf::Scope t(perf::Physics); perf::substeps(sim::run(S, dt, 1200, sim::PHYSICS_BUDGET_MS)); }
+        for (auto& n : S.notices) toast(n);
+        S.notices.clear();
         if (std::getenv("GUNSMITH_RANGECHDBG")) for (auto& p : S.pushers) if (p.key == "fire") { V2 w = sim::wpt(*p.b, p.l); std::printf("  trigger part moved %.2f mm (on %d)\n", ((w.x - (p.b->x0 + p.l.x)) * p.dx + (w.y - (p.b->y0 + p.l.y)) * p.dy) * 1000, p.on); }
         if (std::getenv("GUNSMITH_RANGECHDBG")) { static int fr = 0; if (fr++ < 300 && fr % 6 == 0) std::printf("frame %d lwo %d gap %.1f t %.3f fireT %.3f cc %d chambered %d spent %d gap %.2f shots %d acc %.2f %.2f hand %d anim %d trig %d pressed %d cocked %d dead %d inB %d igAt %.2f\n", fr, R.loadWhenOpen, sim::breechGap(S), S.t, S.fireT, sim::chamberedCount(S), S.chambered, S.spent, sim::breechGap(S), S.shots, S.frameAccel.x, S.frameAccel.y, S.hand.on, sim::animPlaying(S), S.trigger, S.pressed, S.cocked, S.deadPull, sim::inBattery(S), S.igniteAt); }
         countAmmo(S);   // what went into the gun came out of your ammunition

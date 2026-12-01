@@ -1313,6 +1313,66 @@ static void severalChambers() {
 // a reload animation with a stripper clip: taken in hand, stripped in one by one over the key's span, thrown away
 // R with stripper clips (0.9.12): nothing goes in while the action's shut; open, one clip's worth; the auto-made reload
 // opens it, strips a clip in and closes on the top round
+// The physics failsafe (0.9.13): over its time budget the physics stops early; held over it for a second, the
+// costliest thing goes (spare rounds first, else the costliest pair of parts stops colliding); runaways are calmed
+static void physicsFailsafe() {
+    std::printf("\n== physics failsafe\n");
+    {   // loose rounds piled on the bench, and an impossible budget: they're cleared, the gun's parts stay
+        auto S = sim::build(loadPreset("blowback"));
+        sim::run(*S, 0.1);
+        for (int i = 0; i < 20; i++) sim::spawnRound(*S, {-40.0 + i * 6, -40}, 0, 0);
+        int before = sim::looseRounds(*S);
+        auto t0 = std::chrono::steady_clock::now();
+        int steps = 0;
+        for (int f = 0; f < 120; f++) steps += sim::run(*S, 1.0 / 60, 1200, 0.0005);
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        int after = sim::looseRounds(*S);
+        std::string said = S->notices.empty() ? "" : S->notices.front();
+        std::printf("  loose rounds %d -> %d, %d substeps in 120 frames (%.0f ms), said: %s\n", before, after, steps, ms, said.c_str());
+        CHECK(steps < 120 * 40, "over its budget the physics stops early each frame (slows down instead of freezing)");
+        CHECK(after < before && !said.empty(), "held over budget, spare rounds are cleared away and the player is told");
+    }
+    {   // a normal gun far over budget (a slow computer): nothing is switched off, it just runs slower
+        auto S = sim::build(loadPreset("blowback"));
+        sim::run(*S, 0.1);
+        for (int f = 0; f < 200; f++) sim::run(*S, 1.0 / 60, 1200, 0.0005);
+        int off = 0; for (char c : S->pairOff) off += c;
+        CHECK(off == 0, "a normal gun on a slow computer: nothing switched off, it only slows down");
+    }
+    {   // a drawn mistake: a 200-corner disc pinned inside the barrel. It hogs the physics, so it stops colliding with it
+        Design d = loadPreset("blowback");
+        BodyDef blob; blob.id = "blob"; blob.name = "Blob"; blob.fixed = false; blob.layer = "ABC"; blob.thick = 12; blob.z = 0;
+        for (int i = 0; i < 24; i++) { double a = 6.2831853 * i / 24; blob.pts.push_back({110 + 9 * std::cos(a), 20 + 9 * std::sin(a)}); }
+        for (int k = 0; k < 12; k++) {   // full of holes: cut into many depth slices
+            CarveDef c; c.shape = "circle"; c.at = {104.0 + (k % 4) * 4, 15.0 + (k / 4) * 5}; c.w = c.h = 2; c.atZ = 6; c.depth = 1 + k % 10;
+            blob.carves.push_back(c);
+        }
+        d.bodies.push_back(blob);
+        JointDef pin; pin.type = "pin"; pin.a = "blob"; pin.b = "barrel"; pin.p = {110, 20}; d.joints.push_back(pin);
+        auto S = sim::build(d);
+        sim::run(*S, 0.1);
+        for (int f = 0; f < 200; f++) sim::run(*S, 1.0 / 60, 1200, 0.0005);
+        int off = 0; for (char c : S->pairOff) off += c;
+        if (std::getenv("GUNSMITH_FSDBG")) { float all = 0; for (float c : S->pairCost) all += c; for (size_t i = 0; i < S->pairs.size(); i++) if (S->pairCost[i] > 0.05f * all) std::printf("    %s-%s %.3g of %.3g\n", S->pairs[i].first->id.c_str(), S->pairs[i].second->id.c_str(), S->pairCost[i], all); std::printf("    rounds %.3g overT %.2f\n", S->roundCost, S->overT); }
+        std::string said; for (auto& n : S->notices) if (n.find("no longer collide") != std::string::npos) said = n;
+        std::printf("  pairs stopped: %d, said: %s\n", off, said.c_str());
+        CHECK(off > 0 && !said.empty(), "then the costliest pair of parts stops colliding, naming them");
+    }
+    {   // a part flung off with broken numbers is put back at rest; a normal budget leaves a working gun alone
+        auto S = sim::build(loadPreset("blowback"));
+        sim::run(*S, 0.1);
+        sim::Body* sl = S->find("slide");
+        sl->x = std::nan(""); sl->px = sl->x;
+        sim::run(*S, 1.0 / 60, 1200, sim::PHYSICS_BUDGET_MS);
+        CHECK(std::isfinite(sl->x) && std::fabs(sl->x - sl->x0) < 1e-9, "a part flung off (broken numbers) is put back where it was drawn");
+        auto T = sim::build(loadPreset("blowback"));
+        sim::run(*T, 0.1);
+        sim::setKey(*T, "fire", true);
+        for (int f = 0; f < 60; f++) sim::run(*T, 1.0 / 60, 1200, 1000);
+        int off = 0; for (char c : T->pairOff) off += c;
+        CHECK(T->shots >= 1 && off == 0 && T->notices.empty(), "within budget nothing is touched");
+    }
+}
 // Feeding help (0.9.12): hard-to-feed variants with the help off and on
 static void feedMeasure() {
     struct V { const char* name; std::function<void(Design&)> f; };
@@ -1464,6 +1524,7 @@ static void beltsAndClips() {
     }
     stripperClipAnim();
     stripperClipLoad();
+    physicsFailsafe();
 }
 
 static void grips() {
@@ -3843,6 +3904,7 @@ int main() {
         else if (o == "cheats") cheatsTest();
         else if (o == "furniture") furnitureTest();
         else if (o == "feedmeasure") feedMeasure();
+        else if (o == "failsafe") physicsFailsafe();
         else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); }
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
         else if (o == "bolts") boltDesigner();
