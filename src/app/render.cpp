@@ -634,11 +634,11 @@ static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float
     const Cartridge& c = cart ? *cart : A.design.breech.cart;
     RoundMesh& RM = ensureRoundMesh(c);
     Matrix M = MatrixMultiply(alignX(dir), MatrixTranslate(o.x, o.y, o.z));
-    setSpecular(0.75f);  // polished brass and copper
+    setSurface(1.f, 0.3f);  // polished brass and copper
     if (c.kind == "caseless") {  // a block of propellant: matt
         setSpecular(0.15f);
         if (!caseOnly) drawMesh(RM.caseM, M, shade(Color{122, 98, 70, 255}, bright));
-        setSpecular(0.75f);
+        setSurface(1.f, 0.3f);
     } else drawMesh(RM.caseM, M, shade(Color{214, 168, 78, 255}, bright));
     if (!caseOnly && RM.bullet) drawMesh(RM.bulletM, M, shade(Color{184, 102, 62, 255}, bright));
     if (RM.hull) {
@@ -988,11 +988,13 @@ static void drawAttachment(const std::string& file, const Design& att, Matrix Mf
         if (b.opacity < 0.99 && pass == 0) continue;   // (clear parts after the solid ones, so what's behind them shows)
         if (b.opacity >= 0.99 && pass == 1) continue;
         float a = alpha * (float)b.opacity;
+        setSurfaceFor(b.material);
         if (!b.texture.empty() && !tint.a) drawMeshTex(ms[i], M, col, userTexture(b.texture), a);
         else drawMesh(ms[i], M, col, a);
     }
     if (pass == 1) rlEnableDepthMask();
     }
+    setSpecular(0.3f);
 }
 void drawDesignModel(const std::string& key, const Design& d, Matrix M) {
     // (the same design object as last time: its meshes are still good; comparing whole blueprints every frame is slow)
@@ -1007,11 +1009,13 @@ void drawDesignModel(const std::string& key, const Design& d, Matrix M) {
             if ((b.opacity < 0.99) != (pass == 1)) continue;
             V2 c = centroidOf(b);
             Matrix Mb = MatrixMultiply(MatrixTranslate((float)c.x * U, -(float)c.y * U, (float)(b.z * U)), M);
+            setSurfaceFor(b.material);
             if (!b.texture.empty()) drawMeshTex(ms[i], Mb, hexColor(b.color), userTexture(b.texture), (float)b.opacity);
             else drawMesh(ms[i], Mb, hexColor(b.color), (float)b.opacity);
         }
         if (pass == 1) rlEnableDepthMask();
     }
+    setSpecular(0.3f);
 }
 static float gOpticAlpha = 1;   // the optic you're aiming through fades (you look through it, not at it)
 void setOpticSeeThrough(float alpha) { gOpticAlpha = alpha; }
@@ -1086,9 +1090,11 @@ static void drawSceneImpl(bool gunOnly) {
         else if (building && A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && !D.bodies[r.tmpl].weld.empty() &&
                  D.bodies[r.tmpl].weld == D.bodies[A.sel.idx].weld) c = shade(c, 1.07f);  // the rest of its welded piece
         if (!building && r.sb && r.sb == A.hover) c = shade(c, 1.18f);
+        setSurfaceFor(D.bodies[r.tmpl].material);
         if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, c, userTexture(D.bodies[r.tmpl].texture));
         else drawMesh(A.meshes[r.tmpl].mesh, r.M, c);
     }
+    setSpecular(0.3f);
     if (A.mode == Mode::Test) drawAttachments(list);   // attachments on the gun (never in the designer: they aren't part of it)
     for (auto& r : list) if (!isGhost(r)) drawMarks(r.tmpl, r.M);   // engravings, on the parts they're cut into
     for (auto& r : list) drawRifling(r.tmpl, r.M);
@@ -1264,10 +1270,12 @@ static void drawSceneImpl(bool gunOnly) {
             bool xr = !(A.showcase || gunOnly) && ((A.xray && D.bodies[r.tmpl].ghost) || (A.cutaway && cutAwayPart(D, r.tmpl)));
             if (op < 0.99) ga = xr ? std::min(ga, (float)op) : (float)op;   // (a clear part: its own opacity; x-rayed, whichever is clearer)
             if (building && partFaint(D, D.bodies[r.tmpl])) ga = std::min(ga, 0.13f);
+            setSurfaceFor(D.bodies[r.tmpl].material);
             if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, gc, userTexture(D.bodies[r.tmpl].texture), ga);
             else drawMesh(A.meshes[r.tmpl].mesh, r.M, gc, ga);
         }
     }
+    setSpecular(0.3f);
     rlEnableDepthMask();
     for (auto& r : list) {
         bool selB = building && A.sel.kind == 1 && A.sel.idx == r.tmpl;

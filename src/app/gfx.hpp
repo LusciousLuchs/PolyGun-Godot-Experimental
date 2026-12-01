@@ -1,11 +1,12 @@
 // Gunsmith3D - Graphics kit: lit shader, primitive meshes and extrusion.
 #pragma once
+#include <string>
 #include "csg.hpp"
 #include "app/app.hpp"
 
 struct Gfx {
     Shader lit{};
-    int locView = -1, locFog = -1, locSpec = -1;
+    int locView = -1, locFog = -1, locSpec = -1, locMetal = -1, locExposure = -1;
     int locLight = -1, locLightCol = -1, locFill = -1, locFillCol = -1, locAmbSky = -1, locAmbGround = -1, locFogParam = -1, locNLamps = -1, locLampPos = -1, locLampCol = -1, locLampDir = -1;
     int locShadowOn = -1, locLightVP = -1, locShadowMap = -1, locShadowTexel = -1;
     Material mat{};
@@ -29,7 +30,10 @@ struct Lamp { float pos[3] = {0, 0, 0}, dir[3] = {0, -1, 0}, col[3] = {1, 1, 1};
 void setLamps(const std::vector<Lamp>& lamps);   // (the nearest MAX_LAMPS; empty: none)
 // sun shadows: the depth picture seen from the sun (a depth texture) and its view-projection; off: no shadows
 void setShadow(bool on, const Matrix& lightVP = Matrix{}, unsigned depthTex = 0, float texel = 0);
-void setSpecular(float s);          // 0 matte .. 1 polished, for the following draws
+void setSpecular(float s);          // 0 matte .. 1 polished, for the following draws (a non-metal)
+void setSurface(float metal, float rough);   // physically based: 0..1 metalness, 0..1 roughness, for the following draws
+void setSurfaceFor(const std::string& material);   // a part's material (materials() ids, "" = steel)
+void setExposure(float e);          // the tone mapper's exposure (1 = as tuned)
 void setFog(Color c);               // far things fade to this colour
 void drawMesh(const Mesh& m, Matrix M, Color c, float alpha = 1.f);
 void drawMeshTex(const Mesh& m, Matrix M, Color c, Texture2D tex, float alpha = 1);  // with a picture on it (tinted by c)

@@ -19,44 +19,72 @@ out vec2 fragTexCoord; out vec3 fragNormal; out vec3 fragPos; out vec4 fragTint;
 void main(){ fragTexCoord=vertexTexCoord; fragTint=vertexColor; fragNormal=normalize(vec3(matNormal*vec4(vertexNormal,0.0)));
  fragPos=vec3(matModel*vec4(vertexPosition,1.0)); gl_Position=mvp*vec4(vertexPosition,1.0); })";
 static const char* FS = R"(#version 330
+// Physically based shading (0.9.14): colours are taken into linear light, the sun, fill, sky and lamps light a
+// surface by its metalness and roughness (GGX highlights, Fresnel at grazing angles, the sky's gradient reflected in
+// metal), then filmic tone mapping (ACES) and back to the screen's gamma; fog last, in screen colours.
 in vec2 fragTexCoord; in vec3 fragNormal; in vec3 fragPos; in vec4 fragTint;
-uniform sampler2D texture0; uniform vec4 colDiffuse; uniform vec3 viewPos; uniform float spec;
+uniform sampler2D texture0; uniform vec4 colDiffuse; uniform vec3 viewPos; uniform float metal; uniform float rough;
 uniform vec3 lightDir; uniform vec3 lightCol; uniform vec3 fillDir; uniform vec3 fillCol;
 uniform vec3 ambSky; uniform vec3 ambGround; uniform vec3 fogColor; uniform vec3 fogParam;
 uniform int nLamps; uniform vec4 lampPos[16]; uniform vec4 lampCol[16]; uniform vec4 lampDir[16];
 uniform int shadowOn; uniform mat4 lightVP; uniform sampler2D shadowMap; uniform float shadowTexel;
+uniform float exposure;
 out vec4 finalColor;
+const float PI=3.14159265;
+vec3 lin(vec3 c){ return pow(max(c,vec3(0.0)),vec3(2.2)); }
+float D_GGX(float NoH,float a){ float a2=a*a; float d=NoH*NoH*(a2-1.0)+1.0; return a2/(PI*d*d); }
+float Vis(float NoV,float NoL,float a){ float k=a*0.5+0.0001; return 0.25/((NoV*(1.0-k)+k)*(NoL*(1.0-k)+k)); }
+vec3 F_S(vec3 f0,float c){ return f0+(1.0-f0)*pow(1.0-c,5.0); }
+vec3 envBRDF(vec3 f0,float r,float NoV){ vec4 c0=vec4(-1.0,-0.0275,-0.572,0.022); vec4 c1=vec4(1.0,0.0425,1.04,-0.04);
+ vec4 q=r*c0+c1; float a004=min(q.x*q.x,exp2(-9.28*NoV))*q.x+q.y; vec2 AB=vec2(-1.04,1.04)*a004+q.zw; return f0*AB.x+AB.y; }
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+// one light's diffuse and highlight
+void light(vec3 L, vec3 n, vec3 V, vec3 rad, vec3 dif, vec3 f0, float a, inout vec3 acc){
+ float NoL=max(dot(n,L),0.0); if(NoL<=0.0) return; vec3 H=normalize(L+V);
+ float NoV=max(dot(n,V),0.001), NoH=max(dot(n,H),0.0), VoH=max(dot(V,H),0.0);
+ vec3 F=F_S(f0,VoH); vec3 spec=D_GGX(NoH,a)*Vis(NoV,NoL,a)*F;
+ acc+=((1.0-F)*dif/PI+spec)*rad*NoL; }
 void main(){ vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNormal);
  vec3 V=normalize(viewPos-fragPos);
  if(dot(n,V)<0.0) n=-n;
- vec3 L=normalize(lightDir); vec3 F=normalize(fillDir);
- float d=max(dot(n,L),0.0), fill=max(dot(n,F),0.0);
+ vec3 L=normalize(lightDir); vec3 Fd=normalize(fillDir);
  float sh=1.0;   // in the sun's shadow: something between here and the sun (3x3 soft edge)
- if(shadowOn==1 && d>0.0){ vec4 lp=lightVP*vec4(fragPos+n*0.03,1.0); vec3 pc=lp.xyz/lp.w*0.5+0.5;   // (lifted 3 cm off the face: no speckles)
-  if(pc.x>0.0&&pc.x<1.0&&pc.y>0.0&&pc.y<1.0&&pc.z<1.0){ float bias=0.00004+0.0001*(1.0-d); float sum=0.0;   // (depth 0..1 is 1000 m: 4-14 cm)
+ float dsun=dot(n,L);
+ if(shadowOn==1 && dsun>0.0){ vec4 lp=lightVP*vec4(fragPos+n*0.03,1.0); vec3 pc=lp.xyz/lp.w*0.5+0.5;   // (lifted 3 cm off the face: no speckles)
+  if(pc.x>0.0&&pc.x<1.0&&pc.y>0.0&&pc.y<1.0&&pc.z<1.0){ float bias=0.00004+0.0001*(1.0-dsun); float sum=0.0;   // (depth 0..1 is 1000 m: 4-14 cm)
    for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){ float dd=texture(shadowMap,pc.xy+vec2(x,y)*shadowTexel).r; sum+=(pc.z-bias>dd)?0.0:1.0; }
    sh=sum/9.0; } }
- d*=sh;
- float hemi=0.5+0.5*n.y; vec3 amb=mix(ambGround,ambSky,hemi);
- vec3 base=tex.rgb*colDiffuse.rgb*fragTint.rgb;   // (a mesh with no colours: white)
- vec3 c=shadowOn==1 ? base*(amb*(0.52+0.10*sh)+lightCol*d*0.85+fillCol*fill*0.12)   // (with sun shadows: stronger sun, deeper shade)
-                    : base*(amb*0.70+lightCol*d*0.58+fillCol*fill*0.16);
- vec3 H=normalize(L+V);
- float s=pow(max(dot(n,H),0.0),mix(24.0,64.0,spec))*spec*(0.25+0.75*d);
- float rim=pow(1.0-max(dot(n,V),0.0),3.0)*0.14;
- c+=lightCol*s+amb*rim;
- vec3 lampAcc=vec3(0.0); vec3 lampSpec=vec3(0.0);
+ vec3 base=lin(tex.rgb*colDiffuse.rgb*fragTint.rgb);   // (a mesh with no colours: white)
+ float r=clamp(rough,0.04,1.0), a=r*r, m=clamp(metal,0.0,1.0);
+ vec3 dif=base*(1.0-m); vec3 f0=mix(vec3(0.04),base,m);
+ float NoV=max(dot(n,V),0.001);
+ vec3 acc=vec3(0.0);
+ float sunK=shadowOn==1 ? 2.9 : 2.3;   // (with sun shadows: a stronger sun, deeper shade)
+ light(L,n,V,lin(lightCol)*sunK*sh,dif,f0,a,acc);
+ light(Fd,n,V,lin(fillCol)*0.55,dif,f0,max(a,0.25),acc);
+ // the sky and ground all round: diffuse from the hemisphere, and the sky's gradient seen in the surface (blurred by roughness)
+ vec3 sky=lin(ambSky), gnd=lin(ambGround);
+ float ambK=shadowOn==1 ? (0.95+0.25*sh) : 1.25;
+ vec3 irr=mix(gnd,sky,0.5+0.5*n.y)*ambK;
+ vec3 R=reflect(-V,n);
+ // the surroundings seen in a shiny surface: ground below, sky above, a bright band overhead (as a studio's softbox or
+ // an open sky) and a glint of the sun, so metal shows its shape instead of going flat black
+ vec3 envSharp=mix(gnd*0.7,sky*1.5,smoothstep(-0.3,0.45,R.y))+sky*2.2*smoothstep(0.55,0.95,R.y)
+              +lin(lightCol)*pow(max(dot(R,L),0.0),48.0)*1.2*(1.0-r)*sh;
+ vec3 env=mix(envSharp,irr,r*r)*ambK;
+ vec3 kS=envBRDF(f0,r,NoV);
+ acc+=dif*irr*(1.0-kS)+env*kS;
  for(int i=0;i<nLamps;i++){   // the map's lamps, a gun's light, a muzzle flash: xyz + reach; colour x power; aim + cone
-  vec3 Lv=lampPos[i].xyz-fragPos; float dl=length(Lv); float r=lampPos[i].w;
-  if(dl>r) continue;
-  vec3 l=Lv/max(dl,1e-4); float q=dl/r; float w=max(0.0,1.0-q*q*q*q);
+  vec3 Lv=lampPos[i].xyz-fragPos; float dl=length(Lv); float rr=lampPos[i].w;
+  if(dl>rr) continue;
+  vec3 l=Lv/max(dl,1e-4); float q=dl/rr; float w=max(0.0,1.0-q*q*q*q);
   float att=w*w/(1.0+dl*dl);
   if(lampDir[i].w>-1.5){ float cs=dot(-l,lampDir[i].xyz); float inner=min(1.0,lampDir[i].w+0.08); att*=smoothstep(lampDir[i].w,inner,cs); }
-  float ld=max(dot(n,l),0.0);
-  vec3 hl=normalize(l+V); float ls=pow(max(dot(n,hl),0.0),mix(24.0,64.0,spec))*spec*ld;
-  lampAcc+=lampCol[i].rgb*att*ld; lampSpec+=lampCol[i].rgb*att*ls;
+  vec3 lc=lampCol[i].rgb; lc=lc/(1.0+0.45*lc);   // (soft-limited so close lights don't burn out)
+  light(l,n,V,lin(lc)*att*2.2,dif,f0,max(a,0.02),acc);
  }
- c+=base*0.9*lampAcc/(1.0+0.45*lampAcc)+lampSpec/(1.0+0.6*lampSpec);   // (bright close up, without burning out to white)
+ vec3 c=aces(acc*exposure);
+ c=pow(c,vec3(1.0/2.2));
  float dist=length(viewPos-fragPos); float f=clamp((dist-fogParam.x)/fogParam.y,0.0,fogParam.z); c=mix(c,fogColor,f);
  finalColor=vec4(c,tex.a*colDiffuse.a); })";
 
@@ -76,7 +104,19 @@ void setShadow(bool on, const Matrix& lightVP, unsigned depthTex, float texel) {
     rlEnableTexture(depthTex);
     rlActiveTextureSlot(0);
 }
-void setSpecular(float s) { SetShaderValue(G.lit, G.locSpec, &s, SHADER_UNIFORM_FLOAT); }
+void setSurface(float metal, float rough) {
+    SetShaderValue(G.lit, G.locMetal, &metal, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(G.lit, G.locSpec, &rough, SHADER_UNIFORM_FLOAT);
+}
+void setSpecular(float s) { setSurface(0.f, std::clamp(0.9f - 0.75f * s, 0.12f, 1.f)); }   // (older callers: a shine 0..1 on a non-metal)
+void setExposure(float e) { SetShaderValue(G.lit, G.locExposure, &e, SHADER_UNIFORM_FLOAT); }
+void setSurfaceFor(const std::string& material) {   // a part's material: how metallic and how rough it looks
+    static const struct { const char* id; float metal, rough; } T[] = {
+        {"", 0.7f, 0.4f}, {"steel", 0.7f, 0.4f}, {"iron", 0.85f, 0.55f}, {"brass", 1.f, 0.28f}, {"aluminum", 0.95f, 0.42f},
+        {"alloy", 0.95f, 0.4f}, {"wood", 0.f, 0.62f}, {"polymer", 0.f, 0.5f}, {"rubber", 0.f, 0.9f}, {"glass", 0.f, 0.06f}, {"clear", 0.f, 0.1f}};
+    for (auto& t : T) if (material == t.id) { setSurface(t.metal, t.rough); return; }
+    setSurface(0.f, 0.55f);
+}
 void setLighting(const Lighting& L) {
     SetShaderValue(G.lit, G.locLight, L.dir, SHADER_UNIFORM_VEC3);
     SetShaderValue(G.lit, G.locLightCol, L.col, SHADER_UNIFORM_VEC3);
@@ -410,7 +450,7 @@ void initGfx() {
     G.lit.locs[SHADER_LOC_MATRIX_NORMAL] = GetShaderLocation(G.lit, "matNormal");
     G.locView = GetShaderLocation(G.lit, "viewPos");
     G.locFog = GetShaderLocation(G.lit, "fogColor");
-    G.locSpec = GetShaderLocation(G.lit, "spec");
+    G.locSpec = GetShaderLocation(G.lit, "rough"); G.locMetal = GetShaderLocation(G.lit, "metal"); G.locExposure = GetShaderLocation(G.lit, "exposure");
     G.locLight = GetShaderLocation(G.lit, "lightDir"); G.locLightCol = GetShaderLocation(G.lit, "lightCol");
     G.locFill = GetShaderLocation(G.lit, "fillDir"); G.locFillCol = GetShaderLocation(G.lit, "fillCol");
     G.locAmbSky = GetShaderLocation(G.lit, "ambSky"); G.locAmbGround = GetShaderLocation(G.lit, "ambGround");
@@ -423,6 +463,7 @@ void initGfx() {
     setLamps({});
     setLighting(Lighting{});
     setSpecular(0.3f);
+    setExposure(1.3f);
     setFog(Color{199, 219, 239, 255});
     G.mat = LoadMaterialDefault();
     G.mat.shader = G.lit;
