@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.16-alpha
+
+- **New graphics engine**: the game now draws with Vulkan, DirectX 12 or OpenGL instead of the old OpenGL-only engine. Everything looks the same as before; this is the groundwork for better looks and speed in the next updates.
+- Settings > Display > *Graphics* picks which one to use. *Automatic* tries Vulkan first. If the game looks wrong or won't start on your computer, pick another one there and restart.
+- Edges of parts no longer flicker into dashes where they meet a surface.
+
 ## 0.9.15-alpha
 
 - **Shading in corners**: corners, crevices and the places where parts meet now darken softly, the way real light can't reach into them. Your gun's parts look like they sit together instead of floating, and rooms and the range look solid. On the bench, in the designer, on the range and walking round your shop.

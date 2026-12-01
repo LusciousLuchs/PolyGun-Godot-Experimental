@@ -36,8 +36,9 @@ jobs:
       - name: Linux build
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q cmake g++ libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
-          cmake -S . -B build-linux -DGUNSMITH_NATIVE_APP=ON -DGUNSMITH_LINUX_RELEASE=ON -DCMAKE_BUILD_TYPE=Release
+          sudo apt-get install -y -q cmake g++-12 libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+          # (gcc 12: the graphics engine's C++20; still built on 22.04 so older distributions run it)
+          cmake -S . -B build-linux -DGUNSMITH_NATIVE_APP=ON -DGUNSMITH_LINUX_RELEASE=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12
           cmake --build build-linux -j --target gunsmith3d
           tools/make_linux_package.sh build-linux/gunsmith3d .
       - uses: actions/upload-artifact@v4
