@@ -2485,12 +2485,6 @@ static void blueprintWindow() {
             if (ImGui::IsMouseDoubleClicked(0)) openFile(p);
         }
     }
-    ImGui::SeparatorText("Examples");
-    for (auto& ex : presetList()) {
-        std::string low = ex.label; std::transform(low.begin(), low.end(), low.begin(), ::tolower);
-        if (!f.empty() && low.find(f) == std::string::npos) continue;
-        if (ImGui::Selectable(ex.label)) { loadDesign(loadPreset(ex.key), "Opened the example. Undo brings back what you had."); A.saveName[0] = 0; A.showOpenWindow = false; }
-    }
     ImGui::EndChild();
     ImGui::SameLine();
     // the one picked: what it is, and what to do with it
@@ -2587,34 +2581,13 @@ void fileButtons() {
     tutAnchor("file:open");
     ImGui::SameLine(0, 2);
     if (ImGui::Button(ICON_FA_PUZZLE_PIECE "  Parts", {0, sz})) ImGui::OpenPopup("##parts");
-    if (tipHover()) ImGui::SetTooltip("Your parts library (parts and assemblies you saved with Save to my parts),\nand the action kits: a working action dropped into your gun.");
+    if (tipHover()) ImGui::SetTooltip("Your parts library: parts and assemblies you saved with Save to my parts.");
     tutAnchor("file:parts");
     if (ImGui::BeginPopup("##parts")) {
         auto names = libraryParts();
         ImGui::TextDisabled("Your parts");
         if (names.empty()) muted("None yet. Select a part and press Save to my parts in its panel.");
         for (auto& n : names) if (ImGui::Selectable(n.c_str())) { if (insertLibraryPart(n)) toast("Added " + n + ". It's selected: drag it into place."); else toast("Couldn't read " + n + "."); }
-        ImGui::Separator();
-        ImGui::TextDisabled("Action kits: a working action, dropped into your gun");
-        for (auto& k : actionKits()) {
-            if (ImGui::BeginMenu((std::string(k.label) + "##kit").c_str())) {
-                Design kd = kitDesign(k.key);
-                const std::string own = kd.breech.cart.name;
-                ImGui::TextDisabled("%s", k.blurb);
-                if (ImGui::Selectable(("As it comes (" + own + ")").c_str())) insertActionKit(k.key);
-                if (tipHover()) ImGui::SetTooltip("Its breech, barrel, feeding, extraction, fire control and frame, as in the example.\nIt goes where your gun's breech face is, and becomes your gun's breech. Undo takes it out.");
-                ImGui::SeparatorText("Fitted to another round");
-                auto item = [&](const Cartridge& c, const char* tag) {
-                    if (c.name == own) return;
-                    if (ImGui::Selectable((c.name + tag).c_str())) insertActionKit(k.key, &c);
-                    if (tipHover()) ImGui::SetTooltip("The kit resized for %s (%.0f%% as long), with its springs and magazine refitted.\n"
-                                                      "Not every kit works with every round: test it on the bench (Reliability).", c.name.c_str(), 100 * kitScale(kd, c));
-                };
-                for (auto& c : cartridgePresets()) item(c, "##kc");
-                for (auto& c : A.userCarts) item(c, "##ukc");
-                ImGui::EndMenu();
-            }
-        }
         ImGui::Separator();
         if (ImGui::Selectable("Paste (Ctrl+V)")) pasteClipboard();
         if (ImGui::Selectable("Open the parts folder")) { std::string p = std::filesystem::absolute(PARTS_DIR).string(); openFolder(p); }

@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.11-alpha
+
+- **The starter guns are gone**: no example guns in Open, the test bench and range pickers, the range's gun spawner, the practice range's table or the download. The game starts on a blank frame. Copies of the two sample guns an earlier download put in your Blueprints are removed, unless you changed and saved them.
+- **Action kits are gone** from the Parts menu.
+- **Tutorials start on a blank frame**; steps that pointed at an example's parts were rewritten or dropped, and the tube-magazine lesson is gone.
+
 ## 0.9.10-alpha
 
 - **The test bunker is a closed room**: four walls, floor and ceiling, and the camera stays inside it however far you zoom out.

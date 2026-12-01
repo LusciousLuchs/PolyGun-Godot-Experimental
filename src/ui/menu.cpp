@@ -436,11 +436,6 @@ void rangePicker() {
     ImGui::BeginChild("##list", {0, -44 * S()});
     ImGui::SeparatorText("Your sandbox design");
     if (ImGui::Selectable((A.design.name + "##cur").c_str())) go(A.design);
-    ImGui::SeparatorText("Examples");
-    for (auto& p : presetList()) {
-        if (std::string(p.key) == "blank") continue;
-        if (ImGui::Selectable(p.label)) go(loadPreset(p.key));
-    }
     std::vector<fs::path> files;
     if (fs::exists(GUNS_DIR))
         for (auto& e : fs::directory_iterator(GUNS_DIR)) if (e.path().extension() == ".json") files.push_back(e.path());
@@ -529,11 +524,6 @@ void benchPicker() {
     ImGui::BeginChild("##list", {0, -44 * S()});
     ImGui::SeparatorText("Your sandbox design");
     if (ImGui::Selectable((A.design.name + "##cur").c_str())) { uiTick(); enterWorkshop(true); }
-    ImGui::SeparatorText("Examples");
-    for (auto& p : presetList()) {
-        if (std::string(p.key) == "blank") continue;
-        if (ImGui::Selectable(p.label)) { uiTick(); enterBenchWith(loadPreset(p.key)); }
-    }
     std::vector<fs::path> files;
     if (fs::exists(GUNS_DIR))
         for (auto& e : fs::directory_iterator(GUNS_DIR)) if (e.path().extension() == ".json") files.push_back(e.path());

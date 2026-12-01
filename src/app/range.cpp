@@ -1056,11 +1056,6 @@ void rangeSpawnerWindow() {
     ImGui::TextDisabled("Take a gun. You can carry 4: the mouse wheel changes guns, G drops one.");
     ImGui::BeginChild("##sp", {0, -40 * CFG.uiScale});
     auto take = [&](const Design& d) { takeGun(d); R.spawnerOpen = false; toast("Took the " + d.name + "."); };
-    ImGui::SeparatorText("Examples");
-    for (auto& p : presetList()) {
-        if (std::string(p.key) == "blank") continue;
-        if (ImGui::Selectable(p.label)) { take(loadPreset(p.key)); break; }
-    }
     ImGui::SeparatorText("Your blueprints");
     std::error_code ec;
     std::vector<std::string> files;

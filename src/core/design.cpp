@@ -1982,15 +1982,10 @@ double groundLevelMM(const Design& d) {
 const std::vector<PresetInfo>& presetList() {
     static std::vector<PresetInfo> v = [] {
         std::vector<PresetInfo> l;
-        for (auto& p : PRESETS) {
-            if (!p.menu) continue;
-            if (std::string(p.key) == "blank") {   // (0.9.7) two made from the bolt-action by the Bolt tab's own conversions
-                l.push_back({"straightpull", "Straight-pull rifle, turning head (5.56 mm, Mannlicher style)"});
-                l.push_back({"tiltpull", "Straight-pull rifle, tilting bolt (5.56 mm, Lee Navy style)"});
-                l.push_back({"rotbarrel", "Rotating-barrel pistol (.380, Steyr-Hahn style short recoil)"});
-            }
-            l.push_back({p.key, p.label});
-        }
+        // (0.9.11, the owner's: "delete all the starter guns from the game") no example guns are offered anywhere: only
+        // the blank frame a new design starts from. (The examples stay in the code for the tests' measurements and the
+        // lessons' demonstrations; nothing lists them.)
+        for (auto& p : PRESETS) if (std::string(p.key) == "blank") l.push_back({p.key, p.label});
         return l;
     }();
     return v;

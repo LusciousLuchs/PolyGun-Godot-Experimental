@@ -85,6 +85,23 @@ void setupUserFolders() {
                               {"user/groups", GROUPS_DIR}, {"user/cartridges", CARTS_DIR}};
     for (auto& p : pairs)
         if (fs::weakly_canonical(p[0], ec) != fs::weakly_canonical(p[1], ec)) moveOver(p[0], p[1]);
+    // (0.9.11, the owner's: "delete all the starter guns") the sample guns earlier downloads put in Blueprints go, but
+    // only a copy still exactly as it came (a player's edited and saved one is theirs, and stays)
+    {
+        struct Old { const char* name; size_t size; unsigned long long fnv; };
+        const Old olds[] = {{"Blowback with serrated slide.json", 27319, 0xaa5cc8cea0d31c7dULL}, {"Bolt-action with walnut stock.json", 15287, 0x37bb429c96e9a1c4ULL}};
+        for (auto& o : olds)
+            for (const char* dir : {GUNS_DIR, "user/guns", "blueprints"}) {
+                fs::path p = fs::path(dir) / o.name;
+                if (!fs::exists(p, ec) || fs::file_size(p, ec) != o.size) continue;
+                std::ifstream in(p, std::ios::binary);
+                std::string b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                in.close();
+                unsigned long long h = 0xcbf29ce484222325ULL;
+                for (unsigned char c : b) { h ^= c; h *= 0x100000001b3ULL; }
+                if (h == o.fnv) fs::remove(p, ec);
+            }
+    }
     if (fs::exists("user/character.json", ec) && !fs::exists(CHARACTER_FILE, ec)) {
         fs::copy_file("user/character.json", CHARACTER_FILE, ec);
         if (!ec) fs::remove("user/character.json", ec);

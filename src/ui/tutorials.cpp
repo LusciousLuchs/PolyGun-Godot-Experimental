@@ -167,15 +167,15 @@ static bool newWeld(const TutState& w, const TutState& n) { return n.welds > w.w
 static bool newTrack(const TutState& w, const TutState& n) { return n.tracks > w.tracks; }
 static bool newSpring(const TutState& w, const TutState& n) { return n.springs > w.springs; }
 static bool fired(const TutState& w, const TutState& n) { return n.shots > w.shots; }
-static bool firedTwice(const TutState& w, const TutState& n) { return n.shots >= w.shots + 2; }
-static bool fedOne(const TutState& w, const TutState& n) { return n.mode == Mode::Test && n.magRounds < w.magRounds; }
+[[maybe_unused]] static bool firedTwice(const TutState& w, const TutState& n) { return n.shots >= w.shots + 2; }
+[[maybe_unused]] static bool fedOne(const TutState& w, const TutState& n) { return n.mode == Mode::Test && n.magRounds < w.magRounds; }
 static bool builtIn(const TutState&, const TutState& n) { return n.ignition == "button"; }
 static bool magOut(const TutState& w, const TutState& n) { return n.seatedMag != w.seatedMag || n.looseMags > w.looseMags; }
 static bool carvePicked(const TutState&, const TutState& n) { return n.carveTool; }
 static bool newCarve(const TutState& w, const TutState& n) { return n.carves > w.carves; }
 static bool carvedAcross(const TutState& w, const TutState& n) { return n.carvesAcross > w.carvesAcross; }
 static bool carvedThrough(const TutState& w, const TutState& n) { return n.carvesThrough > w.carvesThrough; }
-static bool tubeFed(const TutState& w, const TutState& n) { return n.mode == Mode::Test && n.tubeRounds < w.tubeRounds; }
+[[maybe_unused]] static bool tubeFed(const TutState& w, const TutState& n) { return n.mode == Mode::Test && n.tubeRounds < w.tubeRounds; }
 static bool roundsHandled(const TutState& w, const TutState& n) { return n.looseRounds > w.looseRounds || n.magRounds > w.magRounds; }
 
 // the building tools
@@ -329,8 +329,8 @@ static void helpThrough() {
 // One idea per step, in plain words. The outline shows where; the text says why.
 static const std::vector<Lesson>& lessons() {
     static const std::vector<Lesson> L = {
-    {"camera", "Getting around", "Move the camera and switch between building and testing.", "blowback", {
-        Step("Welcome", "This is your workshop. The gun is in the middle, your tools are on the left, and the settings for whatever you select are on the right.\n\nLessons open an example gun. Your own design is safe: press Ctrl+Z when you're done to get it back."),
+    {"camera", "Getting around", "Move the camera and switch between building and testing.", "blank", {
+        Step("Welcome", "This is your workshop. The gun is in the middle, your tools are on the left, and the settings for whatever you select are on the right.\n\nLessons open a blank frame. Your own design is safe: press Ctrl+Z when you're done to get it back."),
         Step("Turn the camera", "Hold the right mouse button and drag.").check(orbited, "Right-drag in the view"),
         Step("Zoom", "Scroll the mouse wheel.").check(zoomed, "Scroll in the view"),
         Step("Slide the view", "Hold the mouse wheel down and drag. If you get lost, press F (or this button) to fit the gun back in view.").check(panned, "Middle-drag in the view").at("view:fit"),
@@ -381,70 +381,56 @@ static const std::vector<Lesson>& lessons() {
         Step("Load the next round", "Grab one of the rounds lying on the bench (L adds more). Drag it into the open action, just in front of the bolt and in line with the barrel: it snaps into place. Then drag the bolt forward to close it.").check(reloaded, "Load a round and close the bolt").bench(),
         Step("Fire again", "You built a working gun. Fire it again!\n\nIdeas for next time: a spring to close the bolt by itself (then you'll need a catch to hold it open while you load), a magazine, or a trigger you draw.").check(fired, "Fire").at("fire"),
     }},
-    {"breech", "Barrel, breech and cartridge", "Where the round sits, and what it fires.", "blowback", {
+    {"breech", "Barrel, breech and cartridge", "Where the round sits, and what it fires.", "blank", {
         Step("The Firing tab", "Everything about the shot lives in the Firing tab.").at("tab:Firing").onTab(2),
-        Step("Breech face and muzzle", "The two red marks in the view: the breech face is where the back of the round sits, and the muzzle is the end of the barrel. These buttons move them.").at("firing:breechface").onTab(2),
+        Step("Breech face and muzzle", "The breech face is where the back of the round sits, and the muzzle is the end of the barrel; both show as red marks in the view once they're placed. These buttons move them.").at("firing:breechface").onTab(2),
         Step("Closed to fire", "The gun only fires when everything is closed up on a round, back where you drew it."),
         Step("Your own ammo", "Pick a round here, or click ... to design your own: the case, the bullet's shape, its weight and speed.").at("firing:cartridge").onTab(2),
     }},
-    {"feeding", "Feeding and magazines", "How rounds get from the magazine into the chamber.", "blowback", {
+    {"feeding", "Feeding and magazines", "How rounds get from the magazine into the chamber.", "blank", {
         Step("Ways to feed", "Most guns feed from a magazine. You can also load one round at a time by hand, or use a simple built-in counter that skips the physics of feeding.").at("firing:feeding").onTab(2),
-        Step("Any part can be a magazine", "In a part's Magazine section, make it Removable (it slides into a well and you swap it) or Built in (part of the gun and loaded in place, like an internal box or a tube). Draw the path the rounds sit along, side by side or nose to tail.").show("mag").at("mag:kind|mag:roundpath").onTab(0),
-        Step("The magazine", "A magazine slides along its well (the green line) and clicks in. Fit to cartridge builds it around the round for you.").show("mag"),
-        Step("Lips and spring", "The magazine's spring lifts each round up to the lips. If it's too weak, the slide comes back before the round is up, and the gun fails to feed.").show("mag").at("mag:lips|mag:spring"),
-        Step("Feed one", "Drag the slide back and let go. It strips a round from the magazine and pushes it into the chamber.").check(fedOne, "Rack the slide").bench(),
+        Step("Any part can be a magazine", "Draw a part to hold the rounds, then open the Magazine tab and make it Removable (it slides into a well and you swap it) or Built in (part of the gun and loaded in place, like an internal box or a tube). Draw the path the rounds sit along, side by side or nose to tail.").at("tab:Magazine"),
+        Step("The magazine", "A magazine slides along its well (the green line) and clicks in. Fit to cartridge builds it around the round for you."),
+        Step("Lips and spring", "The magazine's spring lifts each round up to the lips. If it's too weak, the breech comes back before the round is up, and the gun fails to feed."),
     }},
-    {"tubes", "Tube magazines and lifters", "Rounds pushed out of a tube, lifted to the bore by a part you draw.", "pump", {
-        Step("A tube", "This pump-action carbine keeps six rounds nose to tail in a tube under the barrel. With physical rounds, the tube's spring pushes each one out of the mouth at the back, head first, as a real round. What happens next is up to the parts you draw.").show("tube").at("mag:tubefeed").onTab(0).designer(),
-        Step("The lifter", "This brass fork is the lifter. While it's up, it sits in front of the tube's mouth and holds the next round back. It drops only at the very end of the pull, letting a round out onto it, then lifts it to the bore line for the bolt to push into the chamber.").show("lifter_r"),
-        Step("Free play and the lock", "Pulling the fore-end first moves it 6 mm on its own. That lifts this lock out of the bolt's way, and only then does it take the bolt along. While it's closed, a catch joint set to hold it closed keeps the shot from blowing the action open.").show("lock"),
-        Step("Worked by hand", "The fore-end is marked Worked by hand. It's the part you grab, and the part the reliability test pulls.").show("forend").at("ctrl:type").onTab(0),
-        Step("Work it", "On the bench, drag the fore-end all the way back, then push it home. Watch a round come out of the tube, ride up on the lifter and go into the chamber.").check(tubeFed, "Work the fore-end").bench(),
-        Step("Fire", "Fire it, then work it again.").check(fired, "Fire (Space)").at("fire"),
-        Step("Your turn", "Make the tube's spring much weaker (Magazine section) and run the reliability test: too weak, and the round can't get out of the tube before the lifter comes back up. That's a failure to feed."),
-    }},
-    {"extraction", "Extraction and ejection", "Getting the empty case out.", "blowback", {
+    {"extraction", "Extraction and ejection", "Getting the empty case out.", "blank", {
         Step("The extractor", "When the breech closes, a hook grabs the rim of the round. It comes with the breech face, so there's nothing to draw."),
-        Step("The ejector", "As the slide runs back, the empty case hits this fixed block and flips out. Move it, and the case goes somewhere else.").show("ejector"),
-        Step("The port", "The case has to escape through a hole cut in the slide. Too small, or in the wrong place, and the case gets stuck.").show("wall_r"),
-        Step("Watch it", "Fire twice. Each shot slows down so you can watch the case fly out.").check(firedTwice, "Fire twice (Space)").at("fire").bench(),
+        Step("The ejector", "As the breech runs back, the empty case hits a fixed block you draw and flips out. Move it, and the case goes somewhere else."),
+        Step("The port", "The case has to escape through a hole cut in the gun (the Holes tool). Too small, or in the wrong place, and the case gets stuck."),
     }},
-    {"firecontrol", "Triggers, hammers and strikers", "Use the simple built-in fire control, or design every part.", "blowback", {
+    {"firecontrol", "Triggers, hammers and strikers", "Use the simple built-in fire control, or design every part.", "blank", {
         Step("Two ways to fire", "Built in: no hammer to draw, but the action still has to cock it. Drawn parts: you build the striker or hammer, the sear and the trigger yourself.").at("firing:control").onTab(2),
         Step("Built in", "Switch to Built in. You can then pick semi-auto, full-auto or burst.").check(builtIn, "Choose Built in").at("firing:control").onTab(2),
-        Step("Drawn parts", "In this pistol the sear holds the striker back until the trigger pushes it free. Every piece is a real part.").show("sear"),
+        Step("Drawn parts", "Draw a striker or hammer, a sear that holds it back, and a trigger that pushes the sear free. Every piece is a real part."),
         Step("Open bolt", "Built in also offers Open bolt: the sear holds the bolt back, and the trigger lets it fly forward to strip, chamber and fire a round as it closes. Most submachine guns work this way.").at("firing:control").onTab(2),
-        Step("Fire it", "Pull the trigger.").check(fired, "Fire (Space)").at("fire").bench(),
     }},
-    {"operating", "Locking the breech", "Why strong rounds need the breech locked, and one way to do it.", "tilting", {
+    {"operating", "Locking the breech", "Why strong rounds need the breech locked, and one way to do it.", "blank", {
         Step("Blowback", "Small rounds can use blowback: a heavy slide and spring hold the breech shut. Strong rounds need it locked for a moment."),
-        Step("A locking barrel", "This barrel locks into the slide, and they recoil together for the first 2 mm.").show("barrel"),
-        Step("Unlocking", "Then this fixed pin, riding in a slot in the barrel, pulls the barrel down and unlocks it. No special joint: just shapes.").show("xpin"),
-        Step("Watch it", "Fire, and watch the barrel drop in slow motion.").check(fired, "Fire (Space)").at("fire").bench(),
-        Step("Other ways", "Rifles often turn the bolt to lock it. Try the bolt-action example from Open in the top bar: drag its handle up and back.").at("file:open"),
+        Step("A locking barrel", "One way: the barrel locks into the slide, and they recoil together for the first few millimetres. Then a fixed pin, riding in a slot in the barrel, pulls the barrel down and unlocks it. No special joint: just shapes."),
+        Step("Turning bolts", "Rifles often turn the bolt to lock it. The Bolt tab sets how far it turns, its lugs and its handle, or makes it a straight pull.").at("tab:Bolt"),
         Step("Gas", "A locked breech needs something to open it after the shot. Firing > Gas drills a port in the bore: the gas behind the bullet pushes a part you drew (a piston, or the carrier itself) until it has moved its stroke. Give that part a spring to bring it back, and let it unlock the breech.").at("firing:gas").onTab(2),
     }},
-    {"bench", "The test bench", "Work the gun by hand, load it, fire it, clear jams.", "blowback", {
+    {"bench", "The test bench", "Work the gun by hand, load it, fire it, clear jams.", "blank", {
         Step("Hands on", "On the bench everything moves for real. Drag any moving part: rack the slide, pull the trigger, pick up rounds.").bench(),
-        Step("Fire", "Space or the FIRE button pulls the trigger. Hold it for full-auto guns.").check(fired, "Fire").at("fire"),
-        Step("Magazines", "M drops the magazine. N puts a fresh one on the bench: drag it up into the gun. T tops up every magazine.").check(magOut, "Press M").at("bench:section|bench:newmag"),
+        Step("Fire", "Space or the FIRE button pulls the trigger. Hold it for full-auto guns.").at("fire"),
+        Step("Magazines", "M drops the magazine. N puts a fresh one on the bench: drag it up into the gun. T tops up every magazine.").at("bench:section|bench:newmag"),
         Step("Loading rounds", "L puts a loose round on the bench. Drag it onto the top of a magazine to load it.").check(roundsHandled, "Press L"),
         Step("Jams", "If it jams, the panel says why. Clear it like a real gun: rack the slide, or drag the stuck case out. Backspace restarts."),
         Step("Take it shooting", "When it works on the bench, take it to the range: Firing range on the main menu. Pick the map and the gun, then left mouse fires, right mouse aims, R reloads and B works the action. Every part still moves for real, so it jams for real too."),
     }},
-    {"animations", "Posing and animations", "How the gun is held, and recording hands that reload, inspect and work the gun.", "blowback", {
+    {"animations", "Posing and animations", "How the gun is held, and recording hands that reload, inspect and work the gun.", "blank", {
         Step("Pose mode", "On the test bench, Pose shows a body holding the gun. Everything about how it's held lives here, and the animations too.").check(posingNow, "Click Pose").at("mode:pose").bench(),
         Step("Three holds", "Aim, High ready (muzzle up, gun by the chest) and Low ready (muzzle down) are three ways of holding the gun, each posed on its own. On the range, X carries the gun at high or low ready. Drag the green dots to put the hands on the gun (click a dot to pick it, then drag it), and the dot at the end of a green line to turn the hand. The orange dot over the head moves the body.").at("pose:holds"),
         Step("Fingers", "Open Fingers, or pick a fingertip in the view, then drag it: the whole finger bends to put the tip where you drag, within what a real hand can do. The thumb can swing across the palm to meet any fingertip. Shift-drag just curls a finger.").check(poseChanged, "Move a finger").at("pose:fingers"),
         Step("Edit an animation", "Open Animations and tick Edit an animation. From now on the hands you drag belong to the animation, at the moment on its timeline.").check(editingAnim, "Tick Edit an animation").at("anim:section|anim:edit"),
         Step("Pick one", "Choose Reload. There's also Reload (empty), Inspect, Clear a jam, Work the action, and one for each control on the gun. Anything you don't animate just happens, as before.").check(reloadPicked, "Choose Reload").at("anim:slot"),
         Step("Make a key", "Move the time slider to about 0.4 s, then drag a hand somewhere: a key is made there. The hands start and end in the aiming hold and move smoothly through your keys.").check(newKey, "Move the slider, then drag a hand").at("anim:time"),
-        Step("Grip a part", "Put the support hand on the slide at a key and tick its grips its part. From that key the hand holds the slide and moves it, through the physics, until a later key lets go. So a slide pulled back too short really won't chamber a round.").check(newGrip, "Tick grips its part").at("anim:grip"),
+        Step("Grip a part", "Put the support hand on a moving part (a slide, a bolt) at a key and tick its grips its part. From that key the hand holds the part and moves it, through the physics, until a later key lets go. So a slide pulled back too short really won't chamber a round.").at("anim:grip"),
         Step("Magazine moments", "A key can drop the magazine or put a fresh one in, so a reload works without animating the magazine itself.").check(newEvent, "Set a key's Magazine").at("anim:mag"),
         Step("Play it", "Preview plays the hands alone. Play on the gun runs it for real, and the animation waits for the gun: a hand gripping a slide that's still moving waits for it.").check(animPlayed, "Play on the gun").at("anim:play"),
         Step("Using them", "On the bench, R plays your Reload and B works the action (your Work the action animation, or one made from your parts). Start from the automatic one gives you a working start to change. They play at the firing range too, and I plays Inspect there (with none, the gun is simply looked over). A key can also move the whole gun (The gun at this key): lift it, turn it, roll it to see into the port."),
     }},
-    {"reliability", "Reliability testing", "Fire hundreds of rounds and see how often it jams.", "blowback", {
+    {"reliability", "Reliability testing", "Fire hundreds of rounds and see how often it jams.", "blank", {
         Step("Run it", "This fires your gun over and over in the background, clearing jams like a shooter would.").at("bench:reliability").bench(),
         Step("Like real shooting", "Every shot is a little different: hotter or weaker rounds, a dirtier action, a firmer or looser grip."),
         Step("Read the result", "You get the jam rate and what kind of jams. Hover a jam type for what usually causes it. Change one thing and run it again to compare."),

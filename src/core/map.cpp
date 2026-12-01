@@ -1169,8 +1169,6 @@ static Map builtinRangeInCode() {
         m.ents.push_back(radio);
         Entity table = piece(builtinFurniture(), "table");
         table.pos = {-6.9, 0, -9.6}; table.yaw = 0;
-        Entity g; g.type = "gun_item"; g.ref = "preset:tilting"; g.pos = {0.15, 0.9, -0.5}; g.yaw = 90; table.items.push_back(g);
-        g.ref = "preset:boltaction"; g.pos = {-0.12, 0.9, 0.15}; g.yaw = 90; table.items.push_back(g);
         m.ents.push_back(table);
         lamp({-6.4, 2.75, -8.4}, 3.5, 7, 0, 0, -90, 1.0, 0.85, 0.65);   // (a lamp over them)
         for (int k = 0; k < 3; k++) {   // crates stacked by the wall, and one on its own

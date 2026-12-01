@@ -163,7 +163,7 @@ static void gunsTab() {
         cardBegin("##nogun");
         ImGui::PushFont(gFontBold, 17.0f); ImGui::Text("Your workbench is empty"); ImGui::PopFont();
         ImGui::Dummy({0, 4 * CFG.uiScale});
-        const char* steps[] = {"Press Designer (top right) and build a gun. Start from a blank, an example, or drop in an action kit (Parts > Action kits).",
+        const char* steps[] = {"Press Designer (top right) and build a gun from a blank frame.",
                                "Save it: it goes in your Blueprints and shows up here.", "Rate it here: the bench test fires it and says what it's worth.",
                                "Build copies, then sell them at your counter and online."};
         for (int i = 0; i < 4; i++) { ImGui::TextColored({0.93f, 0.48f, 0.13f, 1}, "%d", i + 1); ImGui::SameLine(); wrapped(steps[i]); }

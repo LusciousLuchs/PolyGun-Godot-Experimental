@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
     if (!in) in.open(OLD_AUTOSAVE);  // carry work over from Action Lab 3D
     bool loaded = false;
     if (in && presetArg.empty()) { std::stringstream ss; ss << in.rdbuf(); loaded = designFromJson(ss.str(), A.design); }
-    if (!loaded) A.design = loadPreset(presetArg.empty() ? "tilting" : presetArg);
+    if (!loaded) A.design = loadPreset(presetArg.empty() ? "blank" : presetArg);   // (0.9.11: no example gun to start with)
     A.lastSnap = designToJson(A.design);
     A.vw = GetScreenWidth() - (int)PANEL_W;
     A.vh = GetScreenHeight() - (int)TOOLBAR_H;

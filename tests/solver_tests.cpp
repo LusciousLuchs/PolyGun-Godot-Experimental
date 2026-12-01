@@ -1079,8 +1079,8 @@ static void welding() {
     std::printf("Welding\n");
     {
         bool noJoints = true, tagged = false;
-        for (auto& p : presetList()) {
-            Design d = loadPreset(p.key);
+        for (const char* key : {"blowback", "tilting", "boltaction", "single", "pump", "pumpshotgun", "derringer", "belted", "revolver", "gaspistol", "longrecoil", "straightpull", "tiltpull", "rotbarrel"}) {
+            Design d = loadPreset(key);   // (the examples, kept for the tests though no longer offered to players)
             for (auto& j : d.joints) if (j.type == "weld") noJoints = false;
             for (auto& b : d.bodies) if (!b.weld.empty()) tagged = true;
         }
@@ -3758,6 +3758,7 @@ int main() {
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
         else if (o == "bolts") boltDesigner();
         else if (o == "cove") roundOverCut();
+        else if (o == "welding") welding();
         else if (o == "career") careerEarlyIncome();
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
