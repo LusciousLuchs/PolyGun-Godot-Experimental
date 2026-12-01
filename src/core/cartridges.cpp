@@ -427,7 +427,7 @@ static bool pushedByFace(const Sim& S, const Body& b, const BoreLine& L) {
     double a = vdot(vsub(head, bf), L.dir);
     return a > -0.004 && a < 0.0015;   // (a face that has passed over the head isn't pushing it)
 }
-static double gRate = std::getenv("XRATE") ? std::atof(std::getenv("XRATE")) : 0.3, gRateP = std::getenv("XRATEP") ? std::atof(std::getenv("XRATEP")) : 0.25;
+static const double gRate = 0.3, gRateP = 0.25;   // how quickly a round is turned toward its aim (gentler steering, 0.02-0.05, wedged more)
 // where a round's nose is aimed: a fifth of its length into the chamber (3 mm, just inside the mouth, tipped it so
 // steeply it wedged; a fixed 10 mm still did with long rifle rounds)
 static V2 mouthAim(const Sim& S, const BoreLine& L) { double oal = S.design.breech.cart.oal / 1000, d = oal > 0.06 ? oal * 0.2 : 0.010; return {L.face.x + L.dir.x * d, L.face.y + L.dir.y * d}; }
@@ -455,12 +455,7 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
     const Cartridge& c = S.design.breech.cart;
     double oal = c.oal / 1000;
     V2 u = L.dir, p{-u.y, u.x};
-    if (b.inChamber) {   // its nose in the mouth: straightened onto the bore about its nose, as the breech pushes it home
-        if (!pushedByFace(S, b, L)) return;
-        double da = std::remainder(std::atan2(u.y, u.x) - b.a, 2 * 3.14159265358979323846);
-        if (std::getenv("XINCH")) turnAbout(b, b.headLx + oal * 0.9, da * std::min(1.0, 0.1 * help));
-        return;
-    }
+    if (b.inChamber) return;   // its nose in the mouth: the chamber walls take it from here
     V2 head = wpt(b, {b.headLx, 0});
     double aH = vdot(vsub(head, L.face), u), lH = vdot(vsub(head, L.face), p);
     if (aH > 0.0005 || aH < -oal * 1.6) return;
