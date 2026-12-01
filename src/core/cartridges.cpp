@@ -426,8 +426,8 @@ static bool pushedByFace(const Sim& S, const Body& b, const BoreLine& L) {
     double a = vdot(vsub(head, bf), L.dir);
     return a > -0.004 && a < 0.0015;   // (a face that has passed over the head isn't pushing it)
 }
-// where a round's nose is aimed to go in: just inside the chamber's mouth
-static V2 mouthAim(const BoreLine& L) { return {L.face.x + L.dir.x * 0.003, L.face.y + L.dir.y * 0.003}; }
+// where a round's nose is aimed: 10 mm into the chamber (3 mm, just inside the mouth, tipped it so steeply it wedged)
+static V2 mouthAim(const BoreLine& L) { return {L.face.x + L.dir.x * 0.010, L.face.y + L.dir.y * 0.010}; }
 // turn a round about its head by `da` (rad), without giving it any spin or speed
 static void turnAboutHead(Body& b, double da) {
     V2 h = wpt(b, {b.headLx, 0});

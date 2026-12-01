@@ -1367,6 +1367,8 @@ static void stripperClipLoad() {
     int got = 0; double most = 0;
     for (int i = 0; i < 400 && sim::animPlaying(*S); i++) { sim::run(*S, 0.01); most = std::max(most, sim::breechGap(*S)); if (!got) got = sim::stripClip(*S); }
     sim::run(*S, 0.5);
+    if (std::getenv("GUNSMITH_BOLTDBG")) for (auto& x : S->bodies) if (x.isRound && !x.gone) std::printf("     round rs %d case %d x %.1f y %.1f a %.1f tilt %.1f inCh %d\n", (int)x.rs, (int)x.isCase, x.x * 1000, x.y * 1000, x.a * 57.3, x.tilt * 57.3, (int)x.inChamber);
+    std::printf("  clip load: gap now %.1f malf %s\n", sim::breechGap(*S), sim::malfName(S->malf));
     std::printf("  clip load: shut %d, opened %.1f mm (from %.1f), %d in, chambered %d\n", shut, most, gap0, got, (int)S->chambered);
     CHECK(got == 5, "open, a whole clip goes in");
     CHECK(S->chambered, "closed on the top round");
