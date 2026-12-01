@@ -209,7 +209,18 @@ bool pointGet(int kind, int i, int v, V2& p) {
     if (kind == 5) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].face : br.face; return true; }
     if (kind == 6) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].muzzle : br.muzzle; return true; }
     if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) { p = D.bodies[i].roundPath[v]; return true; }
+    if ((kind == 14 || kind == 15) && br.on && br.hasFace) {   // (0.9.12) where the bolt is caught open / held by an open bolt's sear
+        V2 d = boreBack(br);
+        double gap = kind == 14 ? sim::holdPoint(br) : sim::searPoint(br);
+        p = {br.face.x + d.x * gap, br.face.y + d.y * gap};
+        return true;
+    }
     return false;
+}
+V2 boreBack(const BreechDef& br) {   // the way the bolt opens: back along the bore, from the muzzle toward the face
+    double dx = br.face.x - br.muzzle.x, dy = br.face.y - br.muzzle.y, l = std::hypot(dx, dy);
+    if (!br.hasMuzzle || l < 1e-6) return {-1, 0};
+    return {dx / l, dy / l};
 }
 void pointSet(int kind, int i, int v, V2 p) {
     auto& D = A.design;
@@ -223,6 +234,12 @@ void pointSet(int kind, int i, int v, V2 p) {
     } else if (kind == 5) { if (i >= 0 && i < (int)br.more.size()) br.more[i].face = p; else br.face = p; }
     else if (kind == 6) { if (i >= 0 && i < (int)br.more.size()) br.more[i].muzzle = p; else br.muzzle = p; }
     else if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) D.bodies[i].roundPath[v] = p;
+    else if ((kind == 14 || kind == 15) && br.on && br.hasFace) {   // dragged along the bore: how far open, in mm
+        V2 d = boreBack(br);
+        double gap = std::max(0.5, (p.x - br.face.x) * d.x + (p.y - br.face.y) * d.y);
+        gap = std::round(gap * 10) / 10;
+        if (kind == 14) { br.holdOpen = true; br.holdAt = gap; } else br.cockAt = gap;
+    }
 }
 namespace {
 Arrows gPointA;
@@ -231,7 +248,7 @@ int gPK = -1, gPI = -1, gPV = -1;   // the point the arrows are on (while draggi
 bool pointArrowsShown() {
     if (!(A.mode == Mode::Build && (A.tool == Tool::Select || A.tool == Tool::Faces) && !A.rotateMode && A.dragKind == 0 && !A.faceDragging && !A.posing && CFG.editArrows)) return false;
     int k = A.armedKind;
-    if (!((k >= 1 && k <= 6) || k == 8)) return false;
+    if (!((k >= 1 && k <= 6) || k == 8 || k == 14 || k == 15)) return false;
     if (k == 2 && A.armedI >= 0 && A.armedI < (int)A.design.joints.size() && A.armedV == 0 && A.design.joints[A.armedI].type == "magwell") return false;   // (the seat moves the magazine: drag it)
     V2 p;
     return pointGet(k, A.armedI, A.armedV, p);
@@ -249,6 +266,7 @@ void pointArrowsSetup(int kind, int i, int v) {
     if (!pointGet(kind, i, v, p)) return;
     gPointA.c = W3(p, pointZ(kind, i));
     gPointA.ax[0] = {1, 0, 0}; gPointA.ax[1] = {0, 1, 0}; gPointA.ax[2] = {0, 0, 0};
+    if (kind == 14 || kind == 15) gPointA.ax[1] = {0, 0, 0};   // (it only moves along the bore)
     gPointA.label[0] = "Along"; gPointA.label[1] = "Up"; gPointA.label[2] = "";
     arrowsFit(gPointA, [](Vector3 w) { return toScreen(w); }, 56);
 }
@@ -1179,6 +1197,7 @@ void buildInput(bool overUI) {
                 else if (h.kind == 4) A.design.joints[h.i].pb = p;
                 else if (h.kind == 5) { if (h.i >= 0 && h.i < (int)br.more.size()) br.more[h.i].face = p; else br.face = p; }
                 else if (h.kind == 6) { if (h.i >= 0 && h.i < (int)br.more.size()) br.more[h.i].muzzle = p; else br.muzzle = p; }
+                else if (h.kind == 14 || h.kind == 15) pointSet(h.kind, h.i, h.v, p);
                 if (h.kind != 0 && h.kind != 7) A.dragMoved = true;   // (kind 8: a magazine's round path point)
             }
         } else {

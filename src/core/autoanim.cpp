@@ -298,6 +298,92 @@ Animation workAction(const Design& d, AutoAnimReport& R, const std::string& slot
     else R.note = fmtText("Made, but the hand only opens it %.0f mm of the %.0f mm the plain way does.", bestP.opened, ref.opened);
     return best;
 }
+// stripper clips: the action worked open and held there, the support hand fetches a clip from the belt, sets it over the
+// magazine, the thumb strips the rounds in, the empty clip is thrown away, and the action is closed on the top round
+const BodyDef* clipMagOf(const Design& d) {
+    for (auto& b : d.bodies) if (b.magazine && b.clip == "stripper") return &b;
+    return nullptr;
+}
+Animation clipReload(const Design& d, const BodyDef& mag, AutoAnimReport& R, bool empty) {
+    AutoAnimReport w;
+    Animation a = workAction(d, w, empty ? "reload_empty" : "reload");
+    if (a.keys.empty()) { R.note = w.note; return {}; }
+    int worker = grippingHand(a), hand = d.pose.support.on ? 1 : 0, side = hand == 0 ? 1 : -1;
+    if (worker < 0) { R.note = "Nothing takes hold of the action to open it."; return {}; }
+    // the moment it's furthest open: the working hand furthest from where it took hold
+    V2 g0 = handOf(a.keys.front(), worker).at;
+    int kb = 0; double far = -1;
+    for (int i = 0; i < (int)a.keys.size(); i++) {
+        V2 p = handOf(a.keys[i], worker).at;
+        double dd = std::hypot(p.x - g0.x, p.y - g0.y);
+        if (dd > far + 1e-6) { far = dd; kb = i; }
+    }
+    bool grips = worker == 0 ? a.keys[kb].gripF : a.keys[kb].gripS;
+    bool sameHand = worker == hand;
+    bool letGoAfter = kb + 1 < (int)a.keys.size() && !(worker == 0 ? a.keys[kb + 1].gripF : a.keys[kb + 1].gripS) && kb + 2 >= (int)a.keys.size();
+    if (sameHand && letGoAfter) { R.note = "The same hand opens the action and would load the clip, and its spring closes it when let go: R still loads a clip without the animation."; return {}; }
+    // where the clip goes: over the top of the magazine
+    double x0 = 1e9, x1 = -1e9, y0 = 1e9;
+    for (auto& p : mag.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); }
+    V2 top{(x0 + x1) / 2, y0};
+    if (mag.gen.on) top = mag.gen.top;
+    double gunTop = top.y;
+    for (auto& b : d.bodies) for (auto& p : b.pts) if (std::fabs(p.x - top.x) < 25) gunTop = std::min(gunTop, p.y);
+    HandHold base = hand == 0 ? d.pose.firing : d.pose.support;
+    HandHold over = base;
+    over.on = true; over.free = false; over.part = mag.id; over.angle = 0; over.under = false; over.dz = 0; over.twist = 0; over.elbow = 0;
+    over.at = {top.x, gunTop - 30};
+    openFingers(d, over, side, 0.3);
+    double tb = a.keys[kb].t, t = tb;
+    AnimKey hold = a.keys[kb];
+    std::vector<AnimKey> add;
+    auto mk = [&](double dt, const HandHold& h, const char* ev) {
+        AnimKey k = hold; t += dt; k.t = t; handOf(k, hand) = h; if (ev) k.event = ev;
+        if (sameHand) (worker == 0 ? k.gripF : k.gripS) = false;   // (let go of the action meanwhile)
+        else (worker == 0 ? k.gripF : k.gripS) = grips;
+        add.push_back(k);
+    };
+    HandHold belt = base; belt.on = false; belt.free = true; belt.pos[0] = 80; belt.pos[1] = -560; belt.pos[2] = side * 170;
+    HandHold lifted = over; lifted.at.y -= 30;
+    HandHold pressed = over; pressed.at.y += 10;
+    mk(0.4, belt, "clipin");     // a clip from the belt
+    mk(0.45, lifted, nullptr);   // brought over the action
+    mk(0.2, over, "strip");      // set in the guides: the thumb pushes the rounds down
+    mk(0.45, pressed, nullptr);
+    mk(0.12, pressed, "clipout");  // the empty clip flicked away
+    mk(0.2, lifted, nullptr);
+    if (sameHand) {   // back onto the action to close it
+        AnimKey k = hold; t += 0.25; k.t = t; add.push_back(k);
+    } else {
+        AnimKey k = hold; t += 0.3; k.t = t; handOf(k, hand) = base; add.push_back(k);
+    }
+    double shift = t - tb + 0.05;
+    for (int i = kb + 1; i < (int)a.keys.size(); i++) a.keys[i].t += shift;
+    for (auto& k : add) a.keys.push_back(k);
+    sortKeys(a);
+    Shape S = shapeOf(d);
+    // tried with the magazine empty and nothing chambered: rounds should go in and one should end up in the chamber
+    Design dd = d; dd.anims[empty ? "reload_empty" : "reload"] = a;
+    int in = 0; bool ch = false;
+    if (auto Sp = sim::build(dd)) {
+        sim::run(*Sp, 0.3);
+        if (sim::Body* m = sim::seatedMag(*Sp)) m->rounds = 0;
+        for (auto& b : Sp->bodies) if (b.builtInMag) b.rounds = 0;
+        Sp->chambered = false;
+        sim::playAnim(*Sp, empty ? "reload_empty" : "reload", true);
+        for (int i = 0; i < 1200 && sim::animPlaying(*Sp); i++) sim::run(*Sp, 0.01);
+        sim::run(*Sp, 0.6);
+        for (auto& b : Sp->bodies) if ((b.builtInMag || b.isMag) && !b.gone && b.d && b.d->id == mag.id) in += b.rounds;
+        ch = Sp->chambered;
+        in += ch ? 1 : 0;
+    }
+    R.clipsAfter = scanClips(S, d, a, 0.02);
+    R.ok = in > 0 && ch;
+    if (R.ok) R.note = fmtText("Made: the action's opened, a clip of %d stripped in, and it closes on the top round.", std::max(1, mag.clipSize));
+    else if (in > 0) R.note = "Made: a clip goes in, but no round was chambered after: check it feeds when worked by hand.";
+    else R.note = "Made, but no rounds went in: the action may not open far enough for the clip.";
+    return a;
+}
 // reloading: the hand goes to the magazine's base, it's dropped, the hand fetches one from the belt and pushes it home
 Animation reload(const Design& d, AutoAnimReport& R, bool empty) {
     const JointDef* well = nullptr;
@@ -362,7 +448,8 @@ Animation autoAnimate(const Design& d, const std::string& slotIn, AutoAnimReport
             sortKeys(a);
             if (R.ok) R.note = "Made: the action is worked twice, to clear what's stuck.";
         }
-    } else if (slot == "reload") a = reload(d, R, false);
+    } else if ((slot == "reload" || slot == "reload_empty") && clipMagOf(d)) a = clipReload(d, *clipMagOf(d), R, slot == "reload_empty");
+    else if (slot == "reload") a = reload(d, R, false);
     else if (slot == "reload_empty") a = reload(d, R, true);
     else if (slot == "inspect") {
         a = defaultInspect(d);

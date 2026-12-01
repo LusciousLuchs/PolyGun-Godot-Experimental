@@ -414,6 +414,49 @@ void cartridgeForces(Sim& S) {
     }
 }
 
+// Feeding help (BreechDef::feedHelp): 0 none .. 1 full. GUNSMITH_FEEDHELP overrides it (measurements).
+static double feedHelpOf(const Sim& S) {
+    static const char* e = std::getenv("GUNSMITH_FEEDHELP");
+    return std::clamp(e ? std::atof(e) : S.design.breech.feedHelp, 0.0, 1.0);
+}
+// where a round's nose is aimed to go in: just inside the chamber's mouth
+static V2 mouthAim(const BoreLine& L) { return {L.face.x + L.dir.x * 0.003, L.face.y + L.dir.y * 0.003}; }
+// turn a round about its head by `da` (rad), without giving it any spin or speed
+static void turnAboutHead(Body& b, double da) {
+    V2 h = wpt(b, {b.headLx, 0});
+    double a = b.a + da, c = std::cos(a), sn = std::sin(a);
+    double nx = h.x - c * b.headLx, ny = h.y - sn * b.headLx;
+    b.px += nx - b.x; b.py += ny - b.y; b.pa += da;
+    b.x = nx; b.y = ny; b.a = a;
+}
+// A live round on its way from the magazine to the chamber: its nose is aimed at the chamber mouth a little more each
+// step the closer it gets, and bouncing away from the bore line and spinning are damped, as a well-made feed ramp and
+// chamber mouth would. It still has to be pushed there: a round that's never stripped, or is in the way of something
+// solid, still jams.
+static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
+    if (help <= 0 || b.isCase || b.thrown || b.inChamber || !S.CH) return;
+    const Cartridge& c = S.design.breech.cart;
+    double oal = c.oal / 1000;
+    V2 u = L.dir, p{-u.y, u.x};
+    V2 head = wpt(b, {b.headLx, 0});
+    double aH = vdot(vsub(head, L.face), u), lH = vdot(vsub(head, L.face), p);
+    if (aH > 0.0005 || aH < -oal * 1.6) return;
+    if (std::fabs(lH) > c.headDia() / 1000 * 2.5 + 0.008) return;   // well off the bore line: on its way out of the gun
+    V2 v{(b.x - b.px) / H - S.CH->vx, (b.y - b.py) / H - S.CH->vy};
+    if (vdot(v, u) < 0.02) return;   // only one going toward the chamber
+    double k = help * std::clamp((aH + oal * 1.6) / (oal * 0.8), 0.0, 1.0);
+    V2 m = mouthAim(L);
+    double want = std::atan2(m.y - head.y, m.x - head.x);
+    double da = std::remainder(want - b.a, 2 * 3.14159265358979323846);
+    turnAboutHead(b, da * std::min(1.0, 0.3 * k));
+    b.pa = b.a - (b.a - b.pa) * (1 - 0.3 * k);   // its spin damped
+    double vl = vdot(v, p);
+    if (vl * lH > 0) {   // moving away from the bore line: that bounce damped
+        double cut = vl * 0.3 * k * H;
+        b.px += p.x * cut; b.py += p.y * cut;
+    }
+}
+
 static void chamberContacts(Sim& S, Body& r, const BoreLine& L) {
     Body& C = *S.CH;
     const Cartridge& c = S.design.breech.cart;
@@ -426,7 +469,9 @@ static void chamberContacts(Sim& S, Body& r, const BoreLine& L) {
         // a round fed from one side of a double-position magazine also comes in at an angle sideways: steep for a short
         // pistol round, gentle for a long rifle round
         double side = r.zFeed != 0 ? std::atan2(std::fabs(r.zFeed), (r.isCase ? c.caseLen : c.oal) / 1000 * 0.75) : 0;
-        if (ta > -0.001 && ta < 0.004 && std::fabs(tl) < chamberRadius(S, std::max(0.0, ta)) + 0.0008 && std::hypot(ra, side) < 12 * D2R) {
+        double help = r.isCase ? 0 : feedHelpOf(S);   // (feeding help: a wider, smoother mouth)
+        if (ta > -0.001 - 0.001 * help && ta < 0.004 && std::fabs(tl) < chamberRadius(S, std::max(0.0, ta)) + 0.0008 + 0.0007 * help &&
+            std::hypot(ra, side) < (12 + 8 * help) * D2R) {
             r.inChamber = true;  // at the mouth
             r.zFeed = 0; r.zVis = 0;
         }
@@ -694,6 +739,13 @@ static void chamberStep(Sim& S, bool main) {
                                                                                                 // (a side magazine's goes in sideways)
                 if (e < -low) solve(b, Mg, h, {h.x - n.x * (e + low), h.y - n.y * (e + low)}, n.x, n.y, -(e + low));
                 bool lifted = presentedContacts(S, b, f, n, s);
+                if (double help = feedHelpOf(S); help > 0 && s > 0.001 && !b.sideFeed && !b.isCase) {   // feeding help: the nose
+                    V2 m = mouthAim(L), hh = wpt(b, {b.headLx, 0});                                       // tips toward the mouth
+                    double want = std::remainder(std::atan2(m.y - hh.y, m.x - hh.x) - fa, 2 * 3.14159265358979323846);
+                    want = std::clamp(want, -25 * D2R, 25 * D2R);
+                    double k = help * std::clamp(s / (c.oal / 1000 * 0.3), 0.0, 1.0);
+                    b.tilt += (want - b.tilt) * std::min(1.0, 0.25 * k);
+                }
                 b.wasOut = true;
                 {   // held by the lips; the follower can lift it briskly but contacts can't fling it about
                     holdLevel();
@@ -776,6 +828,7 @@ static void chamberStep(Sim& S, bool main) {
                 bool inGun = b.z - b.zh < S.gunZmax && b.z + b.zh > S.gunZmin && b.x > S.gunBox[0] - 0.02 && b.x < S.gunBox[2] + 0.02 &&
                              b.y > S.gunBox[1] - 0.02 && b.y < S.gunBox[3] + 0.02;  // fell or flew clear of the gun
                 if (b.zVis != 0) b.zVis *= std::max(0.0, 1 - 40 * H);  // still being steered in
+                if (inGun && pass == 0) guideRound(S, b, L, feedHelpOf(S));
                 if (inGun) { chamberContacts(S, b, L); partContacts(S, b); }
                 else setState(b, RS::Loose);  // out through the port: it keeps flying sideways onto the bench
                 b.grounded = false;

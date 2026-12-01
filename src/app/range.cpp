@@ -103,6 +103,7 @@ struct Range {
     std::vector<Impact> impacts;
     std::vector<Target> targets;
     int shots = 0;
+    bool stripWhenOpen = false;          // R with stripper clips on a shut action: the clip goes in as soon as it's open
     bool loadWhenOpen = false;           // R on a gun loaded by hand: the action is being opened, rounds go in as soon as it is
     std::string lastHit; float lastHitT = 0;
     double mass = 1;                     // the gun, kg
@@ -759,6 +760,12 @@ void reload() {
     S.design.anims = A.design.anims;
     bool empty = sim::seatedMag(S) && sim::seatedMag(S)->rounds == 0 && !S.chambered;
     if (sim::playAnim(S, empty ? "reload_empty" : "reload") || (empty && sim::playAnim(S, "reload"))) return;
+    if (sim::clipMagazine(S)) {   // stripper clips: a clip's worth through the open action (opened first if it's shut)
+        if (sim::stripClip(S, R.reserve) > 0) return;
+        R.stripWhenOpen = true;
+        workAction();
+        return;
+    }
     if (sim::magwell(S)) {   // a fresh magazine in; if nothing was in the chamber, rack one in too
         sim::quickReload(S);
         if (!S.chambered) workAction();
@@ -1393,6 +1400,9 @@ void rangeUpdate(float dt, bool modal) {
         }
         S.trigger = trig;
         sim::setKey(S, "fire", trig);
+        if (R.stripWhenOpen) {
+            if (R.reserve <= 0 || sim::stripClip(S, R.reserve) > 0 || !sim::animPlaying(S)) R.stripWhenOpen = false;
+        }
         if (R.loadWhenOpen) {   // opening it to load by hand: in they go once it's open
             loadOpenChambers(S);
             if (!sim::animPlaying(S)) R.loadWhenOpen = false;

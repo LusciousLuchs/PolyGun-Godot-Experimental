@@ -297,6 +297,7 @@ V2 designToWorld(const Sim& S, const std::string& bodyId, V2 pmm);  // design po
 // magazines
 Joint* magwell(Sim& S);
 double holdPoint(const BreechDef& br);                    // mm open where a bolt hold-open catches
+double searPoint(const BreechDef& br);                    // mm open where an open bolt's sear holds it
 Body* seatedMag(Sim& S);                                   // attached and latched, or null
 Body* spawnMagazine(Sim& S, V2 centreMM, bool seat);      // full magazine; seat=true puts it straight in the well
 void dropMagazine(Sim& S);                                 // unlatch and pull the seated magazine out
@@ -308,7 +309,10 @@ bool animPlaying(const Sim& S);
 int clipInHand(const Sim& S);                              // rounds on a stripper clip the animation holds (-1: none)
 AnimHands animHandsNow(const Sim& S);                      // where the hands are now (the pose's hold when none plays)
 bool magLoadPoint(const Sim& S, const Body& M, V2& w);     // where to hold a round to push it into this magazine (m)
-int fillMagazines(Sim& S);                                 // top up every magazine (seated and on the bench); rounds added
+int fillMagazines(Sim& S);
+Body* clipMagazine(Sim& S);                                // the magazine stripper clips load (seated, else built in), when the gun takes them and it has room
+bool clipOpen(Sim& S);                                     // the action open far enough for a clip to be stripped in over the magazine
+int stripClip(Sim& S, int most = 1 << 30);                 // one clip's worth into it if the action's open (at most `most`); rounds added                                 // top up every magazine (seated and on the bench); rounds added
 // Remove spent cases that have lain on the bench `caseLife` seconds, and magazines out of the gun (full or empty) nobody
 // has touched for `magLife` seconds; and keep at most `maxLoose` magazines lying out, clearing the oldest first (never one
 // in the gun or in the hand). Real time, so slow motion doesn't keep them about. Returns how many were removed.

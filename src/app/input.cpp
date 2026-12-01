@@ -103,6 +103,21 @@ static bool handLoadBench(bool press) {
     return true;
 }
 
+// R on a gun loaded with stripper clips: a clip's worth pushed in through the open action (opened first if it's shut)
+static bool clipLoadBench(bool press) {
+    static bool waiting = false;
+    if (!A.S) { waiting = false; return false; }
+    auto& S = *A.S;
+    if (!press && !waiting) return false;
+    if (!sim::clipMagazine(S)) { waiting = false; return false; }
+    if (int n = sim::stripClip(S)) { waiting = false; toast(n == 1 ? "A clip: one round in." : TextFormat("A clip stripped in: %d rounds.", n)); return true; }
+    if (!press) { if (!sim::animPlaying(S) && !S.hand.on) waiting = false; return false; }
+    waiting = true;   // shut: worked open, the clip goes in while it's open, and it closes on the top round
+    workAction();
+    toast("Loading a clip: working the action.");
+    return true;
+}
+
 void handleViewportInput() {
     ImGuiIO& io = ImGui::GetIO();
     bool overUI = io.WantCaptureMouse || !mouseInViewport();
@@ -179,12 +194,14 @@ void handleKeys() {
             bool empty = !A.S->chambered && (!m || m->rounds == 0);
             A.S->design.anims = A.design.anims;
             if ((empty && sim::playAnim(*A.S, "reload_empty")) || sim::playAnim(*A.S, "reload")) { A.running = true; toast("Reloading (your animation)."); }
+            else if (clipLoadBench(true)) {}
             else if (sim::magwell(*A.S)) { sim::quickReload(*A.S); toast("Reloaded."); }
             else if (int n = sim::fillMagazines(*A.S)) toast(n == 1 ? "One round in." : TextFormat("%d rounds in.", n));
             else if (handLoadBench(true)) {}
             else toast("It's full.");
         }
         handLoadBench(false);
+        clipLoadBench(false);
         if (actPressed(Act::NewMag)) spawnSpareMag();
         if (actPressed(Act::WorkAction)) workAction();
         if (actPressed(Act::Inspect) && A.S) {

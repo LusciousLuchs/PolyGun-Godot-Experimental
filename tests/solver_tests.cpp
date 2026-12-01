@@ -8,6 +8,7 @@
 #include "npcai.hpp"
 #include "rig.hpp"
 #include <array>
+#include <functional>
 #include <map>
 #include "doors.hpp"
 #include "penetrate.hpp"
@@ -27,6 +28,7 @@
 #include "json.hpp"
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <cmath>
 #include <cstdio>
 #include <set>
@@ -1299,6 +1301,68 @@ static void severalChambers() {
 }
 
 // a reload animation with a stripper clip: taken in hand, stripped in one by one over the key's span, thrown away
+// R with stripper clips (0.9.12): nothing goes in while the action's shut; open, one clip's worth; the auto-made reload
+// opens it, strips a clip in and closes on the top round
+// Feeding help (0.9.12): hard-to-feed variants with the help off and on
+static void feedMeasure() {
+    struct V { const char* name; std::function<void(Design&)> f; };
+    auto noRamps = [](Design& d) { d.bodies.erase(std::remove_if(d.bodies.begin(), d.bodies.end(), [](const BodyDef& b) { return b.id.rfind("ramp", 0) == 0; }), d.bodies.end()); };
+    auto angle = [](double deg) { return [deg](Design& d) { for (auto& b : d.bodies) if (b.magazine) { b.roundSet = true; b.roundAngle = deg; } }; };
+    auto early = [](double r) { return [r](Design& d) { for (auto& b : d.bodies) if (b.magazine) b.lipRelease = r; }; };
+    std::vector<std::pair<std::string, V>> vs = {
+        {"blowback", {"as it comes", [](Design&) {}}},
+        {"tilting", {"as it comes", [](Design&) {}}},
+        {"gaspistol", {"as it comes", [](Design&) {}}},
+        {"boltaction", {"as it comes", [](Design&) {}}},
+        {"pump", {"as it comes", [](Design&) {}}},
+        {"belted", {"as it comes", [](Design&) {}}},
+        {"boltaction", {"no feed ramps", noRamps}},
+        {"tilting", {"top round -25 deg", angle(-25)}},
+        {"blowback", {"top round -20 deg", angle(-20)}},
+        {"blowback", {"top round +12 deg", angle(12)}},
+        {"tilting", {"lips let go at 0.2", early(0.2)}},
+        {"boltaction", {"lips let go at 0.2", early(0.2)}},
+    };
+    int shots = std::getenv("GUNSMITH_FEEDN") ? std::atoi(std::getenv("GUNSMITH_FEEDN")) : 20;
+    for (auto& [key, v] : vs) {
+        int fired[2], jams[2];
+        for (int h = 0; h < 2; h++) {
+            Design d = loadPreset(key); v.f(d); d.breech.feedHelp = h;
+            sim::ReliabilityOptions o; o.rounds = shots; o.seed = 3;
+            auto R = sim::runReliability(d, o);
+            fired[h] = R.fired; jams[h] = R.jams;
+        }
+        std::printf("  feed %-11s %-20s off: %2d fired %2d jams | on: %2d fired %2d jams\n", key.c_str(), v.name, fired[0], jams[0], fired[1], jams[1]);
+    }
+}
+static void stripperClipLoad() {
+    Design st = loadPreset("boltaction");
+    for (auto& b : st.bodies) if (b.magazine) { b.clip = "stripper"; b.clipSize = 5; }
+    auto S = sim::build(st); sim::run(*S, 0.2);
+    sim::Body* M = sim::seatedMag(*S);
+    if (!M) { CHECK(false, "the bolt rifle has a magazine"); return; }
+    M->rounds = 0; S->chambered = false;
+    int shut = sim::stripClip(*S);
+    CHECK(shut == 0, "no clip goes in while the bolt is shut");
+    sim::Body* B = S->BR->root ? S->BR->root : S->BR;
+    double gap0 = sim::breechGap(*S);
+    // the bolt drawn back by hand as far as it goes
+    sim::playAnim(*S, "x");   // (nothing)
+    Animation wa = sim::autoWorkAction(*S);
+    S->design.anims["work_action"] = wa;
+    sim::playAnim(*S, "work_action", true);
+    int got = 0; double most = 0;
+    for (int i = 0; i < 400 && sim::animPlaying(*S); i++) { sim::run(*S, 0.01); most = std::max(most, sim::breechGap(*S)); if (!got) got = sim::stripClip(*S); }
+    sim::run(*S, 0.5);
+    std::printf("  clip load: shut %d, opened %.1f mm (from %.1f), %d in, chambered %d\n", shut, most, gap0, got, (int)S->chambered);
+    CHECK(got == 5, "open, a whole clip goes in");
+    CHECK(S->chambered, "closed on the top round");
+    (void)B;
+    AutoAnimReport R;
+    Animation a = autoAnimate(st, "reload", &R);
+    std::printf("  auto clip reload: %s (%d keys, clips %d)\n", R.note.c_str(), (int)a.keys.size(), R.clipsAfter);
+    CHECK(R.ok, "the made reload strips a clip in and chambers a round");
+}
 static void stripperClipAnim() {
     Design st = loadPreset("boltaction");
     for (auto& b : st.bodies) if (b.magazine) { b.clip = "stripper"; b.clipSize = 5; }
@@ -1384,6 +1448,7 @@ static void beltsAndClips() {
         CHECK(ok2, "stripper clips go in one clip at a time");
     }
     stripperClipAnim();
+    stripperClipLoad();
 }
 
 static void grips() {
@@ -3754,7 +3819,8 @@ int main() {
         else if (o == "hollow") hollowParts();
         else if (o == "cheats") cheatsTest();
         else if (o == "furniture") furnitureTest();
-        else if (o == "clips") stripperClipAnim();
+        else if (o == "feedmeasure") feedMeasure();
+        else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); }
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
         else if (o == "bolts") boltDesigner();
         else if (o == "cove") roundOverCut();

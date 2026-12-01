@@ -8,6 +8,13 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.12-alpha
+
+- **Mark where the bolt is caught open**: with *Bolt hold-open* on, a blue dot on the bore shows where the catch holds the bolt; drag it anywhere along the bolt's travel (an open bolt's sear has an orange one). The panel warns if it's past the end of the bolt's track.
+- **Stripper clips load for real**: set the magazine's *Loaded with* to stripper clips (Magazine tab) and R opens the action, strips a clip in and closes it on the top round, on the bench and the range. *Make it for me* in Animations now makes a clip reload: the bolt held back, a clip from the belt, thumbed in, thrown away.
+- **Feeding is much easier**: rounds are steered into the chamber and stop bouncing about, as if the feed ramp were always just right. Set it in the Magazine tab under *Feeding* (Full, Some, or None for only what you drew).
+- **Fixed**: the picked finger no longer turns the hand orange.
+
 ## 0.9.11-alpha
 
 - **The starter guns are gone**: no example guns in Open, the test bench and range pickers, the range's gun spawner, the practice range's table or the download. The game starts on a blank frame. Copies of the two sample guns an earlier download put in your Blueprints are removed, unless you changed and saved them.

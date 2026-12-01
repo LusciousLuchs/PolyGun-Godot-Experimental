@@ -1198,6 +1198,7 @@ std::string designToJson(const Design& d, bool pretty) {
             if (!r.cylinder.indexBy.empty()) jb["cylinder"]["indexBy"] = r.cylinder.indexBy;
             if (r.cylinder.stroke > 0) jb["cylinder"]["stroke"] = r.cylinder.stroke;
         }
+        if (r.feedHelp != 1.0) jb["feedHelp"] = r.feedHelp;
         if (r.holdOpen) { jb["holdOpen"] = true; if (r.holdAt > 0) jb["holdAt"] = r.holdAt; if (r.holdReleaseMag) jb["holdReleaseMag"] = true; }
         if (!r.gas.empty()) {
             json g = json::array();
@@ -1615,6 +1616,7 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         }
         r.holdAt = opt<double>(jb, "holdAt", 0.0);
         r.holdReleaseMag = opt<bool>(jb, "holdReleaseMag", false);
+        r.feedHelp = std::clamp(opt<double>(jb, "feedHelp", 1.0), 0.0, 1.0);
         if (jb.contains("gas") && jb["gas"].is_array())
             for (auto& jg : jb["gas"]) {
                 if (!jg.is_object()) continue;

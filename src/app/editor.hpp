@@ -12,7 +12,8 @@ void cornerArrowsDraw();
 bool pointArrowsInput(bool overUI);    // ...and on a picked point (a joint's dot, the breech face, the muzzle, a round path's dot)
 void pointArrowsDraw();
 bool pointGet(int kind, int i, int v, V2& p);   // a point by its handle kind (1 joint p, 2 path, 3 pa, 4 pb, 5 face, 6 muzzle, 8 round path)
-void pointSet(int kind, int i, int v, V2 p);
+void pointSet(int kind, int i, int v, V2 p);   // (14: where the bolt is caught open, 15: an open bolt's sear point: along the bore)
+V2 boreBack(const BreechDef& br);
 void partRingTest(int axis, double deg);   // (tests)  // turn in the side view (about Z), with what's attached
 void moveBody(int i, double dx, double dy);
 void deleteSel();

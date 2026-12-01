@@ -1073,6 +1073,25 @@ int fillMagazines(Sim& S) {
     }
     return added;
 }
+Body* clipMagazine(Sim& S) {
+    Body* m = seatedMag(S);
+    if (!m) for (auto& b : S.bodies) if (!b.gone && b.builtInMag && b.d) { m = &b; break; }
+    if (!m || !m->d || m->d->clip != "stripper" || m->rounds >= m->d->magCap) return nullptr;
+    return m;
+}
+bool clipOpen(Sim& S) {
+    if (!S.BR || !S.hasFace) return true;   // (nothing in the way)
+    return breechGap(S) >= std::min(S.design.breech.feed, S.design.breech.roundLen * 0.6);
+}
+int stripClip(Sim& S, int most) {
+    Body* m = clipMagazine(S);
+    if (!m || !clipOpen(S)) return 0;
+    int n = std::min({std::max(1, m->d->clipSize), m->d->magCap - m->rounds, most});
+    if (n <= 0) return 0;
+    m->rounds += n; m->idle = 0;
+    for (int k = 0; k < n; k++) S.events.push_back({Ev::MagLoaded, S.t});
+    return n;
+}
 namespace {
 bool lyingMag(Sim& S, const Body& b, const Joint* J) {   // a magazine out of the gun, not in the hand
     return !b.gone && b.isMag && b.loose && !(J && J->A == &b) && !b.top && !(S.hand.on && S.hand.b == &b);

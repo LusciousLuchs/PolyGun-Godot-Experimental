@@ -592,6 +592,7 @@ int main(int argc, char** argv) {
             }
             commit();
         }
+        if (const char* e = std::getenv("GUNSMITH_HOLDOPEN"); e && frame == 2) { A.design.breech.holdOpen = true; A.design.breech.holdAt = std::atof(e); commit(); }   // (screenshots)
         if (const char* e = std::getenv("GUNSMITH_ARMPOINT"); e && frame == 3) {   // (screenshots) pick a point: "kind,i,v" (2 = a track's path point)
             std::sscanf(e, "%d,%d,%d", &A.armedKind, &A.armedI, &A.armedV);
             if (A.armedKind >= 1 && A.armedKind <= 4) A.sel = {2, A.armedI, -1};

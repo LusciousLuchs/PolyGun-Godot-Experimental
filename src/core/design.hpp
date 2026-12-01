@@ -378,6 +378,10 @@ struct BreechDef {
     bool holdOpen = false;
     double holdAt = 0;
     bool holdReleaseMag = false;
+    // Feeding help (0.9.12): how firmly a round on its way from the magazine is guided into the chamber mouth, as if the
+    // feed ramp and the chamber's mouth were always just right (its nose aimed at the mouth, its bouncing about damped).
+    // 0 = only the parts as drawn guide it (as before 0.9.12), 1 = full help (the default).
+    double feedHelp = 1.0;
     std::vector<GasPortDef> gas;         // gas ports (none in older blueprints)
     CylinderDef cylinder;                // a revolving cylinder (off in older blueprints)
     bool fullAuto() const { return fireMode == "auto" || (autoFire && fireMode != "burst"); }

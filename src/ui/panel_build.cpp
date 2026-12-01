@@ -591,7 +591,8 @@ static void magazineEditor(BodyDef& b) {
             {
                 int ck = b.clip == "stripper" ? 1 : b.clip == "enbloc" ? 2 : 0;
                 prop("Loaded with", "Loose rounds: reloading fills it.\n"
-                                    "Stripper clips: reloading pushes in one clip's worth at a time (instead of one round at a time by hand).\n"
+                                    "Stripper clips: R opens the action (if it's shut), strips one clip's worth in over the magazine and closes it\n"
+                                    "on the top round; on the range, the same. Pose > Animations > Make it for me builds a clip reload.\n"
                                     "En-bloc clip: the clip goes in with the rounds. Only a full clip fits, so it can't be topped up,\n"
                                     "and the empty clip is thrown out after the last round.");
                 if (ImGui::Combo("##clip", &ck, "Loose rounds\0Stripper clips\0En-bloc clip\0")) { b.clip = ck == 1 ? "stripper" : ck == 2 ? "enbloc" : "none"; editedAny = true; }
@@ -2228,8 +2229,20 @@ static void firingTab() {
                                                     "Let it go with the slide release, by pulling it back a little and letting go, or (if ticked below) by a loaded magazine going in.\n"
                                                     "Or draw your own catch: a part pressed by \"The empty magazine's follower\" (Controls).");
         if (br.holdOpen) {
-            pNumU("Catches at", br.holdAt, 0.5, Q::Length, 1, "How far open it's held. 0: just far enough back to load the next round.");
+            pNumU("Catches at", br.holdAt, 0.5, Q::Length, 1, "How far open it's held. 0: just far enough back to load the next round.\n"
+                                                             "Or drag the blue \"Holds open here\" dot along the bolt's way in the view.");
             br.holdAt = std::max(0.0, br.holdAt);
+            {   // can the bolt get that far? its track's length (or a slide's travel isn't known: say nothing)
+                double travel = -1;
+                for (auto& j : D.joints)
+                    if (j.type == "track" && j.a == br.breech && j.path.size() >= 2) {
+                        double lo = 1e9, hi = -1e9;
+                        for (auto& q : j.path) { lo = std::min(lo, q.x); hi = std::max(hi, q.x); }
+                        travel = hi - lo;
+                    }
+                if (travel > 0 && sim::holdPoint(br) > travel + 0.1)
+                    ImGui::TextColored(colWarn(), "That's past the end of its track (%s): it never comes back that far, so it's never caught.", fmtQ(Q::Length, travel).c_str());
+            }
             pCheck("A loaded magazine lets it go", br.holdReleaseMag, "Seating a magazine with rounds in it sends the bolt home (an auto-forward catch).");
             muted(TextFormat("Slide release: %s on the bench and the range.", keyName(keyOf(Act::SlideRelease))));
         }
@@ -2654,6 +2667,19 @@ void layerStrip() {
 }
 
 // The Magazine tab: the gun's magazines (removable or built in) and their settings; with none, it's loaded by hand
+// how much the game helps a round from the magazine into the chamber (BreechDef::feedHelp)
+static void feedHelpRow() {
+    auto& br = A.design.breech;
+    if (!br.on) return;
+    ImGui::Dummy({0, 6 * S()});
+    ImGui::SeparatorText("Feeding");
+    int mode = br.feedHelp >= 0.99 ? 0 : br.feedHelp <= 0.01 ? 2 : 1;
+    prop("Help into the chamber", "Full: each round is steered into the chamber as if the feed ramp and the chamber's mouth were\n"
+                                  "always just right: its nose aimed at the mouth, its bouncing about damped. It still has to be\n"
+                                  "stripped off the magazine and pushed home by the breech, and a part in its way still stops it.\n"
+                                  "Some: half as much. None: only the parts you drew guide it (feed ramps, lips, the chamber's edge).");
+    if (ImGui::Combo("##feedhelp", &mode, "Full\0Some\0None (only what's drawn)\0")) { br.feedHelp = mode == 0 ? 1.0 : mode == 1 ? 0.5 : 0.0; editedAny = true; }
+}
 static void magazineTab() {
     auto& D = A.design;
     std::vector<int> mags;
@@ -2692,6 +2718,7 @@ static void magazineTab() {
         if (ImGui::SmallButton("Select it")) { A.sel = {1, pick, -1}; gPickedInOutline = true; }
     }
     magazineEditor(b);
+    feedHelpRow();
 }
 // (0.9.7, the owner's: "the rotating bolt is really hard to find", "configurable lugs", "model the bolt handle",
 // "straight pulls") everything about the bolt in one place: how it opens, how far it turns, its lugs, its handle

@@ -87,6 +87,22 @@ void drawOverlay() {
     const bool fromBarrels = barrelCount(D) > 0;  // (then the barrels place these: nothing to drag)
     if (br.on && br.hasFace) { Vector2 s = toScreen(W3(br.face, frontZ(br.breech))); if (!fromBarrels) A.handles.push_back({s, 5, -1, -1}); label(s, "Breech face", Color{255, 122, 89, 255}); }
     if (br.on && br.hasMuzzle) { Vector2 s = toScreen(W3(br.muzzle, frontZ(br.chamber))); if (!fromBarrels) A.handles.push_back({s, 6, -1, -1}); label(s, "Muzzle", Color{255, 122, 89, 255}); }
+    // (0.9.12, the owner's: "mark in the bolt's travel where the lock is") where the bolt is caught open, and an open
+    // bolt's sear point: dots on the bore line behind the face, dragged along it
+    for (int k : {14, 15}) {
+        if (!br.on || !br.hasFace || (k == 14 && !br.holdOpen) || (k == 15 && !br.openBolt)) continue;
+        V2 p;
+        if (!pointGet(k, -1, -1, p)) continue;
+        Vector2 s = toScreen(W3(p, frontZ(br.breech))), f = toScreen(W3(br.face, frontZ(br.breech)));
+        Color c = k == 14 ? Color{120, 200, 255, 255} : Color{255, 170, 60, 255};
+        for (int q = 0; q < 12; q += 2) {   // a dashed line from the face back to it: the bolt's way to the catch
+            Vector2 a{f.x + (s.x - f.x) * q / 12.f, f.y + (s.y - f.y) * q / 12.f}, b{f.x + (s.x - f.x) * (q + 1) / 12.f, f.y + (s.y - f.y) * (q + 1) / 12.f};
+            DrawLineEx(a, b, 1.5f, Color{c.r, c.g, c.b, 150});
+        }
+        DrawCircleV(s, 4.5f, c);
+        A.handles.push_back({s, k, -1, -1});
+        label(s, k == 14 ? TextFormat("Holds open here (%.1f mm)", sim::holdPoint(br)) : TextFormat("Sear holds here (%.1f mm)", sim::searPoint(br)), c);
+    }
     if (br.on) for (size_t k = 0; k < br.more.size(); k++) {  // further chambers: numbered from 2
         auto& c = br.more[k];
         std::string n = std::to_string(k + 2);

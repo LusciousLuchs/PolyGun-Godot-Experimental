@@ -217,6 +217,7 @@ const Mesh* skinMesh(const DigitPose* dg, int picked, int slot, HV arm) {
         static unsigned long long lastF = ~0ull;
         if (perf::frameNo() != lastF) { lastF = perf::frameNo(); gSkinBuilt = 0; }
     }
+    picked = -1;   // (not tinted any more: one mesh whichever finger is picked)
     std::string key = skinKey(dg, picked, arm);
     auto it = gSkins.find(key);
     if (it == gSkins.end()) {
@@ -237,11 +238,9 @@ const Mesh* skinMesh(const DigitPose* dg, int picked, int slot, HV arm) {
         m.indices = (unsigned short*)MemAlloc((unsigned)(hs.idx.size() * sizeof(unsigned short)));
         std::copy(hs.v.begin(), hs.v.end(), m.vertices);
         std::copy(hs.n.begin(), hs.n.end(), m.normals);
-        for (int i = 0; i < m.vertexCount; i++) {   // the picked finger warmer, the rest as they are
-            bool hi = picked >= 0 && hs.digit[(size_t)i] == picked;
-            unsigned char* c = m.colors + i * 4;
-            c[0] = 255; c[1] = hi ? 222 : 255; c[2] = hi ? 170 : 255; c[3] = 255;
-        }
+        // one skin colour all over (0.9.12, the owner's "the fingers are discoloured": the picked finger used to be tinted
+        // orange, and the tint bled onto the back of the hand; its joint dots show which one is picked)
+        std::fill(m.colors, m.colors + m.vertexCount * 4, (unsigned char)255);
         for (size_t i = 0; i < hs.idx.size(); i++) m.indices[i] = (unsigned short)hs.idx[i];
         UploadMesh(&m, false);
         if (gSkins.size() >= 48) {   // (the least lately used goes)
