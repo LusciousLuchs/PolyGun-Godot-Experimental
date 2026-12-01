@@ -1324,13 +1324,16 @@ static void feedMeasure() {
         {"boltaction", {"lips let go at 0.2", early(0.2)}},
     };
     int shots = std::getenv("GUNSMITH_FEEDN") ? std::atoi(std::getenv("GUNSMITH_FEEDN")) : 20;
+    const char* only = std::getenv("GUNSMITH_FEEDONLY");
     for (auto& [key, v] : vs) {
+        if (only && std::string(v.name).find(only) == std::string::npos) continue;
         int fired[2], jams[2];
         for (int h = 0; h < 2; h++) {
             Design d = loadPreset(key); v.f(d); d.breech.feedHelp = h;
             sim::ReliabilityOptions o; o.rounds = shots; o.seed = 3;
             auto R = sim::runReliability(d, o);
             fired[h] = R.fired; jams[h] = R.jams;
+            if (std::getenv("GUNSMITH_FEEDWHY")) { std::printf("    help %d:", h); for (int t = 0; t < (int)sim::Malf::Count; t++) if (R.byType[t]) std::printf(" %s %d", sim::malfName((sim::Malf)t), R.byType[t]); std::printf(" | %s\n", R.note.c_str()); }
         }
         std::printf("  feed %-11s %-20s off: %2d fired %2d jams | on: %2d fired %2d jams\n", key.c_str(), v.name, fired[0], jams[0], fired[1], jams[1]);
     }
