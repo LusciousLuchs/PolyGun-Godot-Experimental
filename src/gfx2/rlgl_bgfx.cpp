@@ -1293,8 +1293,6 @@ void drawArrays(int offset, int count, bool indexed, uint32_t first) {
     if (!buildVao(V)) return why("no vertices");
     if (indexed && !buildIndices(V)) return why("no indices");
     ensureView();
-        logf("mesh draw: prog %s/%s verts %d count %d indexed %d view %d vp %d,%d %dx%d depth %d cull %d", P->vsName.c_str(), P->fsName.c_str(), V.vbCount, count, indexed, gCur, GS.vpX, GS.vpY, GS.vpW, GS.vpH, GS.depthTest, GS.cull);
-    }
     setProgramInputs(*P, 0, false);
     setClipFix(false);
     setScissorFor();
