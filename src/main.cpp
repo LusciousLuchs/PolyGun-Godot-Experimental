@@ -554,12 +554,14 @@ int main(int argc, char** argv) {
         drawBackdrop(0, TOOLBAR_H, (float)A.vw, (float)A.vh);
         {
         perf::Scope sceneT(perf::Scene);   // (drawing the 3D view)
+        benchShadowPass();
         beginViewport3D();
         if (A.posing || (A.S && sim::animPlaying(*A.S))) {  // the gun at this hold's tilt, and the mannequin holding it
             rlPushMatrix(); rlMultMatrixf(MatrixToFloat(poseGunMatrix())); drawScene(); rlPopMatrix();
             drawPoseBody();
         } else drawScene();
         endViewport3D();
+        setShadow(false);
         }
         if (A.posing) drawPoseOverlay(); else { drawOverlay(); drawFitOverlay(); }
         if (A.mode == Mode::Test) DrawRectangleLinesEx({0, TOOLBAR_H, (float)A.vw, (float)A.vh}, 2, Color{238, 122, 32, 90});

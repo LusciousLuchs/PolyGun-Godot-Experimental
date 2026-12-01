@@ -41,7 +41,7 @@ Texture2D doorTexture(int style) {   // 0 wood, 1 metal, 2 glass (its frame)
             float u = (i + 0.5f) / W, v = 1 - (j + 0.5f) / H;   // (v from the top of the door: the cube's faces run the other way)
             float r, g, b;
             if (style == 0) {   // a panelled wood door: dark stain, six raised panels in a frame, worn round the handle
-                float gr = std::sin((v * 70 + fbm(u * 4, v * 16, 3) * 6) * 3.14159f) * 0.5f + 0.5f;
+                float gr = 0.5f;   // (flat: no grain; the panels' shapes stay)
                 float k = 0.78f + gr * 0.2f;
                 int col = u < 0.5f ? 0 : 1, row = v < 0.33f ? 0 : v < 0.62f ? 1 : 2;
                 float px0 = col ? 0.56f : 0.14f, px1 = col ? 0.86f : 0.44f;
@@ -49,22 +49,21 @@ Texture2D doorTexture(int style) {   // 0 wood, 1 metal, 2 glass (its frame)
                 bool inPanel = u > px0 && u < px1 && v > py0 && v < py1;
                 float edge = std::min(std::min(u - px0, px1 - u) * W, std::min(v - py0, py1 - v) * H);
                 if (inPanel && edge < 7) k *= 0.62f + edge / 7 * 0.25f;   // the bevel round each panel
-                float wear = std::max(0.f, fbm(u * 6, v * 6, 9) - 0.6f) * 0.6f;
-                if (u > 0.78f && v > 0.45f && v < 0.6f) wear += 0.15f;
+                float wear = std::max(0.f, 0.5f - 0.6f) * 0.6f;
                 r = (98 + wear * 80) * k; g = (62 + wear * 50) * k; b = (36 + wear * 30) * k;
             } else if (style == 1) {   // a steel door: worn green-grey paint, a small wired window, a kick plate, scuffs
-                float n = (fbm(u * 8, v * 16, 21) - 0.5f) * 22;
-                float wear = std::max(0.f, fbm(u * 10, v * 20, 22) - 0.64f) * 220;
+                float n = (0.5f - 0.5f) * 22;
+                float wear = std::max(0.f, 0.5f - 0.64f) * 220;
                 r = 70 + n + wear * 0.55f; g = 88 + n + wear * 0.5f; b = 80 + n + wear * 0.45f;
                 if (u > 0.3f && u < 0.7f && v > 0.12f && v < 0.3f) {   // the window: dark glass with a wire mesh
                     bool wire = std::fmod(u * W, 16.f) < 1.5f || std::fmod(v * H, 16.f) < 1.5f;
                     r = wire ? 150 : 40; g = wire ? 150 : 52; b = wire ? 150 : 58;
                     if (u < 0.31f || u > 0.69f || v < 0.13f || v > 0.29f) { r = g = b = 30; }
                 }
-                if (v > 0.86f) { float kp = (fbm(u * 30, v * 4, 23) - 0.5f) * 30; r = 120 + kp; g = 122 + kp; b = 126 + kp; }   // kick plate
+                if (v > 0.86f) { float kp = (0.5f - 0.5f) * 30; r = 120 + kp; g = 122 + kp; b = 126 + kp; }   // kick plate
                 if (std::fabs(u - 0.5f) > 0.47f || v < 0.015f) { r *= 0.6f; g *= 0.6f; b *= 0.6f; }
             } else {   // a glass door's aluminium frame (the glass itself is drawn see-through)
-                float n = (fbm(u * 8, v * 16, 31) - 0.5f) * 14;
+                float n = (0.5f - 0.5f) * 14;
                 r = 168 + n; g = 172 + n; b = 178 + n;
             }
             px[j * W + i] = Color{cl(r), cl(g), cl(b), 255};

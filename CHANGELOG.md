@@ -8,6 +8,13 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.14-alpha
+
+- **New lighting**: surfaces are now lit like real materials. Steel, aluminium and brass shine and pick up the room round them; wood, polymer and rubber stay matte. Set a part's *Material* to change how it looks.
+- **Better exposure**: bright light and deep shade both keep their detail instead of washing out or going muddy.
+- **Shadows on the test bench**: your gun shades itself and casts onto the table and vise.
+- **Flat colours**: walls, floors, ground and the rest are plain colours now, for the game's simple look. Pictures you load yourself stay as they are.
+
 ## 0.9.13-alpha
 
 - **The bench can't grind to a halt any more**: when the physics can't keep up, the gun runs in slow motion instead of freezing the game.

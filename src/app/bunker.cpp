@@ -328,6 +328,19 @@ void drawTestBunker(const Design& D, float py) {
     mapDrawBrushes(gB.room, M);
     gB.drawnAt = GetTime();
 }
+// the low things in the room (the table, the vise, the floor) for the bench's shadow picture: not the walls or the
+// ceiling, which would put the whole room in shade
+void drawTestBunkerCasters() {
+    if (gB.room.empty()) return;
+    static std::vector<gmap::Brush> low; static int lowKey = -999;
+    if (lowKey != gB.key || low.empty()) {
+        low.clear();
+        for (auto& b : gB.room) { gmap::V3 mn, mx; gmap::brushBounds(b, mn, mx); if (mx.y < 0.35) low.push_back(b); }
+        lowKey = gB.key;
+    }
+    Matrix M = MatrixMultiply(MatrixScale(100, 100, 100), MatrixTranslate(gB.origin.x, gB.origin.y, gB.origin.z));
+    mapDrawBrushes(low, M);
+}
 void testBunkerLightsOff() { setLighting(Lighting{}); setLamps({}); gB.drawnAt = -1; }
 // (0.9.10, the owner's: "the camera zoom lets you see outside of it") the camera stays inside the room: pulled in along
 // its line to the gun until it's a hand's width inside the walls

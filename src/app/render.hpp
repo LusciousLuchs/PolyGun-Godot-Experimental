@@ -32,3 +32,5 @@ void drawGunOnly();   // the gun alone (the firing range draws it in the hands)
 // The designer's workbench (for scale): where its top is and where the ruler lies, from the design's size (mm).
 struct BenchLayout { double x0, x1, top, zFront, zBack, rulerX0, rulerLen, rulerZ; bool ok = false; };
 BenchLayout benchLayout();
+
+void benchShadowPass();   // the test bench's shadows: call before the 3D view is begun (setShadow(false) after it)

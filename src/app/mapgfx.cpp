@@ -325,6 +325,17 @@ void mapGfxInit() {
     work();
     for (auto& t : pool) t.join();
     if (std::getenv("GUNSMITH_TEXTIME")) { std::printf("TEXTIME all %d in %.0f ms on %u threads\n", count, (GetTime() - t0) * 1000, nt); std::fflush(stdout); }
+    // The game's look is simple (the owner's: "textures flat, the art style is meant to be simplistic"): every built-in
+    // material is one plain colour, the average of its pattern; the lighting gives the shape. The invisible-wall
+    // stripes stay (an editor marker). The player's own pictures are left as they are.
+    for (int m = 0; m < count; m++) {
+        if (m == gmap::invisibleMaterial()) continue;
+        double r = 0, g = 0, b = 0, a = 0;
+        for (auto& c : px[m]) { r += c.r; g += c.g; b += c.b; a += c.a; }
+        double k = 1.0 / px[m].size();
+        Color avg{(unsigned char)(r * k + 0.5), (unsigned char)(g * k + 0.5), (unsigned char)(b * k + 0.5), (unsigned char)(a * k + 0.5)};
+        std::fill(px[m].begin(), px[m].end(), avg);
+    }
     for (int m = 0; m < count; m++) {
         Image img{px[m].data(), N, N, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
         Texture2D t = LoadTextureFromImage(img);

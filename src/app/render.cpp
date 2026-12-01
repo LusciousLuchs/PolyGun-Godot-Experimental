@@ -1042,6 +1042,49 @@ void drawAttachments(const std::vector<RB>& list) {
     }
 }
 
+// Shadows on the test bench (0.9.14, the owner's: "keep improving the lighting"): the gun's own solid parts drawn into
+// a depth picture from the room's main light, so it shades itself (a slide over the frame, a trigger in its guard) and
+// casts onto the table, the vise and the floor. Before the 3D view is begun (it draws into its own picture).
+static bool benchShadowed() {
+    return CFG.shadows && !A.showcase && !A.posing && A.mode == Mode::Test && A.screen == Screen::Workshop && !A.design.bodies.empty();
+}
+void benchShadowPass() {
+    static RenderTexture2D rt{};
+    const int SIZE = 2048;
+    if (!benchShadowed()) { setShadow(false); return; }
+    if (rt.id == 0) {
+        rt.id = rlLoadFramebuffer();
+        rt.texture.width = rt.texture.height = SIZE;
+        rlEnableFramebuffer(rt.id);
+        rt.depth.id = rlLoadTextureDepth(SIZE, SIZE, false);
+        rt.depth.width = rt.depth.height = SIZE; rt.depth.format = 19; rt.depth.mipmaps = 1;
+        rlFramebufferAttach(rt.id, rt.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+        rlDisableFramebuffer();
+    }
+    ensureMeshes();
+    const auto& D = A.design;
+    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (auto& b : D.bodies) for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+    Vector3 focus{(float)((x0 + x1) / 2) * U, -(float)((y0 + y1) / 2) * U + plateY() * 0, 0};
+    focus.y = -(float)((y0 + y1) / 2) * U;
+    float span = (float)std::max(x1 - x0, y1 - y0) * U * 1.7f + 25;   // (the gun and the table round it)
+    Vector3 dir = Vector3Normalize(Vector3{-0.2f, 0.9f, 0.38f});        // toward the room's main light (bunker.cpp)
+    Camera3D cam{};
+    cam.position = Vector3Add(focus, Vector3Scale(dir, 200));
+    cam.target = focus; cam.up = {1, 0, 0}; cam.fovy = span; cam.projection = CAMERA_ORTHOGRAPHIC;
+    setShadow(false);
+    rlDrawRenderBatchActive();
+    BeginTextureMode(rt);
+    rlClearColor(255, 255, 255, 255);
+    rlClearScreenBuffers();
+    BeginMode3D(cam);
+    Matrix vp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
+    for (auto& r : renderList()) if (D.bodies[r.tmpl].opacity >= 0.99) drawMesh(A.meshes[r.tmpl].mesh, r.M, WHITE);
+    drawTestBunkerCasters();
+    EndMode3D();
+    EndTextureMode();
+    setShadow(true, vp, rt.depth.id, 1.0f / SIZE);
+}
 static void drawSceneImpl(bool gunOnly);
 void drawScene() { drawSceneImpl(false); }
 void drawGunOnly() { drawSceneImpl(true); }   // (the firing range: just the gun, every part solid)
