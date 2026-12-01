@@ -13,7 +13,7 @@ for sc in vs_*.sc fs_*.sc; do
   for be in "spirv:vk:linux" "330:gl:linux" "s_6_0:dx:windows"; do
     prof=${be%%:*}; rest=${be#*:}; tag=${rest%%:*}; plat=${rest##*:}
     "$SHADERC" -f "$sc" -o "gen/${name}_${tag}.h" --type $type --platform $plat -p $prof \
-      -i "$BGFX/src" --varyingdef varying.def.sc --bin2c "${name}_${tag}"
+      -i "$BGFX/src" -i . --varyingdef varying.def.sc --bin2c "${name}_${tag}"
   done
 done
 echo "shaders built: $(ls gen | wc -l) files"

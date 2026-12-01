@@ -46,9 +46,11 @@ SceneLook sceneLook() {
 
 // ---------------------------------------------------------------- shaders
 static const char* BG_VS = R"(#version 330
+// @gfx2:pos
 in vec3 vertexPosition; uniform mat4 mvp;
 void main(){ gl_Position=mvp*vec4(vertexPosition,1.0); })";
 static const char* BG_FS = R"(#version 330
+// @gfx2:bg
 uniform vec4 rect; uniform vec3 cInner; uniform vec3 cOuter; uniform float radial; uniform float grain;
 out vec4 finalColor;
 void main(){
@@ -63,12 +65,14 @@ void main(){
  finalColor=vec4(c,1.0); })";
 
 static const char* GRID_VS = R"(#version 330
+// @gfx2:pos
 in vec3 vertexPosition; uniform mat4 mvp; uniform mat4 matModel;
 out vec3 fragPos;
 void main(){ fragPos=vec3(matModel*vec4(vertexPosition,1.0)); gl_Position=mvp*vec4(vertexPosition,1.0); })";
 // Anti-aliased lines from screen-space derivatives: they stay one pixel wide at any zoom, and a level of lines
 // fades out once its cells get too small to read, so there is no shimmer when zoomed out or at grazing angles.
 static const char* GRID_FS = R"(#version 330
+// @gfx2:grid
 in vec3 fragPos; out vec4 finalColor;
 uniform int plane; uniform vec3 viewPos;
 uniform vec4 cBase; uniform vec4 cFine; uniform vec4 cMinor; uniform vec4 cMajor;

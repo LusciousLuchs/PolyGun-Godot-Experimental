@@ -1,35 +1,79 @@
-$input v_normal, v_pos, v_color
-// Gunsmith3D - the lit shader (the new engine), first cut: the same physically based model as gfx.cpp's (GGX sun, sky
-// and ground light, ACES), lamps, shadows and the occlusion still to come over
+$input v_texcoord0, v_color0, v_normal, v_pos
+// Gunsmith3D - the lit shader (gfx.cpp FS, physically based): the same lighting as the OpenGL one, line for line.
+// Every float and int uniform is a vec4 here (the new engine's uniforms are vec4s): read .x.
 #include <bgfx_shader.sh>
-uniform vec4 u_base;      // rgb colour, a opacity
-uniform vec4 u_surface;   // x metal, y rough, z exposure
-uniform vec4 u_viewPos;
-uniform vec4 u_lightDir;  // toward the sun
-uniform vec4 u_lightCol;
-uniform vec4 u_ambSky;
-uniform vec4 u_ambGround;
+SAMPLER2D(texture0, 0);
+SAMPLER2D(aoMap, 6);
+SAMPLER2D(shadowMap, 7);
+uniform vec4 colDiffuse; uniform vec4 viewPos; uniform vec4 metal; uniform vec4 rough;
+uniform vec4 lightDir; uniform vec4 lightCol; uniform vec4 fillDir; uniform vec4 fillCol;
+uniform vec4 ambSky; uniform vec4 ambGround; uniform vec4 fogColor; uniform vec4 fogParam;
+uniform vec4 nLamps; uniform vec4 lampPos[16]; uniform vec4 lampCol[16]; uniform vec4 lampDir[16];
+uniform vec4 shadowOn; uniform mat4 lightVP; uniform vec4 shadowTexel;
+uniform vec4 exposure;
+uniform vec4 depthOnly;
+uniform vec4 aoOn; uniform vec4 aoRect;
+uniform vec4 camFwd;
 #define PI 3.14159265
-vec3 lin(vec3 c){ return pow(max(c, vec3_splat(0.0)), vec3_splat(2.2)); }
-float D_GGX(float NoH, float a){ float a2 = a*a; float d = NoH*NoH*(a2-1.0)+1.0; return a2/(PI*d*d); }
-float Vis(float NoV, float NoL, float a){ float k = a*0.5+0.0001; return 0.25/((NoV*(1.0-k)+k)*(NoL*(1.0-k)+k)); }
-vec3 F_S(vec3 f0, float c){ return f0+(1.0-f0)*pow(1.0-c, 5.0); }
-vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+vec3 lin(vec3 c) { return pow(max(c, vec3_splat(0.0)), vec3_splat(2.2)); }
+float D_GGX(float NoH, float a) { float a2 = a*a; float d = NoH*NoH*(a2-1.0)+1.0; return a2/(PI*d*d); }
+float Vis(float NoV, float NoL, float a) { float k = a*0.5+0.0001; return 0.25/((NoV*(1.0-k)+k)*(NoL*(1.0-k)+k)); }
+vec3 F_S(vec3 f0, float c) { return f0+(vec3_splat(1.0)-f0)*pow(1.0-c, 5.0); }
+vec3 envBRDF(vec3 f0, float r, float NoV) { vec4 c0 = vec4(-1.0,-0.0275,-0.572,0.022); vec4 c1 = vec4(1.0,0.0425,1.04,-0.04);
+ vec4 q = r*c0+c1; float a004 = min(q.x*q.x, exp2(-9.28*NoV))*q.x+q.y; vec2 AB = vec2(-1.04,1.04)*a004+q.zw; return f0*AB.x+vec3_splat(AB.y); }
+vec3 aces(vec3 x) { return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+vec3 lightOne(vec3 L, vec3 n, vec3 V, vec3 rad, vec3 dif, vec3 f0, float a) {
+ float NoL = max(dot(n,L),0.0); if (NoL <= 0.0) return vec3_splat(0.0); vec3 H = normalize(L+V);
+ float NoV = max(dot(n,V),0.001); float NoH = max(dot(n,H),0.0); float VoH = max(dot(V,H),0.0);
+ vec3 F = F_S(f0,VoH); vec3 spec = D_GGX(NoH,a)*Vis(NoV,NoL,a)*F;
+ return ((vec3_splat(1.0)-F)*dif/PI+spec)*rad*NoL; }
 void main()
 {
-    vec3 n = normalize(v_normal);
-    vec3 V = normalize(u_viewPos.xyz - v_pos);
-    if (dot(n, V) < 0.0) n = -n;
-    vec3 L = normalize(u_lightDir.xyz);
-    vec3 base = lin(u_base.rgb * v_color.rgb);
-    float m = clamp(u_surface.x, 0.0, 1.0), r = clamp(u_surface.y, 0.04, 1.0), a = r*r;
-    vec3 dif = base*(1.0-m); vec3 f0 = mix(vec3_splat(0.04), base, m);
-    float NoL = max(dot(n, L), 0.0), NoV = max(dot(n, V), 0.001);
-    vec3 H = normalize(L+V); float NoH = max(dot(n, H), 0.0), VoH = max(dot(V, H), 0.0);
-    vec3 F = F_S(f0, VoH);
-    vec3 acc = ((1.0-F)*dif/PI + D_GGX(NoH, a)*Vis(NoV, NoL, a)*F) * lin(u_lightCol.rgb)*2.3*NoL;
-    vec3 irr = mix(lin(u_ambGround.rgb), lin(u_ambSky.rgb), 0.5+0.5*n.y)*1.25;
-    acc += dif*irr + f0*irr*0.5;
-    vec3 c = pow(aces(acc*u_surface.z), vec3_splat(1.0/2.2));
-    gl_FragColor = vec4(c, u_base.a);
+ if (depthOnly.x > 0.5) { gl_FragColor = vec4(max(dot(v_pos-viewPos.xyz, camFwd.xyz), 1e-4), 0.0, 0.0, 1.0); return; }
+ vec4 tex = texture2D(texture0, v_texcoord0); vec3 n = normalize(v_normal);
+ vec3 V = normalize(viewPos.xyz-v_pos);
+ if (dot(n,V) < 0.0) n = -n;
+ float ao = 1.0;
+ if (aoOn.x > 0.5) { vec2 auv = (gl_FragCoord.xy-aoRect.xy)/aoRect.zw; if (auv.x >= 0.0 && auv.x <= 1.0 && auv.y >= 0.0 && auv.y <= 1.0) ao = texture2D(aoMap, auv).x; }
+ vec3 L = normalize(lightDir.xyz); vec3 Fd = normalize(fillDir.xyz);
+ float sh = 1.0;
+ float dsun = dot(n,L);
+ if (shadowOn.x > 0.5 && dsun > 0.0) { vec4 lp = mul(lightVP, vec4(v_pos+n*0.03, 1.0)); vec3 pc = lp.xyz/lp.w*0.5+0.5;
+  if (pc.x > 0.0 && pc.x < 1.0 && pc.y > 0.0 && pc.y < 1.0 && pc.z < 1.0) { float bias = 0.00004+0.0001*(1.0-dsun); float sum = 0.0;
+   for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { float dd = texture2D(shadowMap, pc.xy+vec2(float(x),float(y))*shadowTexel.x).x; sum += (pc.z-bias > dd) ? 0.0 : 1.0; }
+   sh = sum/9.0; } }
+ vec3 base = lin(tex.xyz*colDiffuse.xyz*v_color0.xyz);
+ float r = clamp(rough.x,0.04,1.0); float a = r*r; float m = clamp(metal.x,0.0,1.0);
+ vec3 dif = base*(1.0-m); vec3 f0 = mix(vec3_splat(0.04),base,m);
+ float NoV = max(dot(n,V),0.001);
+ vec3 acc = vec3_splat(0.0);
+ float sunK = shadowOn.x > 0.5 ? 2.9 : 2.3;
+ acc += lightOne(L,n,V,lin(lightCol.xyz)*sunK*sh,dif,f0,a);
+ acc += lightOne(Fd,n,V,lin(fillCol.xyz)*0.55,dif,f0,max(a,0.25));
+ vec3 sky = lin(ambSky.xyz); vec3 gnd = lin(ambGround.xyz);
+ float ambK = shadowOn.x > 0.5 ? (0.95+0.25*sh) : 1.25;
+ vec3 irr = mix(gnd,sky,0.5+0.5*n.y)*ambK;
+ vec3 R = reflect(-V,n);
+ vec3 envSharp = mix(gnd*0.7,sky*1.5,smoothstep(-0.3,0.45,R.y))+sky*2.2*smoothstep(0.55,0.95,R.y)
+              +lin(lightCol.xyz)*pow(max(dot(R,L),0.0),48.0)*1.2*(1.0-r)*sh;
+ vec3 env = mix(envSharp,irr,r*r)*ambK;
+ vec3 kS = envBRDF(f0,r,NoV);
+ acc *= mix(1.0,ao,0.35);
+ acc += (dif*irr*(vec3_splat(1.0)-kS)+env*kS)*ao;
+ int nl = int(nLamps.x + 0.5);
+ for (int i = 0; i < 16; i++) {
+  if (i >= nl) break;
+  vec3 Lv = lampPos[i].xyz-v_pos; float dl = length(Lv); float rr = lampPos[i].w;
+  if (dl > rr) continue;
+  vec3 l = Lv/max(dl,1e-4); float q = dl/rr; float w = max(0.0,1.0-q*q*q*q);
+  float att = w*w/(1.0+dl*dl);
+  if (lampDir[i].w > -1.5) { float cs = dot(-l,lampDir[i].xyz); float inner = min(1.0,lampDir[i].w+0.08); att *= smoothstep(lampDir[i].w,inner,cs); }
+  vec3 lc = lampCol[i].xyz; lc = lc/(vec3_splat(1.0)+0.45*lc);
+  acc += lightOne(l,n,V,lin(lc)*att*2.2,dif,f0,max(a,0.02));
+ }
+ if (aoOn.x > 1.5) { gl_FragColor = vec4(ao,ao,ao,1.0); return; }
+ vec3 c = aces(acc*exposure.x);
+ c = pow(c, vec3_splat(1.0/2.2));
+ float dist = length(viewPos.xyz-v_pos); float f = clamp((dist-fogParam.x)/fogParam.y,0.0,fogParam.z); c = mix(c,fogColor.xyz,f);
+ gl_FragColor = vec4(c, tex.w*colDiffuse.w);
 }

@@ -13,6 +13,7 @@ namespace {
 // the occlusion from the depth picture: for each point, samples in the half-ball over its surface; each one behind
 // something nearer the camera (within reach) shades it
 const char* SSAO_FS = R"(#version 330
+// @gfx2:ssao
 uniform sampler2D depthTex; uniform mat4 proj; uniform mat4 invProj; uniform vec2 size; uniform float radius; uniform int ortho;
 out vec4 finalColor;
 // depthTex holds each pixel's exact distance in front of the camera (float; 0 = nothing there)
@@ -57,6 +58,7 @@ void main(){
 // a 4x4 blur that stays on the surface: neighbours count by how close they are to this point's plane (not its depth,
 // which changes across a wall seen at an angle)
 const char* BLUR_FS = R"(#version 330
+// @gfx2:blur
 uniform sampler2D occTex; uniform sampler2D depthTex; uniform mat4 invProj; uniform vec2 size; uniform float radius; uniform int ortho; uniform float spread;
 out vec4 finalColor;
 vec3 viewPos(vec2 uv){ float z=texture(depthTex,uv).r; vec2 n=uv*2.0-1.0;

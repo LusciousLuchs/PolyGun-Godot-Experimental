@@ -86,6 +86,16 @@
     #include "GLFW/glfw3native.h"       // Required for: glfwGetCocoaWindow()
 #endif
 
+
+#if defined(GUNSMITH_BGFX)
+// Gunsmith3D: the window has no OpenGL context; the new engine (bgfx) draws into it (src/gfx2/rlgl_bgfx.cpp)
+void rlBgfxAttach(void *window, int msaa);
+void rlBgfxSetVsync(int on);
+void rlBgfxFrame(void);
+#define glfwMakeContextCurrent(w) rlBgfxAttach((void *)(w), (CORE.Window.flags & FLAG_MSAA_4X_HINT) != 0)
+#define glfwSwapBuffers(w) rlBgfxFrame()
+#define glfwSwapInterval(i) rlBgfxSetVsync(i)
+#endif
 //----------------------------------------------------------------------------------
 // Types and Structures Definition
 //----------------------------------------------------------------------------------
@@ -1423,6 +1433,9 @@ int InitPlatform(void)
     // Forcing this initialization here avoids doing it on PollInputEvents() called by EndDrawing() after first frame has been just drawn.
     // The initialization will still happen and possible delays still occur, but before the window is shown, which is a nicer experience.
     // REF: https://github.com/raysan5/raylib/issues/1554
+#if defined(GUNSMITH_BGFX)
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+#endif
     glfwSetJoystickCallback(NULL);
 
     GLFWmonitor *monitor = NULL;

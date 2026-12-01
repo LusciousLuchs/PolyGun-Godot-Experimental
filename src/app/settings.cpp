@@ -51,6 +51,7 @@ void loadSettings() {
         CFG.uiScale = std::clamp(g("uiScale", d.uiScale), 0.75f, 2.0f);
         CFG.uiScaleAuto = g("uiScaleAuto", std::fabs(CFG.uiScale - 1.0f) < 0.01f);  // (older settings: a scale someone set stays set)
         CFG.msaa = g("msaa", d.msaa);
+        CFG.renderer = g("renderer", d.renderer);
         CFG.backdrop = (Backdrop)std::clamp(g("backdrop", (int)d.backdrop), 0, 4);
         CFG.solidColor = g("solidColor", d.solidColor) & 0xFFFFFFu;
         CFG.grid = g("grid", d.grid);
@@ -97,7 +98,7 @@ void loadSettings() {
 void saveSettings() {
     json j = {
         {"windowMode", (int)CFG.windowMode}, {"resW", CFG.resW}, {"resH", CFG.resH}, {"monitor", CFG.monitor},
-        {"vsync", CFG.vsync}, {"fpsCap", CFG.fpsCap}, {"perfOverlay", CFG.perfOverlay}, {"lastFullMode", CFG.lastFullMode}, {"userDir", CFG.userDir}, {"poseCharacter", CFG.poseCharacter}, {"fpArms", CFG.fpArms}, {"poseRings", CFG.poseRings}, {"poseArrows", CFG.poseArrows}, {"editArrows", CFG.editArrows}, {"panelAll", CFG.panelAll}, {"hoverHelp", CFG.hoverHelp}, {"editRings", CFG.editRings}, {"paperHelp", CFG.paperHelp}, {"devTools", CFG.devTools}, {"shadows", CFG.shadows}, {"ao", CFG.ao}, {"mapUnit", CFG.mapUnit}, {"cheatAutoFeed", CFG.cheatAutoFeed}, {"cheatBruteForce", CFG.cheatBruteForce}, {"uiScale", CFG.uiScale}, {"uiScaleAuto", CFG.uiScaleAuto}, {"msaa", CFG.msaa},
+        {"vsync", CFG.vsync}, {"fpsCap", CFG.fpsCap}, {"perfOverlay", CFG.perfOverlay}, {"lastFullMode", CFG.lastFullMode}, {"userDir", CFG.userDir}, {"poseCharacter", CFG.poseCharacter}, {"fpArms", CFG.fpArms}, {"poseRings", CFG.poseRings}, {"poseArrows", CFG.poseArrows}, {"editArrows", CFG.editArrows}, {"panelAll", CFG.panelAll}, {"hoverHelp", CFG.hoverHelp}, {"editRings", CFG.editRings}, {"paperHelp", CFG.paperHelp}, {"devTools", CFG.devTools}, {"shadows", CFG.shadows}, {"ao", CFG.ao}, {"mapUnit", CFG.mapUnit}, {"cheatAutoFeed", CFG.cheatAutoFeed}, {"cheatBruteForce", CFG.cheatBruteForce}, {"uiScale", CFG.uiScale}, {"uiScaleAuto", CFG.uiScaleAuto}, {"msaa", CFG.msaa}, {"renderer", CFG.renderer},
         {"backdrop", (int)CFG.backdrop}, {"solidColor", CFG.solidColor}, {"grid", CFG.grid}, {"workbench", CFG.workbench},
         {"volMaster", CFG.volMaster}, {"volGunfire", CFG.volGunfire}, {"volMechanical", CFG.volMechanical}, {"volRadio", CFG.volRadio},
         {"titleSplash", CFG.titleSplash}, {"menuPicture", CFG.menuPicture}, {"seenVersion", CFG.seenVersion},

@@ -1951,7 +1951,7 @@ void rangeHud() {
                 static Shader round{}; static bool roundOk = false;
                 if (!roundOk) {
                     round = LoadShaderFromMemory(nullptr,
-                        "#version 330\nin vec2 fragTexCoord; in vec4 fragColor; uniform sampler2D texture0; uniform vec4 colDiffuse; out vec4 finalColor;\n"
+                        "#version 330\n// @gfx2:round\nin vec2 fragTexCoord; in vec4 fragColor; uniform sampler2D texture0; uniform vec4 colDiffuse; out vec4 finalColor;\n"
                         "void main() { vec2 d = fragTexCoord - vec2(0.5); float r = length(d); if (r > 0.5) discard;\n"
                         "  vec4 c = texture(texture0, fragTexCoord) * colDiffuse * fragColor; c.rgb *= 1.0 - smoothstep(0.38, 0.5, r) * 0.45; finalColor = c; }\n");
                     roundOk = true;

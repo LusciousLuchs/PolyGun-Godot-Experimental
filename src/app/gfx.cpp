@@ -13,12 +13,14 @@
 
 // ---------------------------------------------------------------- graphics kit
 static const char* VS = R"(#version 330
+// @gfx2:lit
 in vec3 vertexPosition; in vec2 vertexTexCoord; in vec3 vertexNormal; in vec4 vertexColor;
 uniform mat4 mvp; uniform mat4 matModel; uniform mat4 matNormal;
 out vec2 fragTexCoord; out vec3 fragNormal; out vec3 fragPos; out vec4 fragTint;
 void main(){ fragTexCoord=vertexTexCoord; fragTint=vertexColor; fragNormal=normalize(vec3(matNormal*vec4(vertexNormal,0.0)));
  fragPos=vec3(matModel*vec4(vertexPosition,1.0)); gl_Position=mvp*vec4(vertexPosition,1.0); })";
 static const char* FS = R"(#version 330
+// @gfx2:lit
 // Physically based shading (0.9.14): colours are taken into linear light, the sun, fill, sky and lamps light a
 // surface by its metalness and roughness (GGX highlights, Fresnel at grazing angles, the sky's gradient reflected in
 // metal), then filmic tone mapping (ACES) and back to the screen's gamma; fog last, in screen colours.

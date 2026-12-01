@@ -110,8 +110,15 @@
 #include <time.h>                   // Required for: time() [Used in InitTimer()]
 #include <math.h>                   // Required for: tan() [Used in BeginMode3D()], atan2f() [Used in LoadVrStereoConfig()]
 
+#if !defined(GUNSMITH_BGFX)   // (Gunsmith3D: the new engine brings its own rlgl, src/gfx2/rlgl_bgfx.cpp)
 #define RLGL_IMPLEMENTATION
+#endif
 #include "rlgl.h"                   // OpenGL abstraction layer to OpenGL 1.1, 3.3+ or ES2
+#if defined(GUNSMITH_BGFX)   // (names rlgl's implementation part defines)
+    #define RL_DEFAULT_SHADER_ATTRIB_NAME_BONEIDS      "vertexBoneIds"
+    #define RL_DEFAULT_SHADER_ATTRIB_NAME_BONEWEIGHTS  "vertexBoneWeights"
+    #define RL_DEFAULT_SHADER_UNIFORM_NAME_BONE_MATRICES "boneMatrices"
+#endif
 
 #define RAYMATH_IMPLEMENTATION
 #include "raymath.h"                // Vector2, Vector3, Quaternion and Matrix functionality

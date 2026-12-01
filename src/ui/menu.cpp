@@ -204,10 +204,15 @@ void aboutWindow() {
     ImGui::SeparatorText("What it runs on");
     const GpuInfo& g = gpuInfo();
     row("raylib", RAYLIB_VERSION);
+#if defined(GUNSMITH_BGFX)
+    row("Graphics engine", std::string("bgfx, running on ") + rlBgfxRendererName());
+    row("Graphics card", rlBgfxCardName());
+#else
     row("OpenGL", requestedOpenGL());
     row("Your driver's OpenGL", g.version);
     row("Shading language", g.glsl.empty() ? "" : "GLSL " + g.glsl);
     row("Graphics card", g.renderer.empty() ? "" : g.renderer + (g.vendor.empty() ? "" : " (" + g.vendor + ")"));
+#endif
     row("Dear ImGui", IMGUI_VERSION);
     ImGui::Dummy({0, 4 * S()});
     ImGui::PushTextWrapPos(0);
@@ -632,6 +637,22 @@ void displayPage() {
     if (ImGui::Checkbox("##ao", &CFG.ao)) dirty = true;
     row("Anti-aliasing", "Smooths edges. Takes effect the next time you start the game.");
     if (ImGui::Checkbox("##aa", &CFG.msaa)) dirty = true;
+#if defined(GUNSMITH_BGFX)
+    row("Graphics", "How the game talks to your graphics card. Automatic tries Vulkan first. If the game looks wrong or won't start on one, try another. Takes effect the next time you start the game.");
+    {
+        const char* now = rlBgfxRendererName();
+        ImGui::SetNextItemWidth(220 * S());
+        if (ImGui::Combo("##renderer", &CFG.renderer,
+#if defined(_WIN32)
+                         "Automatic\0Vulkan\0DirectX 12\0OpenGL\0"
+#else
+                         "Automatic\0Vulkan\0(DirectX 12: Windows only)\0OpenGL\0"
+#endif
+                         )) dirty = true;
+        ImGui::SameLine();
+        ImGui::TextDisabled("running on %s", now);
+    }
+#endif
     ImGui::SeparatorText("Workspace");
     row("Background", "What sits behind the gun in the designer and on the test bench. Also on the palette button in the top bar.");
     backdropCombo();

@@ -38,6 +38,7 @@ struct Settings {
     float uiScale = 1.0f;
     bool uiScaleAuto = true;             // pick the scale from the screen's height (until you choose one)
     bool msaa = true;                    // applies after a restart
+    int renderer = 0;                    // the new engine's graphics: 0 automatic (Vulkan first), 1 Vulkan, 2 DirectX 12, 3 OpenGL (after a restart)
     Backdrop backdrop = Backdrop::Blueprint;  // the workspace behind the gun
     unsigned solidColor = 0x2E3440;      // RGB, for Backdrop::Solid
     bool grid = true;                    // drafting grid behind the parts in the designer

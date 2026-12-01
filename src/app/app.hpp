@@ -10,6 +10,13 @@
 #include <string>
 #include <utility>
 #include <vector>
+#if defined(GUNSMITH_BGFX)   // the new graphics engine (src/gfx2/rlgl_bgfx.cpp)
+extern "C" {
+void rlBgfxPrefer(int renderer);       // 0 automatic, 1 Vulkan, 2 DirectX 12, 3 OpenGL (before the window opens)
+const char* rlBgfxRendererName(void);  // what's running
+const char* rlBgfxCardName(void);      // the graphics card, as far as the engine can tell
+}
+#endif
 
 // ---------------------------------------------------------------- constants
 inline constexpr float U = 0.1f;          // world units per millimetre
