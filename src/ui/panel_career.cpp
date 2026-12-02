@@ -367,7 +367,7 @@ static void workshopTab() {
         ImGui::PushID(p.id);
         ImGui::Separator();
         ImGui::PushFont(gFontBold, 0.0f);
-        ImGui::Text("%s%s", p.name.empty() ? k.name : p.name.c_str(), p.id == C.here ? "  (you're here)" : "");
+        ImGui::Text("%s%s", p.name.empty() ? career::placeName(C, p.kind) : p.name.c_str(), p.id == C.here ? "  (you're here)" : "");
         ImGui::PopFont();
         {
             std::string a = career::propertyAddress(p);
@@ -1002,7 +1002,7 @@ bool careerThingWindow(int thing) {
         };
         chip("##cday", ICON_FA_CALENDAR, C.neon() ? "Night" : "Day", std::to_string(C.day), ImVec4(0.92f, 0.9f, 0.85f, 1), 90);
         chip("##cmoney", ICON_FA_SACK_DOLLAR, "Money", usd(C.money), C.money < 0 ? ImVec4(1, 0.45f, 0.4f, 1) : ImVec4(0.55f, 0.92f, 0.6f, 1), 150);
-        chip("##crep", ICON_FA_STAR, "Reputation", TextFormat("%.0f  %s", C.reputation, career::tierName(C.reputation)), ImVec4(0.95f, 0.8f, 0.45f, 1), 230);
+        chip("##crep", ICON_FA_STAR, "Reputation", TextFormat("%.0f  %s", C.reputation, career::tierName(C.reputation, C.neon())), ImVec4(0.95f, 0.8f, 0.45f, 1), 230);
         if (tipHover()) ImGui::SetTooltip("Good reviews and contracts done well raise it: more buyers online, more at your counter, and bigger orders\n(police from 35, the military from 60).");
         int waiting = 0; for (auto& w : C.walkins) if (w.state == 0 && (C.props.empty() || w.prop == C.here)) waiting++;
         chip("##cqueue", ICON_FA_USER, "At the counter", std::to_string(waiting) + " waiting", ImVec4(0.92f, 0.9f, 0.85f, 1), 130);
@@ -1033,7 +1033,7 @@ bool careerThingWindow(int thing) {
             for (auto& p : C.props) {
                 if (p.id == C.here) continue;
                 const career::PropertyKind& k = career::propertyKind(p.kind);
-                if (ImGui::Button(TextFormat("%s  (%s)##go%d", p.name.empty() ? k.name : p.name.c_str(), p.role.c_str(), p.id))) { int id = p.id; ImGui::End(); shopCloseThing(); careerGoTo(id); return false; }
+                if (ImGui::Button(TextFormat("%s  (%s)##go%d", p.name.empty() ? career::placeName(C, p.kind) : p.name.c_str(), p.role.c_str(), p.id))) { int id = p.id; ImGui::End(); shopCloseThing(); careerGoTo(id); return false; }
             }
         }
     } else if (tabs.size() == 1) {
@@ -1077,7 +1077,7 @@ void careerScreen() {
     ImGui::SameLine();
     ImGui::ProgressBar((float)(C.reputation / 100), {120 * CFG.uiScale, 0}, TextFormat("%.0f", C.reputation));
     if (tipHover()) ImGui::SetTooltip("Good reviews and contracts done well raise it: more buyers online, more at your counter, and bigger orders\n(police from 35, the military from 60).");
-    ImGui::SameLine(); ImGui::TextColored({0.95f, 0.8f, 0.45f, 1}, "%s", career::tierName(C.reputation));
+    ImGui::SameLine(); ImGui::TextColored({0.95f, 0.8f, 0.45f, 1}, "%s", career::tierName(C.reputation, C.neon()));
     float right = GetScreenWidth() - 470 * CFG.uiScale;
     ImGui::SameLine(std::max(right, ImGui::GetCursorPosX() + 10));
     if (ImGui::Button(ICON_FA_PEN_RULER "  Designer")) enterWorkshop(false);

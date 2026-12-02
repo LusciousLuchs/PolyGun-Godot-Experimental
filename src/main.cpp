@@ -413,6 +413,7 @@ int main(int argc, char** argv) {
             else if (!ME.status.empty() && GetTime() - statusAt > 8) { ME.status.clear(); lastStatus.clear(); }
         }
         cursorGuard();
+        setNeonTheme(inCareer() && CAREER.neon());   // (the Neon career has its own colours)
         radioTick();
         if (actPressed(Act::PerfOverlay)) perf::toggle();
         if (actPressed(Act::Fullscreen)) toggleFullscreenKey();

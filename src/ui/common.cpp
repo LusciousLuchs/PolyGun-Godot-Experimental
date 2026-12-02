@@ -121,10 +121,11 @@ bool tipHover() { return CFG.tooltips && ImGui::IsItemHovered(ImGuiHoveredFlags_
 ImVec4 colGood() { return CFG.colorblind ? ImVec4(0.45f, 0.68f, 1.0f, 1) : ImVec4(0.47f, 0.84f, 0.65f, 1); }
 ImVec4 colBad() { return CFG.colorblind ? ImVec4(1.0f, 0.62f, 0.2f, 1) : ImVec4(1.0f, 0.5f, 0.4f, 1); }
 ImVec4 colWarn() { return CFG.colorblind ? ImVec4(0.95f, 0.85f, 0.4f, 1) : ImVec4(1.0f, 0.82f, 0.45f, 1); }
-ImVec4 colAccent() { return ImVec4(0.93f, 0.48f, 0.13f, 1); }
+static bool gNeonTheme = false;   // (the Neon career: magenta and cyan on near-black violet)
+ImVec4 colAccent() { return gNeonTheme ? ImVec4(1.0f, 0.18f, 0.66f, 1) : ImVec4(0.93f, 0.48f, 0.13f, 1); }
 void check(const char* label, bool& v) { ImGui::Checkbox(label, &v); markEdit(); }
 bool accentButton(const char* label, bool on, ImVec2 size) {
-    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.93f, 0.48f, 0.13f, 1)), ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+    if (on) ImGui::PushStyleColor(ImGuiCol_Button, colAccent()), ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
     bool r = ImGui::Button(label, size);
     if (on) ImGui::PopStyleColor(2);
     return r;
@@ -327,7 +328,7 @@ void styleUI() {
     s.IndentSpacing = 14; s.ScrollbarSize = 10; s.GrabMinSize = 10; s.SeparatorTextBorderSize = 1; s.SeparatorTextPadding = {0, 4};
     ImVec4* c = s.Colors;
     auto rgb = [](int r, int g, int b, float a = 1) { return ImVec4(r / 255.f, g / 255.f, b / 255.f, a); };
-    ImVec4 acc = rgb(238, 122, 32);
+    ImVec4 acc = gNeonTheme ? rgb(255, 46, 168) : rgb(238, 122, 32);
     c[ImGuiCol_Text] = rgb(228, 230, 234);
     c[ImGuiCol_TextDisabled] = rgb(128, 134, 145);
     c[ImGuiCol_WindowBg] = rgb(20, 23, 28, 0.97f);
@@ -372,4 +373,33 @@ void styleUI() {
     c[ImGuiCol_PlotHistogram] = acc;
     c[ImGuiCol_ModalWindowDimBg] = rgb(0, 0, 0, 0.55f);
     c[ImGuiCol_NavCursor] = acc;
+    if (gNeonTheme) {   // the Neon career: near-black violet panels, cyan accents, hard edges
+        ImVec4 cy = rgb(41, 230, 255);
+        c[ImGuiCol_Text] = rgb(222, 236, 244);
+        c[ImGuiCol_TextDisabled] = rgb(120, 128, 160);
+        c[ImGuiCol_WindowBg] = rgb(12, 9, 20, 0.95f);
+        c[ImGuiCol_PopupBg] = rgb(18, 12, 28, 0.99f);
+        c[ImGuiCol_Border] = rgb(255, 46, 168, 0.35f);
+        c[ImGuiCol_FrameBg] = rgb(28, 20, 40);
+        c[ImGuiCol_FrameBgHovered] = rgb(40, 26, 58);
+        c[ImGuiCol_FrameBgActive] = rgb(52, 30, 74);
+        c[ImGuiCol_Button] = rgb(30, 22, 44);
+        c[ImGuiCol_ButtonHovered] = rgb(62, 24, 70);
+        c[ImGuiCol_ButtonActive] = rgb(90, 26, 92);
+        c[ImGuiCol_Header] = rgb(34, 22, 50);
+        c[ImGuiCol_HeaderHovered] = rgb(58, 24, 70);
+        c[ImGuiCol_HeaderActive] = rgb(80, 28, 90);
+        c[ImGuiCol_Tab] = rgb(20, 14, 30);
+        c[ImGuiCol_TabHovered] = rgb(58, 24, 70);
+        c[ImGuiCol_TabSelected] = rgb(40, 22, 60);
+        c[ImGuiCol_TabSelectedOverline] = cy;
+        c[ImGuiCol_CheckMark] = cy;
+        c[ImGuiCol_SliderGrabActive] = cy;
+        c[ImGuiCol_Separator] = rgb(41, 230, 255, 0.18f);
+        c[ImGuiCol_TitleBg] = rgb(14, 10, 22);
+        c[ImGuiCol_TitleBgActive] = rgb(22, 14, 34);
+        s.WindowBorderSize = 1; s.FrameRounding = 0; s.ChildRounding = 0; s.TabRounding = 0; s.GrabRounding = 0; s.PopupRounding = 0;
+    }
 }
+void setNeonTheme(bool on) { if (on == gNeonTheme) return; gNeonTheme = on; applyUiScale(); }
+bool neonTheme() { return gNeonTheme; }

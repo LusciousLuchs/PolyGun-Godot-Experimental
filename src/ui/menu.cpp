@@ -500,7 +500,7 @@ void careerPicker() {
         ImGui::PushFont(gFontBold, 0.0f);
         ImGui::TextUnformatted(c.name.c_str());
         ImGui::PopFont();
-        ImGui::TextDisabled("%s%s %d    $%.0f    %s", c.kind == "neon" ? "Neon    " : "", c.kind == "neon" ? "Night" : "Day", c.day, c.money, career::tierName(c.reputation));
+        ImGui::TextDisabled("%s%s %d    $%.0f    %s", c.kind == "neon" ? "Neon    " : "", c.kind == "neon" ? "Night" : "Day", c.day, c.money, career::tierName(c.reputation, c.kind == "neon"));
         ImGui::EndGroup();
         float bw = 80 * S();
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 2 * bw - ImGui::GetStyle().ItemSpacing.x);

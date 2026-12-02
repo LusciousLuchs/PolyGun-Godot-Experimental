@@ -291,6 +291,7 @@ static Color texelNew(int m, int I, int J, float u, float v) {
         float k = (0.78f + gr * 0.22f) * (groove ? 0.6f : 1);
         return rgbf(122 * k, 82 * k, 50 * k);
     }
+    case 35: return rgbf(255, 255, 255);   // neon: plain white, the face's colour is its glow
     case 34: {  // an invisible wall, as the editor shows it: magenta hazard stripes
         bool stripe = ((I + J) / (N / 8)) % 2 == 0;
         return stripe ? rgbf(230, 60, 200) : rgbf(70, 20, 70);
@@ -514,7 +515,19 @@ void mapDrawWorld() {
     ensureUserMaterials();
     setSpecular(0.1f);
     int glass = gmap::glassMaterial(), inv = gmap::invisibleMaterial();
-    for (size_t i = 0; i < MESH.size() && i < MATS.size(); i++) if (MESH[i].vertexCount > 0 && (int)i != glass && (int)i != inv) DrawMesh(MESH[i], MATS[i], MatrixIdentity());
+    int neon = gmap::neonMaterial();
+    for (size_t i = 0; i < MESH.size() && i < MATS.size(); i++) if (MESH[i].vertexCount > 0 && (int)i != glass && (int)i != inv && (int)i != neon) DrawMesh(MESH[i], MATS[i], MatrixIdentity());
+    if (neon < (int)MESH.size() && neon < (int)MATS.size() && MESH[neon].vertexCount > 0) {   // neon glows: drawn without the lighting
+        if (gShadowing || gDepthPrepass) DrawMesh(MESH[neon], MATS[neon], MatrixIdentity());
+        else {
+            rlDrawRenderBatchActive();
+            Shader keep = MATS[neon].shader;
+            MATS[neon].shader = Shader{rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
+            DrawMesh(MESH[neon], MATS[neon], MatrixIdentity());
+            MATS[neon].shader = keep;
+            rlDrawRenderBatchActive();
+        }
+    }
     if (gShowInvisible && !gShadowing && inv < (int)MESH.size() && MESH[inv].vertexCount > 0) {
         rlDrawRenderBatchActive(); rlDisableDepthMask(); rlDisableBackfaceCulling();
         Color keep = MATS[inv].maps[MATERIAL_MAP_DIFFUSE].color;

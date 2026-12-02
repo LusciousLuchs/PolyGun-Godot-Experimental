@@ -37,6 +37,7 @@ int builtInMaterials();
 bool isUserMaterial(int m);
 double materialTile(int m);
 int glassMaterial();
+int neonMaterial();       // glows in the face's colour, unlit (signs, screens, lit windows)
 int invisibleMaterial();                           // "invisible": an invisible wall (you can't walk through it; not drawn in play; bullets and sight pass)                               // "glass": a block with any face of it is a window (drawn see-through)                        // metres per texture repeat at scale 1
 
 struct Face {
@@ -212,7 +213,8 @@ std::vector<ShopNeed> shopMissing(const Map& m);
 int shopRepair(Map& m);
 // Career properties: the fixed building for a kind (garage, shack, retail, warehouse): locked walls, a floor, the build
 // area and the storefront, and a starter bench, counter, computer, door, start and lights
-Map propertyShell(const std::string& kind);
+Map propertyShell(const std::string& kind, bool neon = false);
+void neonMakeover(Map& m);   // (the Neon career) haze, night, purple sky for a building without its own neon version
 // How good the storefront looks, 0..5 stars: displays (with a gun on them most), decoration, light, a counter. `tips`
 // gets what would help most.
 double storeRating(const Map& m, std::vector<std::string>* tips = nullptr);

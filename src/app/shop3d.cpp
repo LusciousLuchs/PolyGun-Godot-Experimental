@@ -16,6 +16,7 @@
 #include "app/render.hpp"
 #include "app/doors.hpp"
 #include "raymath.h"
+#include "rlgl.h"
 #include "app/fonts.hpp"
 #include "ui/ui.hpp"
 #include "map.hpp"
@@ -497,6 +498,33 @@ static void drawCounterPapers() {
 void shopShadowCasters() {
     for (auto& [id, w] : gWalkers) shadowBody({(float)w.pos.x, (float)w.pos.y, (float)w.pos.z}, 1.72f);
 }
+// (the Neon career) rain over the alley: streaks falling round you, none under the shop's roof
+static void drawRain() {
+    struct Drop { float x, y, z; };
+    static std::vector<Drop> drops;
+    static unsigned seed = 1234567;
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+    gmap::V3 eye = gmap::playerEye(ME.pl, ME.map);
+    const float R = 11, TOP = 9;
+    if (drops.empty()) for (int i = 0; i < 900; i++) drops.push_back({(rnd() * 2 - 1) * R, rnd() * TOP, (rnd() * 2 - 1) * R});
+    float dt = std::min(GetFrameTime(), 0.05f);
+    const gmap::Zone& in = ME.map.build;
+    double roof = ME.map.roofY > 0 ? ME.map.roofY : 2.8;
+    rlBegin(RL_LINES);
+    for (auto& d : drops) {
+        d.y -= 11.0f * dt; d.x += 1.2f * dt;
+        if (d.y < -1.5f) { d.y = TOP; d.x = (rnd() * 2 - 1) * R; d.z = (rnd() * 2 - 1) * R; }
+        if (d.x > R) d.x -= 2 * R;
+        float wx = (float)eye.x + d.x, wy = (float)eye.y + d.y - 2, wz = (float)eye.z + d.z;
+        if (in.on() && wx > in.x0 - 0.5 && wx < in.x1 + 0.5 && wz > in.z0 - 0.5 && wz < in.z1 + 0.5 && wy < roof + 12) continue;   // (indoors, or the building over it)
+        if (wy < -0.1f) continue;
+        rlColor4ub(170, 180, 215, 70);
+        rlVertex3f(wx, wy, wz);
+        rlVertex3f(wx - 0.03f, wy + 0.32f, wz);
+    }
+    rlEnd();
+}
+
 void shopDrawPeople() {
     if (!ME.walking && ME.map.build.on()) {   // build mode: the property's floor (white) and its storefront (gold), outlined
         auto outline = [](const gmap::Zone& z, Color c) {
@@ -566,6 +594,7 @@ void shopDrawPeople() {
         drawNpcAt(w.speed > 0.05 ? npcai::walking(n, w.phase, w.speed) : n, {(float)w.pos.x, (float)w.pos.y, (float)w.pos.z}, (float)(w.yaw + look * 0.25), 0.001f);
     }
     drawCounterPapers();
+    if (CAREER.neon() && ME.walking && !gDepthPrepass) drawRain();
 }
 
 void shopHud() {
@@ -574,10 +603,10 @@ void shopHud() {
     // the day, money and how well known you are, top left
     std::string where;
     if (const career::Property* hp = career::propertyById(C, C.here)) {
-        where = hp->name.empty() ? career::propertyKind(hp->kind).name : hp->name;
+        where = hp->name.empty() ? career::placeName(C, hp->kind) : hp->name;
         if (hp->sells()) where += TextFormat("   store %.1f / 5", hp->rating);
     }
-    const char* top = TextFormat("%s %d  %s%s    %s    %s    %s", C.neon() ? "Night" : "Day", C.day, gmap::clockText(shopLightHour()).c_str(), gShopHour >= 24 ? " (closed: end the day at the door)" : "", TextFormat("$%.0f", C.money), career::tierName(C.reputation), where.c_str());
+    const char* top = TextFormat("%s %d  %s%s    %s    %s    %s", C.neon() ? "Night" : "Day", C.day, gmap::clockText(shopLightHour()).c_str(), gShopHour >= 24 ? " (closed: end the day at the door)" : "", TextFormat("$%.0f", C.money), career::tierName(C.reputation, C.neon()), where.c_str());
     float w = viewTextWidth(top, 15);
     DrawRectangleRounded({12 * s, 12 * s, w + 24 * s, 30 * s}, 0.4f, 6, Color{20, 23, 28, 170});
     viewText(top, 24 * s, 19 * s, 15, Color{235, 238, 242, 240});

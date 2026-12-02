@@ -4,6 +4,7 @@
 #include "app/gfx.hpp"
 #include "raymath.h"
 #include "rlgl.h"
+#include "energysound.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,32 +20,25 @@ struct Shot { V2 p, v; double life = 0; };
 std::vector<Shot> gBench;
 float gBenchBeam = 0;   // > 0: the beam is on (drawn this long)
 
-// sounds made here, once: a laser "pew" (a falling chirp), a plasma "thoom" (low, wobbling), a beam's hum
-struct Sfx { bool made = false; Sound pew{}, thoom{}, hum{}, empty{}; } S;
-Sound makeSound(int kind) {
-    const int rate = 44100;
-    int n = kind == 0 ? rate * 18 / 100 : kind == 1 ? rate * 42 / 100 : kind == 2 ? rate / 4 : rate * 6 / 100;
-    short* d = (short*)MemAlloc(n * sizeof(short));
-    double ph = 0, ph2 = 0;
-    unsigned seed = 12345;
-    for (int i = 0; i < n; i++) {
-        double t = (double)i / rate, u = (double)i / n;
-        double f, a, v;
-        if (kind == 0) { f = 2400 * std::exp(-t * 18) + 380; a = std::pow(1 - u, 1.6); ph += f / rate; v = std::sin(2 * PI * ph) * 0.7 + std::sin(4 * PI * ph) * 0.2; }
-        else if (kind == 1) { f = 140 + 90 * std::exp(-t * 9) + 18 * std::sin(t * 60); a = std::pow(1 - u, 1.2) * std::min(1.0, t * 80); ph += f / rate; ph2 += f * 1.51 / rate;
-                              seed = seed * 1664525u + 1013904223u; v = std::sin(2 * PI * ph) * 0.6 + std::sin(2 * PI * ph2) * 0.25 + ((seed >> 9) / 8388608.0 - 1) * 0.15 * (1 - u); }
-        else if (kind == 2) { f = 180; a = 1; ph += f / rate; ph2 += 241.0 / rate; v = std::sin(2 * PI * ph) * 0.35 + std::sin(2 * PI * ph2) * 0.2 + std::sin(6 * PI * ph) * 0.1; }
-        else { f = 900; a = 1 - u; ph += f / rate; v = (std::sin(2 * PI * ph) > 0 ? 0.3 : -0.3); }
-        d[i] = (short)std::clamp(v * a * 26000.0, -32000.0, 32000.0);
-    }
-    Wave w{(unsigned)n, (unsigned)rate, 16, 1, d};
+// sounds made once from esound (core: layered synthesis, see energysound.cpp)
+struct Sfx { bool made = false; Sound bolt{}, scatter{}, plasma{}, hum{}, humOff{}, empty{}, swapOut{}, swapIn{}; } S;
+Sound makeSound(const char* which) {
+    std::vector<float> f = esound::make(which);
+    short* d = (short*)MemAlloc((unsigned)f.size() * sizeof(short));
+    for (size_t i = 0; i < f.size(); i++) d[i] = (short)std::clamp(f[i] * 32000.0f, -32000.0f, 32000.0f);
+    Wave w{(unsigned)f.size(), (unsigned)esound::RATE, 16, 1, d};
+    if (const char* dir = std::getenv("GUNSMITH_ENERGYWAV")) ExportWave(w, TextFormat("%s/%s.wav", dir, which));   // (to listen to)
     Sound s = LoadSoundFromWave(w);
     UnloadWave(w);
     return s;
 }
 bool soundsReady() {
     if (!A.sound || !IsAudioDeviceReady()) return false;
-    if (!S.made) { S.pew = makeSound(0); S.thoom = makeSound(1); S.hum = makeSound(2); S.empty = makeSound(3); S.made = true; }
+    if (!S.made) {
+        S.bolt = makeSound("bolt"); S.scatter = makeSound("scatter"); S.plasma = makeSound("plasma"); S.hum = makeSound("beam");
+        S.humOff = makeSound("beamoff"); S.empty = makeSound("empty"); S.swapOut = makeSound("swapout"); S.swapIn = makeSound("swapin");
+        S.made = true;
+    }
     return true;
 }
 V2 boreDir(const Design& d) {
@@ -64,7 +58,7 @@ int shown(const Design& d) { return d.energy.on ? (int)std::ceil(std::max(0.0, E
 
 bool swap(const Design& d) {
     if (!d.energy.on || d.energy.power != "battery") return false;
-    if (E.swapT < 0) { E.swapT = 0; E.beam = false; }
+    if (E.swapT < 0) { E.swapT = 0; E.beam = false; if (soundsReady()) PlaySound(S.swapOut); }
     return true;
 }
 float batteryOut(const Design& d, float* along) {
@@ -77,6 +71,9 @@ float batteryOut(const Design& d, float* along) {
 
 int tick(const Design& d, double dt, bool trigger, bool pressed) {
     const EnergyDef& en = d.energy;
+    struct BeamEnd { bool& was; ~BeamEnd() { if (was && !E.beam && soundsReady()) { StopSound(S.hum); PlaySound(S.humOff); } was = E.beam; } };
+    static bool wasBeam = false;
+    BeamEnd beamEnd{wasBeam};
     E.beam = false;
     if (pressed) E.latched = true;
     if (!trigger && !pressed && !en.autoFire) {}
@@ -85,6 +82,7 @@ int tick(const Design& d, double dt, bool trigger, bool pressed) {
     if (E.swapT >= 0) {
         E.swapT += dt;
         if (E.swapT >= en.swapTime) { E.swapT = -1; E.charge = en.shots; }
+        else if (E.swapT >= en.swapTime * 0.6 && E.swapT - dt < en.swapTime * 0.6 && soundsReady()) PlaySound(S.swapIn);   // (the fresh one going in)
         E.latched = false;
         return 0;
     }
@@ -113,8 +111,8 @@ int tick(const Design& d, double dt, bool trigger, bool pressed) {
 
 void shotSound(const Design& d) {
     if (!soundsReady()) return;
-    Sound& s = d.energy.kind == "plasma" ? S.thoom : S.pew;
-    SetSoundPitch(s, 0.92f + 0.16f * (std::rand() % 100) / 100.0f * (d.energy.kind == "scatter" ? 0.5f : 1.0f));
+    Sound& s = d.energy.kind == "plasma" ? S.plasma : d.energy.kind == "scatter" ? S.scatter : S.bolt;
+    SetSoundPitch(s, 0.95f + 0.1f * (std::rand() % 100) / 100.0f);   // (a little different each shot)
     PlaySound(s);
 }
 void beamSound(const Design& d, float dt) {

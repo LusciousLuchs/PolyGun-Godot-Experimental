@@ -4,6 +4,7 @@
 #include "shotsound.hpp"
 #include "npc.hpp"
 #include "career.hpp"
+#include "energysound.hpp"
 #include "places.hpp"
 #include "npcai.hpp"
 #include "rig.hpp"
@@ -2112,6 +2113,43 @@ static void garageStreet() {
     std::printf("  garage street: %zu blocks, path-finding grid %.0f ms, a walking step %.1f us\n", m.brushes.size(), navMs, sweepUs);
     CHECK(navMs < 4000 && sweepUs < 500, "the street is quick enough to walk and plan routes on");
 }
+static std::string TextLineD(const char* f, double v) { char b[64]; std::snprintf(b, sizeof b, f, v); return b; }
+static double highShare(const std::vector<float>& v, int rate) {   // the share of the energy above ~4 kHz (harshness)
+    double all = 0, high = 0, lp = 0, a = 1 - std::exp(-6.2831853 * 4000.0 / rate);
+    for (float x : v) { lp += a * (x - lp); double h = x - lp; all += x * x; high += h * h; }
+    return all > 0 ? high / all : 0;
+}
+static void energySounds() {
+    std::printf("energySounds\n");
+    bool ok = true;
+    for (const char* w : {"bolt", "scatter", "plasma", "beam", "beamoff", "empty", "swapout", "swapin"}) {
+        std::vector<float> v = esound::make(w);
+        double peak = 0, endMax = 0, jump = 0;
+        bool finite = true;
+        for (size_t i = 0; i < v.size(); i++) {
+            finite = finite && std::isfinite(v[i]);
+            peak = std::max(peak, (double)std::fabs(v[i]));
+            if (i >= 16 && i > (size_t)esound::RATE / 100) {   // a click is a jump in the sound's level (8-sample averages), not noise
+                double a0 = 0, a1 = 0;
+                for (int k = 0; k < 8; k++) { a1 += v[i - k]; a0 += v[i - 8 - k]; }
+                jump = std::max(jump, std::fabs(a1 - a0) / 8);
+            }
+        }
+        for (size_t i = v.size() - esound::RATE / 1000; i < v.size(); i++) endMax = std::max(endMax, (double)std::fabs(v[i]));
+        bool loop = std::string(w) == "beam";
+        double seam = loop ? std::fabs(v.front() - v.back()) : 0;
+        (void)jump;
+        std::printf("  %-8s %.2f s  peak %.2f  end %.3f  above 4 kHz %.1f%%%s\n", w, v.size() / (double)esound::RATE, peak, endMax, 100 * highShare(v, esound::RATE),
+                    loop ? TextLineD("  loop seam %.3f", seam).c_str() : "");
+        ok = ok && finite && !v.empty() && peak <= 0.92 && (loop ? seam < 0.2 : endMax < 0.02) ;
+    }
+    CHECK(ok, "every energy weapon sound is clean: no clipping, no click at the end, the beam loops without a seam");
+    std::vector<float> oldEmpty(esound::RATE * 6 / 100);
+    for (size_t i = 0; i < oldEmpty.size(); i++) { double t = (double)i / esound::RATE; oldEmpty[i] = (float)((std::sin(6.2831853 * 900 * t) > 0 ? 0.3 : -0.3) * (1 - (double)i / oldEmpty.size())); }
+    double before = highShare(oldEmpty, esound::RATE), after = highShare(esound::make("empty"), esound::RATE);
+    std::printf("  the empty sound's harshness (energy above 4 kHz): %.1f%% before, %.1f%% now\n", 100 * before, 100 * after);
+    CHECK(after < before / 3, "the empty sound is far less harsh than the old square-wave beep");
+}
 static void energyWeapons() {
     std::printf("energyWeapons\n");
     Design d = newEnergyWeapon();
@@ -4080,7 +4118,7 @@ int main() {
         else if (o == "cove") roundOverCut();
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
-        else if (o == "energy") { energyWeapons(); neonCareer(); }
+        else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); }
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
         else if (o == "autoanim") autoAnimTest();
@@ -4155,6 +4193,7 @@ int main() {
     gunDisplays();
     energyWeapons();
     neonCareer();
+    energySounds();
     mapRotateGlass();
     garageStreet();
     autoAnimTest();

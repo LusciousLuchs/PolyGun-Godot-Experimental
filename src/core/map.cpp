@@ -30,11 +30,14 @@ static std::vector<std::string>& registry() {
         // (0.8.47) see-through: windows (bullets and sight go through it)
         "glass",
         // (0.8.49) invisible walls: solid to walk into, not drawn when playing, bullets and sight go through
-        "invisible"};
+        "invisible",
+        // (0.9.23) neon: glows in its own colour (the face's colour), lit by nothing: signs, screens, lit windows
+        "neon"};
     return n;
 }
 const std::vector<std::string>& materialNames() { return registry(); }
-int builtInMaterials() { return 35; }
+int builtInMaterials() { return 36; }
+int neonMaterial() { return 35; }
 int glassMaterial() { return 33; }
 int invisibleMaterial() { return 34; }
 bool isGlass(const Brush& b) { for (auto& f : b.faces) if (f.mat == 33 || f.mat == 34) return true; return false; }
@@ -887,7 +890,16 @@ double storeRating(const Map& m, std::vector<std::string>* tips) {
     return stars;
 }
 
-Map propertyShell(const std::string& kind) {
+Map propertyShell(const std::string& kind, bool neon) {
+    if (neon) {   // (the Neon career) its own building for this kind, when there is one; else the usual one, made over
+        std::string k = kind == "shack" || kind == "retail" || kind == "warehouse" ? kind : std::string("garage");
+        std::string t = defaults::mapText("neon_" + k);
+        Map d;
+        if (!t.empty() && mapFromJson(t, d)) return d;
+        d = propertyShell(kind, false);
+        neonMakeover(d);
+        return d;
+    }
     {   // the owner's own map for it (set in the developer build), when there is one
         std::string t = defaults::mapText(kind == "shack" || kind == "retail" || kind == "warehouse" ? kind : std::string("garage"));
         Map d;
@@ -1219,4 +1231,14 @@ static Map builtinRangeInCode() {
     return m;
 }
 
+}  // namespace gmap
+
+namespace gmap {
+// (the Neon career) a building without a neon version of its own: night-time haze, the daylight down, coloured lights
+void neonMakeover(Map& m) {
+    m.look.daylight = 0.25;
+    m.look.fogStart = 14; m.look.fogEnd = 120;
+    const double sky[3] = {0.32, 0.14, 0.3}, top[3] = {0.05, 0.05, 0.12}, amb[3] = {0.32, 0.28, 0.44};
+    for (int i = 0; i < 3; i++) { m.look.skyHorizon[i] = sky[i]; m.look.skyTop[i] = top[i]; m.look.ambient[i] = amb[i]; }
+}
 }  // namespace gmap

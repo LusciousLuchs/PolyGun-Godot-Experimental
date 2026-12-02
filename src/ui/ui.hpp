@@ -52,6 +52,8 @@ void toastOverlay();
 void npcToolbar();                // the NPC editor (panel_npc.cpp)
 void npcPanel();
 void styleUI();
+void setNeonTheme(bool on);   // the Neon career's screens (magenta, cyan, near-black violet); off: the usual
+bool neonTheme();
 // intro.cpp: the studio's splash at launch, then the End User License Agreement until it's agreed to once
 void introStart(bool eulaOnly);   // the splash then the agreement (if not yet agreed); eulaOnly: just the agreement
 void introForceEula();            // (screenshots) the agreement, agreed or not

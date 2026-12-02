@@ -171,7 +171,7 @@ static void ensurePropertyMap(int id) {   // a property bought (or a new career'
     if (fs::exists(f, ec)) return;
     const career::Property* p = career::propertyById(CAREER, id);
     fs::create_directories(fs::path(f).parent_path(), ec);
-    std::ofstream(f) << gmap::mapToJson(gmap::propertyShell(p ? p->kind : "garage"));
+    std::ofstream(f) << gmap::mapToJson(gmap::propertyShell(p ? p->kind : "garage", CAREER.neon()));
 }
 void careerNoteMap(const gmap::Map& m, int id) {
     career::Property* p = career::propertyById(CAREER, id);
@@ -417,6 +417,22 @@ CharLook lookFor(int id, const std::string& name) {
     L.glassesStyle = gst[next(5)];
     if (L.glassesStyle == "aviator") L.glassesColor = "#c9a85a";
     if (L.hat && job > 0 && next(3) == 0) L.hatStyle = "beanie";
+    if (CAREER.neon()) {   // (the Neon career) the city's people: dyed hair, dark street gear, visors and tinted lenses
+        static const char* neonHair[] = {"#ff2fa8", "#29e6ff", "#9b4dff", "#3bff8a", "#e8e8f0", "#ff5a2a", "#121212", "#121212"};
+        static const char* dark[] = {"#121214", "#1c1c22", "#24182c", "#14202a", "#2a1418", "#202020", "#2e2e36"};
+        static const char* accent[] = {"#ff2fa8", "#29e6ff", "#9b4dff", "#d6ec1e", "#ff5a2a"};
+        if (next(3)) L.hairColor = neonHair[next(8)];
+        if (L.hair == "short" && next(3) == 0) L.hair = "buzz";
+        L.top = next(4) == 0 ? "hivis" : next(3) == 0 ? "coveralls" : next(2) ? "longsleeve" : "tshirt";
+        L.topColor = L.top == "hivis" ? accent[next(5)] : dark[next(7)];
+        L.pants = next(3) == 0 ? "cargo" : "long"; L.pantsColor = dark[next(7)];
+        L.feet = "boots"; L.shoes = "#0e0e10";
+        L.hat = next(5) == 0; L.hatStyle = "beanie"; L.hatColor = dark[next(7)];
+        L.glasses = next(2) == 0;
+        L.glassesStyle = next(2) ? "shooting" : "sun"; L.glassesColor = "#0a0a0c";
+        L.lensColor = next(2) ? std::string(accent[next(5)]) : "";
+        L.belt = false;
+    }
     return L;
 }
 }  // namespace

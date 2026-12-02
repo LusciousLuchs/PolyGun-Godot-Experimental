@@ -219,7 +219,8 @@ struct Career {
     bool neon() const { return kind == "neon"; }
 };
 void addStranger(Career& c);   // (neon) the tall stranger walks in now, first in the queue (tests, screenshots)
-double energyWatts(const Design& d);    // an energy weapon's power: its damage a second / 3.75 (a stock plasma rifle ~40 W)
+double energyWatts(const Design& d);
+const char* placeName(const Career& c, const std::string& kind);   // a property kind's name (the neon city has its own)    // an energy weapon's power: its damage a second / 3.75 (a stock plasma rifle ~40 W)
 Property* propertyById(Career& c, int id);
 const Property* propertyById(const Career& c, int id);
 void ensureProperties(Career& c);
@@ -253,6 +254,7 @@ int shopStations(int tier);                // workstations your building has roo
 double shopUpgradeCost(int tier);          // to move up from this tier ($; 0: the biggest)
 const char* shopName(int tier);
 const char* tierName(double reputation);   // how well known you are
+const char* tierName(double reputation, bool neon);   // ...in the neon city's words when neon
 // Your working day plus your staff's, as today's workstations allow (per employee: their hours, and whether their
 // station suits them)
 double workHours(const Career& c);

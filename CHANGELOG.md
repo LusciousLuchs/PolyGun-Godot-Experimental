@@ -8,6 +8,21 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.23-alpha
+
+- **The Neon career has its own world now**, darker and grimier than the gunsmith's:
+  - A new starting shop: a cramped unit on a wet back alley between tall blocks, with stained concrete and steel inside, pipes and cable trays overhead, graffiti, and a roller shutter.
+  - Outside, neon is everywhere: your pink ARMS sign, a noodle bar, a pawn shop, a clinic, a giant ad screen, strings of lights across the alley.
+  - Also on the street: dumpsters, steam, fire escapes, a dead streetlight, a burnt-out car. And it rains.
+  - New customers from the city: street names, dyed hair, dark gear, visors and tinted lenses.
+  - The screens turn magenta and cyan on near-black violet, and your ranks are the city's own, from "Back-alley nobody" up.
+- **Level editor**: a new *neon* surface that glows in its own colour, for signs, screens and lit windows.
+- **Energy weapon sounds, made again from scratch**:
+  - Laser bolts have a sharp crack and a falling zap with an echo; scatter guns sound rougher.
+  - Plasma has a deep thump under a bubbling crackle, and the beam hums and powers down when you let go.
+  - Changing the battery clicks it out and charges the new one up to a ping.
+  - The empty-gun beep is now a soft click and a quiet two-note blip instead of a harsh buzz.
+
 ## 0.9.22-alpha
 
 - **A second career: Neon.** When you start a new career, pick *Gunsmith* or *Neon: energy weapons*. The neon shop opens at night in a neon-lit city and sells the energy weapons from the energy weapon designer.

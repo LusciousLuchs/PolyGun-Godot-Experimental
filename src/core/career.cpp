@@ -528,6 +528,14 @@ double taxRate(const Career& c) {
     return places::FEDERAL_TAX + places::stateTax(st).business;
 }
 double accessoryChance(const Property& p) { return std::min(0.6, 0.18 + 0.06 * std::clamp(p.rating, 0.0, 5.0)); }
+const char* tierName(double r, bool neon) {
+    if (!neon) return tierName(r);
+    return r >= 80 ? "Corp armourer" : r >= 60 ? "City legend" : r >= 35 ? "Known name" : r >= 15 ? "Street tinker" : "Back-alley nobody";
+}
+const char* placeName(const Career& c, const std::string& kind) {
+    if (c.neon()) return kind == "shack" ? "Market stall" : kind == "retail" ? "Arcade shopfront" : kind == "warehouse" ? "Dockside warehouse" : "Back-alley unit";
+    return propertyKind(kind).name;
+}
 const char* tierName(double r) {
     return r >= 80 ? "Defense supplier" : r >= 60 ? "National brand" : r >= 35 ? "Regional maker" : r >= 15 ? "Local gunsmith" : "Garage gunsmith";
 }
@@ -648,7 +656,10 @@ Walkin walkin(Career& c) {
     w.request = want.text; w.hands = want.hands; w.minEnergy = want.minE; w.maxEnergy = want.maxE;
     double e = want.maxE > 0 ? (want.minE + want.maxE) / 2 : std::max(want.minE, 500.0);
     w.budget = std::round(baseValue(e, want.hands == 2, 10) * (1.0 + 0.6 * rnd(c)) / 10) * 10;
-    if (c.neon()) {   // the neon city: what they want in watts and kinds, and no paperwork at all
+    if (c.neon()) {   // the neon city: street names, what they want in watts and kinds, and no paperwork at all
+        static const std::vector<std::string> NF = {"Kaito", "Vex", "Juno", "Rook", "Nyx", "Sable", "Dmitri", "Ines", "Zero", "Mags", "Taro", "Lux", "Cass", "Wren", "Ozzy", "Mei", "Static", "Hex", "Rhea", "Dex"};
+        static const std::vector<std::string> NL = {"Okonkwo", "Vasquez", "Ryker", "Tanaka", "Black", "Morrow", "Silva", "Kade", "Ng", "Volkov", "Chrome", "Ito", "Reyes", "Quill"};
+        w.name = w.idName = pick(c, NF) + " " + pick(c, NL);
         struct NW { const char* text; int hands; double minW, maxW; const char* kind; };
         static const std::vector<NW> N = {
             {"A bolt pistol for the night shift. Nothing too loud.", 1, 15, 45, "bolt"}, {"Something that'll stop a combat drone. Plasma.", 0, 45, 0, "plasma"},
