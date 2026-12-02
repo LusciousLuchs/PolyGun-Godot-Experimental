@@ -1738,10 +1738,13 @@ static void handOffCases(sim::Sim& S) {
     const Cartridge& c = D.breech.cart;
     if (std::getenv("GUNSMITH_CASEDBG")) { static int fr = 0; if (++fr % 60 == 0) for (auto& b : S.bodies) if (b.isCase && !b.gone) std::printf("simcase rs %d idle %.1f at %.0f %.0f %.0f box %.0f..%.0f %.0f..%.0f\n", (int)b.rs, b.idle, b.x * 1000, b.y * 1000, b.z * 1000, x0, x1, y0, y1); }
     for (auto& b : S.bodies) {
-        if (b.gone || !b.isCase || b.rs != sim::RS::Loose || b.idle > 50) continue;
+        if (b.gone || !b.isCase || b.idle >= 99) continue;   // (99+: already handed over, waiting to be tidied)
         double mx = b.x * 1000, my = b.y * 1000, mz = b.z * 1000;
-        bool clear = mx < x0 - 8 || mx > x1 + 8 || my < y0 - 8 || my > y1 + 8 || std::fabs(mz) > 40;
-        if (!clear) continue;
+        // (any case out of the gun goes into the world: one flying free, or come to rest on something in the gun's own
+        // physics, used to stay in the gun's frame and ride along with it, floating beside you)
+        double out = std::max({x0 - mx, mx - x1, y0 - my, my - y1, std::fabs(mz) - 32, 0.0});
+        bool loose = b.rs == sim::RS::Loose || b.rs == sim::RS::Free || b.rs == sim::RS::None;
+        if (!(loose ? out > 8 : out > 60)) continue;
         float zd = (float)(mz * U);
         V3 p = gunToMap({mx, my}, zd);
         double h = 0.01;

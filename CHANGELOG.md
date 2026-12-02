@@ -8,6 +8,10 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.29-alpha
+
+- **Spent cases no longer stick to the gun** on the range: every case that leaves the gun now drops into the world, even one that stopped on part of the gun or flew out at an odd angle.
+
 ## 0.9.28-alpha
 
 - **The game is now called PolyGun.** Your designs, maps, careers and settings stay exactly where they were.
