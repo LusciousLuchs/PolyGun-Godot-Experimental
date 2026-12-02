@@ -1272,12 +1272,18 @@ static void drawSceneImpl(bool gunOnly) {
     int glowChamber = D.bodyIndex(D.breech.chamber);
     if (!building && D.energy.on) glowEnergy = std::clamp((energy::heatPct() - 55) / 70, 0.0, 1.0);
     else if (!building && A.S) glowBarrel = std::clamp((A.S->barrelC - 420) / 380, 0.0, 1.0);
+    std::vector<char> hotPiece;   // a gun's barrel: the chamber part and any Barrel-tool barrels, with all welded to them (as heat::barrel)
+    if (glowBarrel > 0) {
+        hotPiece.assign(D.bodies.size(), 0);
+        auto take = [&](int k) { for (int w : weldedWith(D, k)) if (w >= 0 && w < (int)hotPiece.size()) hotPiece[w] = 1; };
+        if (glowChamber >= 0) take(glowChamber);
+        for (int k = 0; k < (int)D.bodies.size(); k++) if (D.bodies[k].barrel.on) take(k);
+    }
     auto glowOf = [&](int i) -> double {
         if (glowBarrel <= 0 && glowEnergy <= 0) return 0;
         const BodyDef& b = D.bodies[i];
-        bool core = i == glowChamber || (glowChamber >= 0 && !b.weld.empty() && b.weld == D.bodies[glowChamber].weld && (glowBarrel > 0 || b.material != "polymer"));
         if (glowEnergy > 0) return i == glowChamber || b.magnet || b.heatSink ? glowEnergy : 0;
-        return core ? glowBarrel : 0;
+        return i < (int)hotPiece.size() && hotPiece[i] ? glowBarrel : 0;
     };
     // opaque parts
     for (auto& r : list) {

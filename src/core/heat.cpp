@@ -120,14 +120,25 @@ Barrel barrel(const Design& d) {
     Barrel o;
     int ci = d.bodyIndex(d.breech.chamber);
     if (ci < 0) return o;
-    const BodyDef& c = d.bodies[ci];
+    // the barrel: the chamber part and any Barrel-tool barrels, and everything welded to them (0.9.26, the owner's:
+    // "welded parts to the barrel should heat up and add heat sink capacity")
+    std::vector<char> in(d.bodies.size(), 0);
+    auto take = [&](int i) { for (int k : weldedWith(d, i)) if (k >= 0 && k < (int)in.size()) in[k] = 1; };
+    take(ci);
+    for (int i = 0; i < (int)d.bodies.size(); i++) if (d.bodies[i].barrel.on) take(i);
     double cap = 0, area = 0;
-    for (auto& b : d.bodies)
-        if (&b == &c || (!c.weld.empty() && b.weld == c.weld)) { double m = partMassKg(b); o.massKg += m; cap += m * matHeat(b.material).cp; area += shed(b); }
-    cap = std::max(cap, 0.25 * 460.0);   // (heat spreads into the rest of the gun too: never less than a quarter kilo of steel)
+    for (int i = 0; i < (int)d.bodies.size(); i++) {
+        if (!in[i]) continue;
+        const BodyDef& b = d.bodies[i];
+        double m = partMassKg(b);
+        o.massKg += m; cap += m * matHeat(b.material).cp; area += shed(b);
+    }
+    // (heat also leaks into the rest of the gun: a little steel's worth on top. It used to be a floor of a quarter
+    // kilo, which hid anything welded on until the piece passed it)
+    cap += 0.12 * 460.0;
     o.perShot = 0.8 * d.breech.cart.energy() / cap;   // (a share of the powder's heat, about the bullet's energy)
     o.cool = SHED_G * area / cap;
-    o.cool = std::clamp(o.cool, 0.002, 0.05);
+    o.cool = std::clamp(o.cool, 0.002, 0.2);
     return o;
 }
 }  // namespace heat

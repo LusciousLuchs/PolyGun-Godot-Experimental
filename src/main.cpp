@@ -636,6 +636,22 @@ int main(int argc, char** argv) {
             } else b.carves[0].w += 0.3;
         }
 
+        if (std::getenv("GUNSMITH_WELDFIN") && frame == 2) {   // (screenshots) cooling fins welded on top of the barrel's front
+            int ci = A.design.bodyIndex(A.design.breech.chamber);
+            if (ci >= 0) {
+                double x1 = -1e9, y0 = 1e9;
+                for (auto& p : A.design.bodies[ci].pts) { x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); }
+                for (int k = 0; k < 5; k++) {
+                    BodyDef fin; fin.id = "fin" + std::to_string(k); fin.name = "Cooling fin"; fin.material = "aluminum"; fin.heatSink = true; fin.color = "#9aa0a8";
+                    fin.thick = 16; fin.z = A.design.bodies[ci].z;
+                    double x = x1 - 30 - k * 9;
+                    fin.pts = {{x - 3, y0 - 9}, {x, y0 - 9}, {x, y0 + 0.5}, {x - 3, y0 + 0.5}};
+                    A.design.bodies.push_back(fin);
+                    weldParts(A.design, A.design.bodies[ci].id, fin.id);
+                }
+                commit();
+            }
+        }
         if (const char* e = std::getenv("GUNSMITH_CUTSTEPS"); e && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()) {
             // (tests) a cut added every 15 frames from frame 10, as a player would, and every slow frame printed
             static double last = GetTime();

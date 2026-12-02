@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.26-alpha
+
+- **Parts welded to a barrel share its heat**: anything welded to the barrel (fins, a shroud, a heavy block) warms up with it, soaks up heat and sheds it. Tick *Heat sink* on welded fins to shed three times as much. Small parts welded to a light pistol barrel used to make no difference; now every part counts.
+- **They glow with it too**: from about 420 °C the barrel and everything welded to it glow dull red, then orange.
+
 ## 0.9.25-alpha
 
 - **Size labels switch**: a new ruler button on the designer's top bar hides or shows the Length, Height, Thick and Across labels beside a selected part, for when they get in the way of the arrows or a face. They're still there when you switch them back on, and the game remembers your choice.

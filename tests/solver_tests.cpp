@@ -2244,6 +2244,21 @@ static void heatTests() {
         CHECK(m0 == 0 && !C->barrelRuined, "under 500 C it fires every time");
         Design f = d; f.bodies[f.bodyIndex(f.breech.chamber)].heatSink = true;
         CHECK(heat::barrel(f).cool > hb2.cool, "a heat sink on the barrel cools it faster");
+        {   // a block of fins welded to the barrel: it soaks up heat (each shot warms it less) and sheds more
+            Design w = d;
+            int ci = w.bodyIndex(w.breech.chamber);
+            BodyDef fin; fin.id = "fin"; fin.name = "Fins"; fin.material = "aluminum"; fin.heatSink = true; fin.thick = 12; fin.z = 0;
+            double x0 = 1e9, y0 = 1e9; for (auto& p : w.bodies[ci].pts) { x0 = std::min(x0, p.x); y0 = std::min(y0, p.y); }
+            fin.pts = {{x0, y0 - 8}, {x0 + 30, y0 - 8}, {x0 + 30, y0}, {x0, y0}};
+            w.bodies.push_back(fin);
+            heat::Barrel loose = heat::barrel(w);
+            weldParts(w, w.bodies[ci].id, "fin");
+            heat::Barrel welded = heat::barrel(w);
+            std::printf("  barrel %.3f kg: %.2f C a shot, sheds %.4f/s; loose fins the same; welded fins: %.3f kg, %.2f C a shot, %.4f/s\n",
+                        hb2.massKg, hb2.perShot, hb2.cool, welded.massKg, welded.perShot, welded.cool);
+            CHECK(std::fabs(loose.perShot - hb2.perShot) < 1e-9, "fins not welded on do nothing for the barrel");
+            CHECK(welded.massKg > hb2.massKg && welded.perShot < hb2.perShot && welded.cool > hb2.cool, "fins welded to the barrel take its heat and shed it");
+        }
         Design t30 = d; sim::ReliabilityOptions o; o.rounds = 30;
         auto R = sim::runReliability(t30, o);
         CHECK(R.jams == 0, "thirty rounds through a pistol is nothing to its barrel: no overheating");
