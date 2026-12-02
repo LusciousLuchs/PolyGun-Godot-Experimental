@@ -426,6 +426,9 @@ void toolbar() {
             if (iconButton(ICON_FA_MAXIMIZE, "Scale: a box round the selected part. Drag a corner to make it bigger or smaller (Shift: stretch freely),\nor an edge to stretch it one way. Ctrl scales about its middle. Pins, slots and springs on it go with it.\nOr type exact sizes in its panel. With corners picked, only those corners are scaled.", sc)) { A.tool = Tool::Scale; A.rotateMode = false; }
             tutAnchor("tool:Scale");
             ImGui::SameLine(0, 8);
+            if (iconButton(ICON_FA_RULER_COMBINED, CFG.sizeLabels ? "Size labels: on. A selected part shows its Length, Height, Thick and Across;\nclick one to type its size. Click to hide them (when they're in the way)."
+                                                                 : "Size labels: off. Click to show a selected part's sizes beside it again.", CFG.sizeLabels)) { CFG.sizeLabels = !CFG.sizeLabels; saveSettings(); }
+            ImGui::SameLine();
             if (iconButton(ICON_FA_ARROWS_TO_CIRCLE, CFG.editArrows ? "Move arrows: on. Picked corners and 3D vertices get red, green and blue arrows;\ndrag one to slide them that way only. Click to switch them off."
                                                                  : "Move arrows: off. Click to show arrows on picked corners and 3D vertices.", CFG.editArrows)) { CFG.editArrows = !CFG.editArrows; saveSettings(); }
         }

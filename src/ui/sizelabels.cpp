@@ -55,6 +55,7 @@ bool label(int which, Vector2 at, const char* name, double mm) {
 
 void sizeLabels() {
     if (A.mode != Mode::Build || A.benchOnly || A.screen != Screen::Workshop) return;
+    if (!CFG.sizeLabels) { gEdit = -1; return; }   // (switched off on the toolbar)
     if (A.tool != Tool::Faces && A.tool != Tool::Select) { gEdit = -1; return; }
     if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)A.design.bodies.size() || facesActive() || A.dragKind != 0) { gEdit = -1; return; }
     if (gEdit >= 0 && gEditPart != A.sel.idx) gEdit = -1;

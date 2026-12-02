@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.25-alpha
+
+- **Size labels switch**: a new ruler button on the designer's top bar hides or shows the Length, Height, Thick and Across labels beside a selected part, for when they get in the way of the arrows or a face. They're still there when you switch them back on, and the game remembers your choice.
+- Fixed: after you resized or moved a part, its old edge lines could stay drawn where it used to be.
+
 ## 0.9.24-alpha
 
 - **Heat**: every weapon now heats up as you fire it.
