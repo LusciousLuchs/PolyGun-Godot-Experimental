@@ -27,8 +27,8 @@ APPS="$DATA/applications"
 ICONS="$DATA/icons/hicolor/256x256/apps"
 
 say() { printf '%s\n' "$*" >&2; }
-need() { command -v "$1" >/dev/null 2>&1 || { say "Gunsmith3D needs '$1' (install it with your package manager)."; exit 1; }; }
-notify() { command -v notify-send >/dev/null 2>&1 && notify-send -a Gunsmith3D "Gunsmith3D" "$1" 2>/dev/null || true; say "$1"; }
+need() { command -v "$1" >/dev/null 2>&1 || { say "PolyGun needs '$1' (install it with your package manager)."; exit 1; }; }
+notify() { command -v notify-send >/dev/null 2>&1 && notify-send -a PolyGun "PolyGun" "$1" 2>/dev/null || true; say "$1"; }
 installed() { cat "$DIR/VERSION" 2>/dev/null || echo ""; }
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sed 's/-.*//' | sort -V | tail -n1)" = "$(printf '%s' "$1" | sed 's/-.*//')" ]; }
 
@@ -50,7 +50,7 @@ fetch() {
     local repo="$1" tag="$2" tmp
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' RETURN
-    say "Downloading Gunsmith3D ${tag#v}..."
+    say "Downloading PolyGun ${tag#v}..."
     curl -fL --progress-bar -o "$tmp/g.tar.gz" "$WEB/$repo/releases/download/$tag/$ASSET"
     tar -xzf "$tmp/g.tar.gz" -C "$tmp"
     local src="$tmp/Gunsmith3D"
@@ -76,13 +76,13 @@ EOF
     cat > "$APPS/gunsmith3d.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Gunsmith3D
+Name=PolyGun
 Comment=Design firearm mechanisms part by part, then test and shoot them
 Exec=$BIN/gunsmith3d
 Icon=gunsmith3d
 Terminal=false
 Categories=Game;Simulation;
-StartupWMClass=Gunsmith3D $(installed)
+StartupWMClass=PolyGun $(installed)
 EOF
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 }
@@ -108,16 +108,16 @@ case "${1:-}" in
     found=$(latest) || { say "Couldn't reach GitHub (offline?)."; exit 1; }
     repo=${found% *}; tag=${found#* }
     if newer "${tag#v}" "$(installed)"; then fetch "$repo" "$tag"; links; say "Updated to ${tag#v}."
-    else say "Gunsmith3D $(installed) is the newest."; fi
+    else say "PolyGun $(installed) is the newest."; fi
     ;;
 --uninstall)
     rm -rf "$DIR" "$BIN/gunsmith3d" "$APPS/gunsmith3d.desktop" "$ICONS/gunsmith3d.png"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" >/dev/null 2>&1 || true
-    say "Gunsmith3D is uninstalled. Your designs, maps and settings are still in Documents/OAB Foundry/Gunsmith."
+    say "PolyGun is uninstalled. Your designs, maps and settings are still in Documents/OAB Foundry/Gunsmith."
     ;;
 ""|--install)
     need curl; need tar
-    [ "$(uname -m)" = "x86_64" ] || { say "Gunsmith3D's Linux build is for 64-bit PCs (x86_64) only."; exit 1; }
+    [ "$(uname -m)" = "x86_64" ] || { say "PolyGun's Linux build is for 64-bit PCs (x86_64) only."; exit 1; }
     if [ -n "${GUNSMITH_FROM:-}" ]; then   # (testing) install from a package on disk
         tmp=$(mktemp -d); tar -xzf "$GUNSMITH_FROM" -C "$tmp"; mkdir -p "$DIR"
         if [ -d "$tmp/Gunsmith3D/user" ]; then mkdir -p "$DIR/user"; cp -rn "$tmp/Gunsmith3D/user/." "$DIR/user/"; rm -rf "$tmp/Gunsmith3D/user"; fi
@@ -129,7 +129,7 @@ case "${1:-}" in
     fi
     links
     say ""
-    say "Gunsmith3D $(installed) is installed. Start it from your app menu, or type: gunsmith3d"
+    say "PolyGun $(installed) is installed. Start it from your app menu, or type: gunsmith3d"
     case ":$PATH:" in *":$BIN:"*) ;; *) say "(If the command isn't found, add $BIN to your PATH, or log out and back in.)";; esac
     ;;
 *)

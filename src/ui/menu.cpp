@@ -261,7 +261,7 @@ static bool forcedUpdateScreen() {
     ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     ImGui::GetWindowDrawList()->AddRectFilled(wp, {wp.x + 4 * S(), wp.y + ws.y}, IM_COL32(238, 122, 32, 255));
     ImGui::PushFont(gFontBold, 20.0f);
-    ImGui::TextUnformatted(checking ? "Checking for updates" : "Updating Gunsmith 3D");
+    ImGui::TextUnformatted(checking ? "Checking for updates" : "Updating PolyGun");
     ImGui::PopFont();
     if (checking) ImGui::TextDisabled("One moment...");
     else if (u.state == update::State::Downloading) ImGui::Text("Downloading %s...", u.latest.c_str());
@@ -307,14 +307,19 @@ void mainMenu() {
     ImGui::Begin("##menu", nullptr, PLAIN | ImGuiWindowFlags_NoBringToFrontOnFocus);
     float x = 44 * S();
     {   // the logo
-        Texture2D logo = artTexture(Art::MenuLogo);
+        Texture2D logo = TITLE_ART_IS_POLYGUN ? artTexture(Art::MenuLogo) : Texture2D{};   // (the old Gunsmith 3D plate: words until the new one is in)
         float lw = 400 * S(), lh = logo.id ? lw * logo.height / logo.width : 0;
         float ly = std::max(16 * S(), std::min(H * 0.05f, H - (lh + 14 * 50 * S() + 90 * S())));
         if (logo.id) ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)logo.id, {x, ly}, {x + lw, ly + lh});
         else {
             ImGui::SetCursorPos({x, ly});
-            ImGui::PushFont(gFontBold, 46.0f); ImGui::TextUnformatted("GUNSMITH 3D"); ImGui::PopFont();
-            lh = 60 * S();
+            ImGui::PushFont(gFontBold, 54.0f);
+            ImGui::TextUnformatted("POLY"); ImGui::SameLine(0, 0);
+            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(238, 122, 32, 255)); ImGui::TextUnformatted("GUN"); ImGui::PopStyleColor();
+            ImGui::PopFont();
+            ImGui::SetCursorPos({x + 4 * S(), ly + 62 * S()});
+            ImGui::PushFont(gFontBold, 18.0f); ImGui::TextDisabled("B U I L D   A N D   S H O O T"); ImGui::PopFont();
+            lh = 92 * S();
         }
         float sy = ly + lh + 10 * S();
         ImGui::GetWindowDrawList()->AddLine({x + 20 * S(), sy}, {x + 380 * S(), sy}, IM_COL32(255, 255, 255, 40), 1.0f);
@@ -351,7 +356,7 @@ void mainMenu() {
     if (menuItem(ICON_FA_POWER_OFF, "Quit")) A.quit = true;
     ImGui::EndGroup();
     ImGui::SetCursorPos({x, H - 34 * S()});
-    ImGui::TextDisabled("Gunsmith 3D  v%s", version::text());
+    ImGui::TextDisabled("PolyGun  v%s", version::text());
     if (devBuild()) { ImGui::SameLine(); ImGui::TextColored({1, 0.75f, 0.3f, 1}, "  DEVELOPER TOOLS ON"); }
     {   // only when an update couldn't be fetched (offline): say so, and offer another go
         update::Status u = update::status();
@@ -684,7 +689,7 @@ void interfacePage() {
     ImGui::SeparatorText("Look");
     row("Hover help", "In the designer, when the mouse rests a moment, a line by it says what a click or a drag will do there.");
     if (ImGui::Checkbox("##hoverhelp", &CFG.hoverHelp)) saveSettings();
-    row("Title splash", "The Gunsmith 3D picture when the game starts (after the studio's). A key or a click skips it.");
+    row("Title splash", "The PolyGun picture when the game starts (after the studio's). A key or a click skips it.");
     if (ImGui::Checkbox("##titlesplash", &CFG.titleSplash)) saveSettings();
     row("Main menu background", "The workshop picture, or your last gun turning in 3D.");
     {
@@ -800,7 +805,7 @@ void filesPage() {
     };
     if (ImGui::Button("Use another folder...")) {
         std::string f;
-        if (pickFolder(f, "Choose the folder for your Gunsmith3D files")) useFolder(f);
+        if (pickFolder(f, "Choose the folder for your PolyGun files")) useFolder(f);
         else if (documentsFolder().empty()) msg = "Type the folder below and press Use it.";
     }
     if (tipHover()) ImGui::SetTooltip("Pick any folder (another drive, a cloud-synced folder). Your files are copied there,\nnothing in either folder is overwritten, and the game uses it from then on.");

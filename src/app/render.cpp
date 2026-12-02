@@ -1160,6 +1160,7 @@ void drawDesignModel(const std::string& key, const Design& d, Matrix M) {
 }
 static float gOpticAlpha = 1;   // the optic you're aiming through fades (you look through it, not at it)
 void setOpticSeeThrough(float alpha) { gOpticAlpha = alpha; }
+float gTripodFold = 1;
 void drawAttachments(const std::vector<RB>& list) {
     auto delta = [&](const std::string& carrier) {   // a part it rides on that has moved (a slide with a rail): with it
         int bi = A.design.bodyIndex(carrier);
@@ -1170,8 +1171,15 @@ void drawAttachments(const std::vector<RB>& list) {
         }
         return MatrixIdentity();
     };
-    for (auto& it : A.fitItems)
-        drawAttachment(it.file, it.att, MatrixMultiply(fitMatrix(it), delta(fitCarrier(it))), it.att.attach.job == "optic" ? gOpticAlpha : 1.f, Color{0, 0, 0, 0});
+    for (auto& it : A.fitItems) {
+        Matrix fold = MatrixIdentity();
+        if (it.att.attach.job == "tripod" && gTripodFold < 0.999f) {   // (0.9.28) the legs folded up toward its mount while carried
+            const auto& at = it.att.attach;
+            Vector3 sp{(float)at.at.x * U, -(float)at.at.y * U, (float)at.atZ * U};
+            fold = MatrixMultiply(MatrixMultiply(MatrixTranslate(-sp.x, -sp.y, -sp.z), MatrixScale(1, gTripodFold, 1)), MatrixTranslate(sp.x, sp.y, sp.z));
+        }
+        drawAttachment(it.file, it.att, MatrixMultiply(fold, MatrixMultiply(fitMatrix(it), delta(fitCarrier(it)))), it.att.attach.job == "optic" ? gOpticAlpha : 1.f, Color{0, 0, 0, 0});
+    }
     if (A.fitting && !A.fitPick.empty() && A.fitHover.on) {   // where the one being placed would go: green if it can, red if not
         auto ss = fit::sites(A.design, A.fitItems);
         if (A.fitHover.site >= 0 && A.fitHover.site < (int)ss.size()) {
@@ -1303,7 +1311,10 @@ static void drawSceneImpl(bool gunOnly) {
                  D.bodies[r.tmpl].weld == D.bodies[A.sel.idx].weld) c = shade(c, 1.07f);  // the rest of its welded piece
         if (!building && r.sb && r.sb == A.hover) c = shade(c, 1.18f);
         setSurfaceFor(D.bodies[r.tmpl].material);
-        if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, c, userTexture(D.bodies[r.tmpl].texture));
+        if (D.bodies[r.tmpl].glows && !gDepthPrepass) {   // (0.9.28) tritium, glow paint: its own light, the same by day or night
+            unsigned gc = D.bodies[r.tmpl].glowColor;
+            drawMeshUnlit(A.meshes[r.tmpl].mesh, r.M, Color{(unsigned char)(gc >> 24), (unsigned char)(gc >> 16), (unsigned char)(gc >> 8), 255});
+        } else if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, c, userTexture(D.bodies[r.tmpl].texture));
         else drawMesh(A.meshes[r.tmpl].mesh, r.M, c);
         if (g > 0) setGlow({0, 0, 0}, 1, 0);
     }
@@ -1518,12 +1529,35 @@ static void drawSceneImpl(bool gunOnly) {
         float k = A.flash / 0.12f;
         if (A.design.energy.on) {   // an energy weapon's muzzle glows its shots' colour
             Color c = energy::colorOf(A.design);
-            DrawSphere(Vector3Add(m, Vector3Scale(ax, 1.0f)), 1.6f * k + 0.5f, Color{(unsigned char)(170 + c.r / 3), (unsigned char)(170 + c.g / 3), (unsigned char)(170 + c.b / 3), 220});
-            DrawSphere(Vector3Add(m, Vector3Scale(ax, 2.2f)), 2.4f * k + 0.4f, Color{c.r, c.g, c.b, 120});
-        } else {
-        DrawSphere(Vector3Add(m, Vector3Scale(ax, 1.4f)), 1.4f * k + 0.4f, Color{255, 236, 170, 230});
-        DrawSphere(Vector3Add(m, Vector3Scale(ax, 3.0f)), 1.0f * k + 0.3f, Color{255, 170, 60, 200});
-        DrawSphere(Vector3Add(m, Vector3Scale(ax, 4.6f)), 0.6f * k + 0.2f, Color{255, 120, 40, 160});
+            BeginBlendMode(BLEND_ADDITIVE);
+            rlDisableDepthMask();
+            DrawSphere(Vector3Add(m, Vector3Scale(ax, 1.0f)), 1.6f * k + 0.5f, Color{(unsigned char)(170 + c.r / 3), (unsigned char)(170 + c.g / 3), (unsigned char)(170 + c.b / 3), 230});
+            DrawSphere(Vector3Add(m, Vector3Scale(ax, 2.2f)), 2.8f * k + 0.6f, Color{c.r, c.g, c.b, 110});
+            DrawSphere(Vector3Add(m, Vector3Scale(ax, 2.2f)), 5.5f * k + 1.2f, Color{c.r, c.g, c.b, 35});
+            rlEnableDepthMask();
+            EndBlendMode();
+        } else {   // (0.9.28, the owner's "more glow"): added light, not paint: a white-hot core, a flame cone, petals of fire
+            // round it at a new angle each shot, and a wide soft halo; bigger for a stronger round
+            k = std::min(1.f, A.flash / 0.08f);
+            float e = (float)std::clamp(std::sqrt(std::max(1.0, br.cart.energy()) / 500.0), 0.7, 2.2);
+            unsigned seed = (unsigned)(A.S ? A.S->shots : 0) * 2654435761u;
+            float spin = (float)((seed >> 8) % 1000) / 1000.f * 6.2832f;
+            Vector3 p1 = Vector3Normalize(Vector3CrossProduct(ax, {0, 0, 1})), p2 = Vector3CrossProduct(ax, p1);
+            BeginBlendMode(BLEND_ADDITIVE);
+            rlDisableDepthMask();
+            DrawSphere(Vector3Add(m, Vector3Scale(ax, 1.2f * e)), (1.3f * k + 0.4f) * e, Color{255, 240, 200, 255});
+            DrawCylinderEx(m, Vector3Add(m, Vector3Scale(ax, (7.f * k + 1.5f) * e)), (1.3f * k + 0.3f) * e, 0.15f, 12, Color{255, 170, 70, 190});
+            for (int q = 0; q < 4; q++) {
+                float a = spin + q * 1.5708f;
+                Vector3 side = Vector3Add(Vector3Scale(p1, std::cos(a)), Vector3Scale(p2, std::sin(a)));
+                Vector3 tip = Vector3Add(m, Vector3Scale(Vector3Add(Vector3Scale(ax, 0.8f), Vector3Scale(side, 0.6f)), (3.6f * k + 0.6f) * e));
+                DrawCylinderEx(Vector3Add(m, Vector3Scale(ax, 0.5f * e)), tip, 0.45f * k * e + 0.1f, 0.05f, 8, Color{255, 140, 50, 150});
+            }
+            const float rs[5] = {2.0f, 3.0f, 4.2f, 5.4f, 6.8f};   // (layers of halo, each fainter, so it fades softly)
+            const unsigned char as[5] = {48, 30, 20, 13, 8};
+            for (int q = 0; q < 5; q++) DrawSphere(Vector3Add(m, Vector3Scale(ax, 2.5f * e)), (rs[q] * k + 0.3f * (q + 1)) * e, Color{255, (unsigned char)(130 - q * 8), 40, as[q]});
+            rlEnableDepthMask();
+            EndBlendMode();
         }
     }
 }

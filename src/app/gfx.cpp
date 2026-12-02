@@ -174,6 +174,11 @@ void drawMesh(const Mesh& m, Matrix M, Color c, float alpha) {
     G.mat.maps[MATERIAL_MAP_DIFFUSE].color = Color{c.r, c.g, c.b, (unsigned char)(255 * alpha)};
     DrawMesh(m, G.mat, M);
 }
+void drawMeshUnlit(const Mesh& m, Matrix M, Color c) {   // its own colour, no lighting (it glows)
+    static Material mat = LoadMaterialDefault();
+    mat.maps[MATERIAL_MAP_DIFFUSE].color = c;
+    DrawMesh(m, mat, M);
+}
 void drawMeshTex(const Mesh& m, Matrix M, Color c, Texture2D tex, float alpha) {
     Texture2D was = G.mat.maps[MATERIAL_MAP_DIFFUSE].texture;
     if (tex.id) G.mat.maps[MATERIAL_MAP_DIFFUSE].texture = tex;

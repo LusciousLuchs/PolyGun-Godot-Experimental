@@ -5,6 +5,7 @@
 
 enum class Q { Length, BulletMass, PartMass, Velocity, Energy, Force, SpringRate, Pressure, Distance, Impulse, Damping };
 
+const char* metricLenName(int i);         // "mm", "cm", "dm", "m", or "auto" (4: by size)
 double toDisp(Q q, double v);              // stored value -> shown value
 double fromDisp(Q q, double v);            // shown value -> stored value
 const char* unitOf(Q q);                   // "mm" or "in", "g" or "gr" ...

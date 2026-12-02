@@ -11,6 +11,7 @@ void markEdit();
 // the owner's artwork (ui/art.cpp)
 enum class Art { TitleSplash, MenuBackground, MenuLogo };
 Texture2D artTexture(Art a);
+constexpr bool TITLE_ART_IS_POLYGUN = false;   // (true once assets/logo has the PolyGun title splash and menu logo)
 void setGameIcon();
 void drawCover(ImDrawList* dl, Texture2D t, ImVec2 a, ImVec2 b, float alignX, ImU32 tint = IM_COL32_WHITE);
 bool inputText(const char* label, std::string& s);

@@ -18,11 +18,12 @@ Target amd64-unicode   ; (the game is 64-bit only)
   !define OUT "Gunsmith3D-Setup.exe"
 !endif
 
-!define APP "Gunsmith3D"
+!define APP "Gunsmith3D"   ; (folder names: kept so updates find the game)
+!define NAME "PolyGun"
 !define PUBLISHER "OAB Foundry"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gunsmith3D"
 
-Name "${APP}"
+Name "${NAME}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
@@ -30,9 +31,9 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "${PUBLISHER}"
 VIProductVersion "${VERNUM}"
-VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
-VIAddVersionKey "FileDescription" "${APP} installer"
+VIAddVersionKey "FileDescription" "${NAME} installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 The One Armed Bandit"
@@ -40,10 +41,10 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 The One Armed Bandit"
 !define MUI_ICON "${STAGE}\gunsmith3d.ico"
 !define MUI_UNICON "${STAGE}\gunsmith3d.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Install ${APP} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "This puts ${APP} on your computer with a Start menu entry.$\r$\n$\r$\nNo administrator rights are needed. The game keeps itself up to date after this.$\r$\n$\r$\nYour designs, maps and settings are kept in Documents\OAB Foundry\Gunsmith: installing, updating or uninstalling never touches them."
+!define MUI_WELCOMEPAGE_TITLE "Install ${NAME} ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "This puts ${NAME} on your computer with a Start menu entry.$\r$\n$\r$\nNo administrator rights are needed. The game keeps itself up to date after this.$\r$\n$\r$\nYour designs, maps and settings are kept in Documents\OAB Foundry\Gunsmith: installing, updating or uninstalling never touches them."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\gunsmith3d.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Play ${APP} now"
+!define MUI_FINISHPAGE_RUN_TEXT "Play ${NAME} now"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -54,7 +55,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 The One Armed Bandit"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-Section "${APP} (required)" SecGame
+Section "${NAME} (required)" SecGame
   SectionIn RO
   SetOutPath "$INSTDIR"
   SetOverwrite on
@@ -74,11 +75,13 @@ Section "${APP} (required)" SecGame
   Delete "$INSTDIR\gunsmith3d.old.exe"
 
   CreateDirectory "$SMPROGRAMS\${PUBLISHER}"
-  CreateShortcut "$SMPROGRAMS\${PUBLISHER}\${APP}.lnk" "$INSTDIR\gunsmith3d.exe" "" "$INSTDIR\gunsmith3d.ico"
-  CreateShortcut "$SMPROGRAMS\${PUBLISHER}\Uninstall ${APP}.lnk" "$INSTDIR\uninstall.exe"
+  Delete "$SMPROGRAMS\${PUBLISHER}\${APP}.lnk"
+  Delete "$SMPROGRAMS\${PUBLISHER}\Uninstall ${APP}.lnk"
+  CreateShortcut "$SMPROGRAMS\${PUBLISHER}\${NAME}.lnk" "$INSTDIR\gunsmith3d.exe" "" "$INSTDIR\gunsmith3d.ico"
+  CreateShortcut "$SMPROGRAMS\${PUBLISHER}\Uninstall ${NAME}.lnk" "$INSTDIR\uninstall.exe"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\gunsmith3d.ico"
@@ -91,7 +94,8 @@ Section "${APP} (required)" SecGame
 SectionEnd
 
 Section "Desktop shortcut" SecDesktop
-  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\gunsmith3d.exe" "" "$INSTDIR\gunsmith3d.ico"
+  Delete "$DESKTOP\${APP}.lnk"
+  CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\gunsmith3d.exe" "" "$INSTDIR\gunsmith3d.ico"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
@@ -114,6 +118,9 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${PUBLISHER}\${APP}.lnk"
   Delete "$SMPROGRAMS\${PUBLISHER}\Uninstall ${APP}.lnk"
+  Delete "$SMPROGRAMS\${PUBLISHER}\${NAME}.lnk"
+  Delete "$SMPROGRAMS\${PUBLISHER}\Uninstall ${NAME}.lnk"
+  Delete "$DESKTOP\${NAME}.lnk"
   RMDir "$SMPROGRAMS\${PUBLISHER}"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"

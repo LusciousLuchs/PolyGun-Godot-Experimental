@@ -47,6 +47,18 @@
 #include <fstream>
 #include <sstream>
 
+// (screenshots) GUNSMITH_GLOWSIGHTS: three glowing sight dots on top of the gun, a front post and two rear dots
+static void glowSightsForShots(Design& d) {
+    if (!std::getenv("GUNSMITH_GLOWSIGHTS")) return;
+    double x0 = 1e9, x1 = -1e9, top = 1e9;
+    for (auto& b : d.bodies) if (!b.magazine) for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); top = std::min(top, p.y); }
+    auto dot = [&](const char* id, double x, double z) {
+        BodyDef b; b.id = id; b.name = "Sight dot"; b.fixed = true; b.thick = 2.4; b.z = z; b.glows = true; b.glowLight = 0.8;
+        b.pts = {{x - 1.2, top - 2.4}, {x + 1.2, top - 2.4}, {x + 1.2, top + 0.2}, {x - 1.2, top + 0.2}};
+        d.bodies.push_back(b);
+    };
+    dot("glow_front", x1 - 8, 0); dot("glow_rear_l", x0 + 12, -3.2); dot("glow_rear_r", x0 + 12, 3.2);
+}
 int main(int argc, char** argv) {
     installCrashHandler();
     // command-line options for automated screenshots
@@ -72,9 +84,9 @@ int main(int argc, char** argv) {
     int magCapArg = 0; double magCurveArg = -999; std::string cartArg;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
-        if (a == "--version" || a == "-v") { std::printf("Gunsmith3D %s\n", version::full()); return 0; }
+        if (a == "--version" || a == "-v") { std::printf("PolyGun %s\n", version::full()); return 0; }
         if (a == "--help" || a == "-h") {
-            std::printf("Gunsmith3D %s\n\nUsage: gunsmith3d [options]\n"
+            std::printf("PolyGun %s\n\nUsage: gunsmith3d [options]\n"
                         "  --preset NAME   go straight to the designer with an example (blowback, tilting, boltaction, single, longrecoil, blank)\n"
                         "  --test          go straight to the test bench\n"
                         "  --side          start in side view\n"
@@ -136,7 +148,7 @@ int main(int argc, char** argv) {
 
 #if defined(__linux__)
     if (!std::getenv("WAYLAND_DISPLAY") && !std::getenv("DISPLAY")) {  // raylib would crash opening a window with no display
-        std::fprintf(stderr, "Gunsmith3D needs a desktop session to run (no Wayland or X11 display found).\n");
+        std::fprintf(stderr, "PolyGun needs a desktop session to run (no Wayland or X11 display found).\n");
         return 1;
     }
 #endif
@@ -154,6 +166,7 @@ int main(int argc, char** argv) {
     setupUserFolders();  // (and files moved over from where older versions kept them)
     scanUserTextures();
     if (frames && !useSettings) CFG = Settings();  // automated screenshots use the defaults unless told otherwise
+    if (const char* e = std::getenv("GUNSMITH_METRIC")) CFG.metricLen = std::clamp(std::atoi(e), 0, 4);   // (screenshots)
     if (const char* u = std::getenv("GUNSMITH_MAPUNIT")) CFG.mapUnit = std::clamp(std::atoi(u), 0, 4);   // (screenshots) the Level editor's unit
 #if defined(GUNSMITH_BGFX)
     rlBgfxPrefer(CFG.renderer);   // (Vulkan, DirectX 12 or OpenGL: Settings > Display)
@@ -162,9 +175,9 @@ int main(int argc, char** argv) {
     SetConfigFlags(flags);
     if (perfArg) CFG.perfOverlay = 2;
     installLogCapture();   // (keeps the graphics driver's report for the About window)
-    InitWindow(CFG.resW, CFG.resH, (std::string("Gunsmith3D ") + version::text()).c_str());
+    InitWindow(CFG.resW, CFG.resH, (std::string("PolyGun ") + version::text()).c_str());
     if (!IsWindowReady()) {  // no display (e.g. started over SSH): say so instead of crashing
-        std::fprintf(stderr, "Gunsmith3D could not open a window. Start it from a desktop session (Wayland or X11).\n");
+        std::fprintf(stderr, "PolyGun could not open a window. Start it from a desktop session (Wayland or X11).\n");
         return 1;
     }
     SetWindowMinSize(960, 600);
@@ -192,6 +205,16 @@ int main(int argc, char** argv) {
             int bi = A.design.bodyIndex(id);
             if (bi >= 0) A.design.bodies[bi].counter = true;
             id.clear();
+        }
+    }
+    glowSightsForShots(A.design);
+    if (const char* c = std::getenv("GUNSMITH_CNTLOOK")) {   // (screenshots) every counter's look: "show,face,turn,label,panel,lowAt"
+        char sh[16] = "", fa[16] = "", lb[24] = ""; int tu = 0, pa = 0, lo = 25;
+        std::sscanf(c, "%15[^,],%15[^,],%d,%23[^,],%d,%d", sh, fa, &tu, lb, &pa, &lo);
+        for (auto& b : A.design.bodies) if (b.counter) {
+            if (*sh) b.cnt.show = sh;
+            if (*fa) b.cnt.face = fa;
+            b.cnt.turn = tu; if (std::string(lb) != "-") b.cnt.label = lb; b.cnt.panel = pa != 0; b.cnt.lowAt = lo;
         }
     }
     A.lastSnap = designToJson(A.design);
@@ -389,6 +412,7 @@ int main(int argc, char** argv) {
         Design rd = loadPreset(rangeArg);
         std::ifstream rin(rangeArg);
         if (rin) { std::stringstream ss; ss << rin.rdbuf(); designFromJson(ss.str(), rd); }
+        glowSightsForShots(rd);
         gmap::Map rm = gmap::builtinRange();
         if (const char* mf = std::getenv("GUNSMITH_RANGEMAP")) {   // (screenshots) a map file instead of the practice range
             std::ifstream min(mf); std::stringstream ms; ms << min.rdbuf();

@@ -16,10 +16,10 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "CompanyName", "OAB Foundry"
-      VALUE "FileDescription", "Gunsmith3D - design and test firearm mechanisms"
+      VALUE "FileDescription", "PolyGun - design and test firearm mechanisms"
       VALUE "LegalCopyright", "Copyright (C) 2026 The One Armed Bandit"
       VALUE "FileVersion", "@GUNSMITH_VERSION@"
-      VALUE "ProductName", "Gunsmith3D"
+      VALUE "ProductName", "PolyGun"
       VALUE "ProductVersion", "@GUNSMITH_VERSION@"
       VALUE "InternalName", "gunsmith3d"
       VALUE "OriginalFilename", "gunsmith3d.exe"

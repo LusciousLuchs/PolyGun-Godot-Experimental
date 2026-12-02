@@ -154,6 +154,7 @@ void stepSim(float dt) {
 }
 void stepEffects(float dt) {
     A.flash = std::max(0.f, A.flash - dt);
+    if (std::getenv("GUNSMITH_FLASHHOLD")) A.flash = 0.08f;   // (screenshots) the muzzle flash held
     A.clickT = std::max(0.f, A.clickT - dt);
     float py = plateY();
     for (auto& s : A.shells) {

@@ -4,17 +4,17 @@
 // "* " are bullets, and short numbered lines without a full stop (and the first line) are headings.
 R"EULA(END USER LICENSE AGREEMENT
 
-Gunsmith3D – Build and Shoot
+PolyGun – Build and Shoot
 
 Effective Date: November 3, 2026
 Developer: The One Armed Bandit
-Software: Gunsmith3D – Build and Shoot
+Software: PolyGun – Build and Shoot
 
 ⸻
 
 1. Parties and Acceptance of Terms
 
-This End User License Agreement (“Agreement”) is entered into between The One Armed Bandit (“Developer”), the independent developer and rights holder of Gunsmith3D – Build and Shoot (“Game”), and any individual who downloads, installs, accesses, or uses the Game (“User”).
+This End User License Agreement (“Agreement”) is entered into between The One Armed Bandit (“Developer”), the independent developer and rights holder of PolyGun – Build and Shoot (“Game”), and any individual who downloads, installs, accesses, or uses the Game (“User”).
 
 By accepting this Agreement through an acceptance mechanism provided with the Game, or by accessing or using the Game where such acceptance is legally valid, the User agrees to be bound by its terms.
 
@@ -57,7 +57,7 @@ The User may not redistribute, sell, or claim ownership of the Game’s propriet
 
 4. User-Generated Content
 
-Gunsmith3D allows Users to construct, customize, simulate, and share virtual firearm designs and other creative works (“User-Generated Content”).
+PolyGun allows Users to construct, customize, simulate, and share virtual firearm designs and other creative works (“User-Generated Content”).
 
 4.1 Ownership
 
@@ -95,7 +95,7 @@ The Developer reserves the right to remove content from Developer-operated servi
 
 5. Firearm Simulation and Real-World Disclaimer
 
-Gunsmith3D is a video game intended for entertainment, experimentation, and creative expression.
+PolyGun is a video game intended for entertainment, experimentation, and creative expression.
 
 The Game may feature virtual representations of firearms, ammunition, mechanical components, feeding systems, firing mechanisms, and other related systems.
 
@@ -155,7 +155,7 @@ The Developer is not responsible for incompatibilities, crashes, corrupted save 
 
 8. Gameplay Recording, Streaming, and Monetization
 
-Users are permitted to record, livestream, publish, and distribute gameplay footage and screenshots of Gunsmith3D.
+Users are permitted to record, livestream, publish, and distribute gameplay footage and screenshots of PolyGun.
 
 Users may monetize ordinary gameplay content through:
 
@@ -278,7 +278,7 @@ An unenforceable provision shall be interpreted or limited only to the extent le
 
 17. Entire Agreement
 
-This Agreement constitutes the entire agreement between the Developer and the User concerning the license to use Gunsmith3D – Build and Shoot, except for any additional terms expressly incorporated into this Agreement or mandatory terms imposed by an applicable distribution platform.
+This Agreement constitutes the entire agreement between the Developer and the User concerning the license to use PolyGun – Build and Shoot, except for any additional terms expressly incorporated into this Agreement or mandatory terms imposed by an applicable distribution platform.
 
 This Agreement supersedes prior understandings concerning its subject matter to the extent permitted by applicable law.
 

@@ -123,7 +123,7 @@ jobs:
           [ "${{ steps.v.outputs.repo }}" = "$GITHUB_REPOSITORY" ] && target="--target $GITHUB_SHA"
           cp installer/install-linux.sh install-linux.sh
           gh release create "v${{ steps.v.outputs.full }}" Gunsmith3D-Setup.exe "Gunsmith3D-${{ steps.v.outputs.full }}.zip" Gunsmith3D-Linux.tar.gz install-linux.sh \
-            --repo "${{ steps.v.outputs.repo }}" $target --title "Gunsmith3D ${{ steps.v.outputs.full }}" --notes-file notes.md --latest
+            --repo "${{ steps.v.outputs.repo }}" $target --title "PolyGun ${{ steps.v.outputs.full }}" --notes-file notes.md --latest
 
       # Posts the release to a Discord channel. Needs the repository secret DISCORD_WEBHOOK (a channel's webhook link,
       # from Discord: Server Settings > Integrations > Webhooks). Without it this step does nothing. Discord takes
@@ -136,7 +136,7 @@ jobs:
           if [ -z "$DISCORD_WEBHOOK" ]; then echo "No DISCORD_WEBHOOK secret: not posting."; exit 0; fi
           full="${{ steps.v.outputs.full }}"
           link="https://github.com/${{ steps.v.outputs.repo }}/releases/tag/v$full"
-          head="**Gunsmith3D $full is out!** The game updates itself, or get it here (Windows: Gunsmith3D-Setup.exe; Linux: install-linux.sh): <$link>"
+          head="**PolyGun $full is out!** The game updates itself, or get it here (Windows: Gunsmith3D-Setup.exe; Linux: install-linux.sh): <$link>"
           body=$(awk '/^## /{n++} n==1' CHANGELOG.md | tail -n +2)
           room=$((1900 - ${#head}))
           if [ ${#body} -gt $room ]; then body="${body:0:$room}"; body="${body%$'\n'*}"$'\n'"...and more in the full notes."; fi

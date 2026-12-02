@@ -8,5 +8,6 @@ void drawMarks(int tmpl, Matrix M);      // (3D) part tmpl's engravings, where t
 void drawEngravePreview();               // (3D) Text: the words under the cursor before the click
 
 struct RB;
+int counterFull();                                // what a full one shows
 int counterValue();                               // what an ammo counter shows now
 void drawCounters(const std::vector<RB>& list);   // ammo counter displays, on their parts

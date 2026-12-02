@@ -8,6 +8,7 @@
 #include "kits.hpp"
 #include "scale.hpp"
 #include "heat.hpp"
+#include "app/careermode.hpp"
 #include "app/app.hpp"
 #include "app/scaletool.hpp"
 #include "app/meshtool.hpp"
@@ -51,6 +52,8 @@ static void muted(const char* fmt, ...) {
 }
 static void warn(const char* t) { ImGui::PushTextWrapPos(0); ImGui::TextColored(colBad(), "%s", t); ImGui::PopTextWrapPos(); }
 int gPanelTab = -1;
+static bool careerNoEnergy() { return inCareer() && !CAREER.neon(); }   // a gunsmith career: no energy weapons
+static bool careerNoGuns() { return inCareer() && CAREER.neon(); }        // a Neon career: no real guns
 static void loadDesign(const Design& nd, const std::string& msg);
 void openExample(const char* key, const char* msg) { loadDesign(loadPreset(key), msg); }
 void openDesignInEditor(const Design& d, const std::string& msg) { loadDesign(d, msg); }   // (career mode's office)
@@ -957,6 +960,75 @@ static void motionSection(BodyDef& b) {
     }
 }
 
+// An ammo counter's settings (0.9.28): where, what, how big, which way, colours, a label, a backing screen
+static bool colorRow(const char* label, const char* id, unsigned& c) {
+    prop(label);
+    float col[3] = {((c >> 24) & 255) / 255.f, ((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f};
+    if (ImGui::ColorEdit3(id, col, ImGuiColorEditFlags_NoInputs)) { c = ((unsigned)(col[0] * 255) << 24) | ((unsigned)(col[1] * 255) << 16) | ((unsigned)(col[2] * 255) << 8) | 255u; return true; }
+    return false;
+}
+static void counterSettings(BodyDef& b) {
+    auto& L = b.cnt;
+    ImGui::Indent(8 * S());
+    {
+        static const char* keys[] = {"rounds", "both", "percent", "bar", "battery", "heat"};
+        static const char* names[] = {"Rounds left", "Left / full (12/30)", "Percent left", "A bar", "A battery gauge", "Heat"};
+        int k = 0; for (int i = 0; i < 6; i++) if (L.show == keys[i]) k = i;
+        prop("Shows", "What the display shows. Heat: an energy weapon's heat in %, a gun's barrel in degrees C.");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::Combo("##ctrshow", &k, names, 6)) { L.show = keys[k]; editedAny = true; }
+    }
+    {
+        static const char* keys[] = {"sides", "near", "far", "top", "bottom", "back", "front"};
+        static const char* names[] = {"Both sides", "This side (toward you)", "The other side", "The top", "The bottom", "The back end", "The front end"};
+        int k = 0; for (int i = 0; i < 7; i++) if (L.face == keys[i]) k = i;
+        prop("On", "Which face of the part it's shown on.");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::Combo("##ctrface", &k, names, 7)) { L.face = keys[k]; editedAny = true; }
+    }
+    {
+        prop("Turned", "Turns it on the face in quarter turns (to read it the right way up, or along a tall display).");
+        const int turns[] = {0, 90, 180, 270};
+        for (int i = 0; i < 4; i++) {
+            if (i) ImGui::SameLine(0, 2 * S());
+            if (accentButton(TextFormat("%d\xc2\xb0##ctt%d", turns[i], i), L.turn == turns[i])) { L.turn = turns[i]; editedAny = true; }
+        }
+    }
+    bool fit = L.size <= 0;
+    if (pCheck("Fit to the face", fit, "As big as fits. Off: you set the size.")) { L.size = fit ? 0 : 6; editedAny = true; }
+    if (!fit && pNumU("Size", L.size, 0.25, Q::Length, -1, "The digits' height (a gauge's height).")) { L.size = std::clamp(L.size, 0.5, 500.0); editedAny = true; }
+    if (pNum("Line thickness", L.weight, 0.05, "x%.2f", "How bold the digits and gauge lines are.")) { L.weight = std::clamp(L.weight, 0.2, 5.0); editedAny = true; }
+    if (pNumU("Nudge across", L.dx, 0.25, Q::Length, -1, "Moves it along the face.", SIGNED)) editedAny = true;
+    if (pNumU("Nudge up", L.dy, 0.25, Q::Length, -1, "Moves it up or down the face.", SIGNED)) editedAny = true;
+    if (L.show != "bar" && L.show != "battery") {
+        double dg = L.digits;
+        if (pNum("Digits at least", dg, 1, "%.0f", "Leading zeros: 3 shows 007.")) { L.digits = std::clamp((int)std::lround(dg), 0, 6); editedAny = true; }
+    }
+    if (L.show == "battery") {
+        double cells = L.barCells;
+        if (pNum("Cells", cells, 1, "%.0f", "How many segments the battery gauge has.")) { L.barCells = std::clamp((int)std::lround(cells), 2, 40); editedAny = true; }
+    }
+    {
+        prop("Label above", "A line of text over it, like AMMO or CELL. Empty for none.");
+        char buf[32]; std::snprintf(buf, sizeof buf, "%s", L.label.c_str());
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputText("##ctrlabel", buf, sizeof buf)) { L.label = buf; for (auto& ch : L.label) ch = (char)std::toupper((unsigned char)ch); editedAny = true; }
+    }
+    if (colorRow("Colour", "##ctrcol", b.counterColor)) editedAny = true;
+    {
+        double lo = L.lowAt;
+        if (pNum(L.show == "heat" ? "Warns in the top" : "Low at", lo, 1, "%.0f%%", L.show == "heat" ? "It turns its warning colour this close to the top (0: never)." : "It turns its low colour at or under this much left (0: never).")) { L.lowAt = std::clamp((int)std::lround(lo), 0, 100); editedAny = true; }
+    }
+    if (L.lowAt > 0) {
+        if (colorRow("Low colour", "##ctrlow", L.lowColor)) editedAny = true;
+        if (pCheck("Flashes when low", L.flash)) editedAny = true;
+    }
+    if (pCheck("Backing screen", L.panel, "A screen behind the digits, in its own colour.")) editedAny = true;
+    if (L.panel && colorRow("Screen colour", "##ctrpanel", L.panelColor)) editedAny = true;
+    if (ImGui::SmallButton("Back to the usual look##ctr")) { L = BodyDef::CounterLook{}; b.counterColor = 0x40E0FFFF; editedAny = true; }
+    ImGui::Unindent(8 * S());
+}
+
 static void inspectPart(BodyDef& b) {
     auto& D = A.design;
     const bool all = CFG.panelAll || A.tutLesson >= 0;   // every setting (tutorials point at them), else the everyday ones
@@ -1032,10 +1104,23 @@ static void inspectPart(BodyDef& b) {
             }
             if (pCheck("Ammo counter display", b.counter, "This part is a display showing the rounds left (an energy weapon's shots left), in glowing digits on its sides.\n"
                                                          "Make it a flat, dark part where you want the numbers.")) editedAny = true;
-            if (b.counter) {
-                prop("Digits' colour");
-                float col[3] = {((b.counterColor >> 24) & 255) / 255.f, ((b.counterColor >> 16) & 255) / 255.f, ((b.counterColor >> 8) & 255) / 255.f};
-                if (ImGui::ColorEdit3("##ctrcol", col, ImGuiColorEditFlags_NoInputs)) { b.counterColor = ((unsigned)(col[0] * 255) << 24) | ((unsigned)(col[1] * 255) << 16) | ((unsigned)(col[2] * 255) << 8) | 255u; editedAny = true; }
+            if (b.counter) counterSettings(b);
+            if (pCheck("Glows", b.glows, "Tritium, glow paint: it shines by itself in its own colour, day or night: tritium sight dots, glow paint, lit strips.\n"
+                                                              "It also casts a little light round it in the dark (on the range).")) editedAny = true;
+            if (b.glows) {
+                ImGui::Indent(8 * S());
+                if (colorRow("Glow colour", "##glowcol", b.glowColor)) editedAny = true;
+                const struct { const char* name; unsigned c; } kinds[] = {{"Tritium green", 0x46FF6EFF}, {"Yellow-green", 0xC8FF3CFF}, {"Orange", 0xFF8C28FF}, {"Ice blue", 0x5AC8FFFF}, {"Red", 0xFF3C3CFF}};
+                for (int i = 0; i < 5; i++) {
+                    if (i) ImGui::SameLine(0, 2 * S());
+                    ImVec4 cv{((kinds[i].c >> 24) & 255) / 255.f, ((kinds[i].c >> 16) & 255) / 255.f, ((kinds[i].c >> 8) & 255) / 255.f, 1};
+                    if (ImGui::ColorButton(TextFormat("%s##gk%d", kinds[i].name, i), cv, 0, {18 * S(), 18 * S()})) { b.glowColor = kinds[i].c; editedAny = true; }
+                }
+                float lt = (float)(b.glowLight * 100);
+                prop("Light it gives", "How much it lights what's round it in the dark. 0: it only glows itself.");
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::SliderFloat("##glowlight", &lt, 0, 100, "%.0f%%")) { b.glowLight = lt / 100.0; editedAny = true; }
+                ImGui::Unindent(8 * S());
             }
             if (!D.energy.on) {   // (an energy weapon needs no fire control)
             // the fire control group: the built-in trigger, sear and hammer or striker live in this part (new guns need
@@ -1177,7 +1262,7 @@ static void inspectPart(BodyDef& b) {
                 }
                 ImGui::EndCombo();
             }
-            if (pCheck("Heat sink (cooling fins)", b.heatSink, "Its surface sheds three times as much heat: for a barrel that's fired hard, or an energy weapon\n(where heat is the whole fight). Best in a material that carries heat well (aluminum, graphene).")) editedAny = true;
+            if (pCheck("Heat sink", b.heatSink, "Its surface sheds three times as much heat: for a barrel that's fired hard, or an energy weapon\n(where heat is the whole fight). Best in a material that carries heat well (aluminum, graphene).")) editedAny = true;
             if (D.energy.on && D.energy.kind == "rail" && pCheck("Magnet coil", b.magnet, "A railgun's coil along the rails: each one makes it more efficient (a faster slug).")) editedAny = true;
             if (all) {   // how solid it looks: see-through parts (glass, a clear magazine) show what's behind and inside them
                 float pct = (float)(b.opacity * 100);
@@ -1999,6 +2084,9 @@ static void attachmentTab() {
     else if (a.job == "grip") muted("A grip steadies your aim: the gun sways less when you aim.");
     else if (a.job == "stock") muted("A stock or brace puts a one-handed gun in the shoulder: steadier, and it kicks less.");
     else if (a.job == "other") muted("Its weight still counts once it's on a gun.");
+    else if (a.job == "tripod") muted("A tripod for a heavy gun. On the range, %s sets the gun down on it where you stand: the legs unfold, you get down behind it, "
+                                      "and it swivels 60 degrees either way with almost no sway or kick. %s again packs it up (the legs fold while you carry it).\n"
+                                      "Its feet are its lowest point as drawn: draw the legs down from the mount.", keyName(keyOf(Act::Deploy)), keyName(keyOf(Act::Deploy)));
     else if (a.job == "bipod") muted("Legs down (on the range: Alt, then its button), aim with its feet near something to rest on (a bench, a wall, the floor when you're prone): the gun hardly sways and kicks less.\nIts feet are its lowest point as drawn: draw the legs down.");
     else if (a.job == "bayonet") {
         muted("V stabs on the range. The blade's point is its front end; it reaches as far as it sticks out past the muzzle.");
@@ -2116,7 +2204,12 @@ static void attachmentTab() {
 static void firingTab() {
     auto& D = A.design;
     auto& br = D.breech;
-    if (br.on && !D.attach.on) {   // (0.9.24) a blaster on a real gun: a copy as an energy weapon, the gun left as it is
+    {   // (0.9.28) a gun too heavy or long for the shoulder: it has to be fired from a tripod
+        double kg = 0, mm = 0;
+        if (!D.energy.on && needsTripod(D, &kg, &mm))
+            ImGui::TextColored(ImVec4{1.f, 0.7f, 0.35f, 1.f}, "Needs a tripod: %.1f kg, %.0f mm (over %.0f kg or %.0f mm can't be fired from the shoulder).", kg, mm, TRIPOD_KG, TRIPOD_MM);
+    }
+    if (br.on && !D.attach.on && !careerNoEnergy()) {   // (0.9.24) a blaster on a real gun: a copy as an energy weapon, the gun left as it is
         if (ImGui::Button(ICON_FA_BOLT "  Make an energy weapon from this gun", {-1, 0})) {
             loadDesign(energyFromGun(D), "Made into an energy weapon: the same parts, shots along its bore, its magazine the battery. Your gun is unchanged; this is a new blueprint (Energy weapons folder).");
             A.saveName[0] = 0;
@@ -2474,6 +2567,9 @@ void openFile(const fs::path& f) {
     Design nd; std::string err;
     std::string n = f.stem().string();
     if (designFromJson(ss.str(), nd, &err)) {
+        // (0.9.28, the owner's) a Neon career works on energy weapons only, the gunsmith's on real guns only
+        if (careerNoEnergy() && nd.energy.on) { toast(n + " is an energy weapon: your gunsmith shop doesn't work on those (they're for the Neon career)."); return; }
+        if (careerNoGuns() && !nd.energy.on && !nd.attach.on) { toast(n + " is a real gun: your Neon shop only works on energy weapons."); return; }
         std::string vn = blueprintVersionNote(nd);
         loadDesign(nd, vn.empty() ? "Opened " + n + ". Undo brings back what you had." : vn);
         std::snprintf(A.saveName, sizeof A.saveName, "%s", n.c_str());  // Ctrl+S saves back to this file
@@ -2506,7 +2602,8 @@ static void blueprintWindow() {
     ImGui::InputTextWithHint("##bpfilter", "Search", filter, sizeof filter);
     std::string f = filter; std::transform(f.begin(), f.end(), f.begin(), ::tolower);
     ImGui::SeparatorText("Your blueprints");
-    if (files.empty()) muted("None saved yet. Save in the top bar keeps your design here.");
+    if (careerNoGuns()) { muted("Your Neon shop works on energy weapons only."); files.clear(); }
+    else if (files.empty()) muted("None saved yet. Save in the top bar keeps your design here.");
     for (auto& p : files) {
         std::string n = p.stem().string(), low = n;
         std::transform(low.begin(), low.end(), low.begin(), ::tolower);
@@ -2522,7 +2619,8 @@ static void blueprintWindow() {
         for (auto& e : fs::directory_iterator(ENERGY_DIR)) if (e.path().extension() == ".json") ens.push_back(e.path());
     std::sort(ens.begin(), ens.end());
     ImGui::SeparatorText("Your energy weapons");
-    if (ens.empty()) muted("None yet: New > A new energy weapon.");
+    if (careerNoEnergy()) { muted("Your gunsmith shop works on real guns only (energy weapons are for the Neon career)."); ens.clear(); }
+    else if (ens.empty()) muted("None yet: New > A new energy weapon.");
     for (auto& p : ens) {
         std::string n = p.stem().string(), low = n;
         std::transform(low.begin(), low.end(), low.begin(), ::tolower);
@@ -2661,10 +2759,11 @@ void fileButtons() {
     if (ImGui::Button(ICON_FA_FILE "  New", {0, sz})) ImGui::OpenPopup("##new");
     if (tipHover()) ImGui::SetTooltip("Start a new gun on a blank frame, or a new attachment. Undo brings back what you had.");
     if (ImGui::BeginPopup("##new")) {
-        if (ImGui::Selectable("A new gun")) {
+        if (!careerNoGuns() && ImGui::Selectable("A new gun")) {
             loadDesign(loadPreset("blank"), "A new design. Undo brings back what you had (and your last one is still in Open if you saved it).");
             A.saveName[0] = 0;
         }
+        if (!careerNoEnergy()) {
         if (ImGui::Selectable("A new energy weapon")) {
             loadDesign(newEnergyWeapon(), "A new energy weapon: sci-fi, so it needs no cartridge, breech or feeding. Shape it however you like; how it shoots is in the Energy tab.");
             A.saveName[0] = 0;
@@ -2682,6 +2781,7 @@ void fileButtons() {
             }
             if (tipHover()) ImGui::SetTooltip("A copy of this gun as an energy weapon (a blaster built on a real gun): it keeps every part as its looks,\nshoots laser bolts along its bore, and its magazine becomes the battery. Change what it shoots in the Energy tab.");
         }
+        }   // (not in a gunsmith career)
         if (ImGui::Selectable("A new attachment")) {
             Design d; d.name = "New attachment"; d.attach.on = true; d.attach.job = "optic";
             loadDesign(d, "A new attachment: draw it with the same tools as a gun. What it is and how it mounts are in the Attachment tab.");

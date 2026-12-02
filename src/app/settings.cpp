@@ -67,6 +67,7 @@ void loadSettings() {
         CFG.muteUnfocused = g("muteUnfocused", d.muteUnfocused);
         CFG.autoUpdate = g("autoUpdate", d.autoUpdate);
         CFG.units = (Units)std::clamp(g("units", (int)d.units), 0, 1);
+        CFG.metricLen = std::clamp(g("metricLen", d.metricLen), 0, 4);
         CFG.stats = (StatsDetail)std::clamp(g("stats", (int)d.stats), 0, 2);
         CFG.tooltips = g("tooltips", d.tooltips);
         CFG.hints = g("hints", d.hints);
@@ -103,7 +104,7 @@ void saveSettings() {
         {"volMaster", CFG.volMaster}, {"volGunfire", CFG.volGunfire}, {"volMechanical", CFG.volMechanical}, {"volRadio", CFG.volRadio},
         {"titleSplash", CFG.titleSplash}, {"menuPicture", CFG.menuPicture}, {"seenVersion", CFG.seenVersion},
         {"volInterface", CFG.volInterface}, {"muteUnfocused", CFG.muteUnfocused}, {"autoUpdate", CFG.autoUpdate},
-        {"units", (int)CFG.units}, {"stats", (int)CFG.stats}, {"tooltips", CFG.tooltips}, {"hints", CFG.hints},
+        {"units", (int)CFG.units}, {"metricLen", CFG.metricLen}, {"stats", (int)CFG.stats}, {"tooltips", CFG.tooltips}, {"hints", CFG.hints},
         {"colorblind", CFG.colorblind}, {"snap", CFG.snap}, {"snapOn", CFG.snapOn}, {"autosave", (int)CFG.autosave},
         {"orbitMiddle", CFG.orbitMiddle}, {"zoomSpeed", CFG.zoomSpeed}, {"invertZoom", CFG.invertZoom},
         {"slowOnShot", CFG.slowOnShot}, {"slowSpeed", CFG.slowSpeed}, {"slowWindowMs", CFG.slowWindowMs},

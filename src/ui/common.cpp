@@ -136,8 +136,19 @@ bool unitsSwitch(float h) {
     bool ch = false, imp = CFG.units == Units::Imperial;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {1, 0});
     float w = 34 * CFG.uiScale, y = ImGui::GetCursorPosY();
-    if (accentButton("mm", !imp, {w, h}) && imp) { CFG.units = Units::Metric; ch = true; }
-    if (tipHover()) ImGui::SetTooltip("Show measurements in metric (mm, g, m/s).\nYou can still type inches into any box: 3/8 in.");
+    const char* ml = CFG.metricLen == 4 ? "m.." : metricLenName(CFG.metricLen);
+    if (accentButton(TextFormat("%s##metric", ml), !imp, {w, h})) {
+        if (imp) { CFG.units = Units::Metric; ch = true; }
+        else ImGui::OpenPopup("##metricLen");
+    }
+    if (tipHover()) ImGui::SetTooltip("Show measurements in metric (%s, g, m/s). Click again to pick mm, cm, dm, m or by size.\nYou can type any unit into a box: 3/8 in, 4.5 cm, 0.2 m.", ml);
+    if (ImGui::BeginPopup("##metricLen")) {
+        for (int i = 0; i < 5; i++) {
+            const char* names[] = {"Millimetres (mm)", "Centimetres (cm)", "Decimetres (dm)", "Metres (m)", "By size (mm, cm, m)"};
+            if (ImGui::Selectable(names[i], CFG.metricLen == i)) { CFG.metricLen = i; ch = true; }
+        }
+        ImGui::EndPopup();
+    }
     ImGui::SameLine();
     ImGui::SetCursorPosY(y);
     if (accentButton("in", imp, {w, h}) && !imp) { CFG.units = Units::Imperial; ch = true; }

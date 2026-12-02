@@ -90,7 +90,7 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
         char msg[512];
         void* addr = ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionAddress : nullptr;
         HMODULE mod = GetModuleHandleA(nullptr);
-        int n = wsprintfA(msg, "Gunsmith3D crashed.\r\nException 0x%08lX at %p (offset 0x%lX in the game)\r\n"
+        int n = wsprintfA(msg, "PolyGun crashed.\r\nException 0x%08lX at %p (offset 0x%lX in the game)\r\n"
                                "Please send this file and the .dmp next to it to the developer.\r\n",
                           ep && ep->ExceptionRecord ? ep->ExceptionRecord->ExceptionCode : 0, addr,
                           (unsigned long)((char*)addr - (char*)mod));
@@ -110,8 +110,8 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
         if (d != INVALID_HANDLE_VALUE) CloseHandle(d);
     }
     char msgBox[MAX_PATH * 2 + 160];
-    wsprintfA(msgBox, "Gunsmith3D crashed. A crash report was saved in:\n%s\nPlease send it to the developer.", gCrashDir);
-    MessageBoxA(nullptr, msgBox, "Gunsmith3D", MB_OK | MB_ICONERROR);
+    wsprintfA(msgBox, "PolyGun crashed. A crash report was saved in:\n%s\nPlease send it to the developer.", gCrashDir);
+    MessageBoxA(nullptr, msgBox, "PolyGun", MB_OK | MB_ICONERROR);
     return EXCEPTION_EXECUTE_HANDLER;
 }
 void installCrashHandler() { SetUnhandledExceptionFilter(onCrash); }
@@ -186,15 +186,15 @@ static void onCrash(int sig) {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) {
         char head[256];
-        int n = std::snprintf(head, sizeof head, "Gunsmith3D crashed (signal %d: %s).\nCall stack:\n", sig, strsignal(sig));
+        int n = std::snprintf(head, sizeof head, "PolyGun crashed (signal %d: %s).\nCall stack:\n", sig, strsignal(sig));
         if (write(fd, head, n) < 0) {}
         void* frames[64];
         int k = backtrace(frames, 64);
         backtrace_symbols_fd(frames, k, fd);
         close(fd);
     }
-    std::fprintf(stderr, "Gunsmith3D crashed. A crash report was saved in %s. Please send it to the developer.\n", gCrashDir);
-    if (have("zenity")) { std::string m = std::string("zenity --error --title=Gunsmith3D --text='Gunsmith3D crashed. A crash report was saved in:\n") + gCrashDir + "\nPlease send it to the developer.' >/dev/null 2>&1"; if (std::system(m.c_str())) {} }
+    std::fprintf(stderr, "PolyGun crashed. A crash report was saved in %s. Please send it to the developer.\n", gCrashDir);
+    if (have("zenity")) { std::string m = std::string("zenity --error --title=PolyGun --text='PolyGun crashed. A crash report was saved in:\n") + gCrashDir + "\nPlease send it to the developer.' >/dev/null 2>&1"; if (std::system(m.c_str())) {} }
     std::raise(sig);
 }
 void installCrashHandler() { for (int s : {SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS}) std::signal(s, onCrash); }

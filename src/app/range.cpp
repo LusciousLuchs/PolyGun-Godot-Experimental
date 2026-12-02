@@ -129,6 +129,9 @@ struct Range {
     struct Beam { int item; bool laser; fit::P3 a, b; double deg, lumens; unsigned color; };
     std::vector<Beam> beams;
     int bipodItem = -1; fit::P3 bipodFoot; bool rested = false;
+    // (0.9.28) a tripod: set down with U, the gun swivels on it; a gun too heavy or long for the shoulder needs it
+    int tripodItem = -1; fit::P3 tripodFoot{}; bool needTripod = false, deployed = false; float deployU = 0;
+    double deployYaw = 0, heavyKg = 0, heavyMm = 0;
     bool bayonet = false; fit::P3 tip; double stabDmg = 12, reach = 0.25;   // (no bayonet: a hit with the muzzle)
     float stabT = -1; bool stabHit = false;   // a stab under way: how long since it started
     bool freeMouse = false;              // Alt held: the mouse is free for the attachments' buttons
@@ -258,6 +261,11 @@ void placeGun(V3 eye, V3 f, V3 r, V3 u) {
         }
     }
 }
+static float tripodFold() {   // its legs: folded up while carried, unfolding as it's set down
+    if (R.tripodItem < 0) return 1;
+    float u = R.deployU * R.deployU * (3 - 2 * R.deployU);
+    return 0.18f + 0.82f * u;
+}
 V3 gunToMap(V2 mm, float zDraw) { return vr(Vector3Transform(W3(mm, zDraw), R.G)); }
 
 void fireBullets(int chamber) {
@@ -310,7 +318,7 @@ void fireBullets(int chamber) {
     }
     // recoil: the cartridge's push against the gun's weight, felt less in the shoulder than in one hand
     double v = cart.impulse() / std::max(0.3, R.mass);
-    double feel = (R.twoHands ? 0.9 : 1.7) * (R.rested ? 0.6 : 1.0)   // (rested on a bipod: the ground takes some)
+    double feel = (R.twoHands ? 0.9 : 1.7) * (R.rested ? 0.6 : 1.0) * (R.deployed ? 0.15 : 1.0)   // (rested on a bipod: the ground takes some)
                 * (R.pl.stance == gmap::Stance::Prone ? 0.7 : R.pl.stance == gmap::Stance::Crouch ? 0.85 : 1.0);   // (down low: steadier)
     R.kickVel += v * feel * 0.045 * R.recoilK * R.riseK;   // (a brake: less kick; a compensator: less climb)
     R.kickYaw += rnd((float)(v * feel * 0.006 * R.recoilK));
@@ -918,6 +926,8 @@ static void armGun() {
             else if (at.job == "stock" && !stocked) { stocked = true; if (!R.twoHands) { R.twoHands = true; R.swayK *= 0.7; } }
         }
         R.beams.clear(); R.bipodItem = -1; R.rested = false; R.bayonet = false; R.stabDmg = 12; R.reach = 0.25;
+        R.tripodItem = -1; R.deployed = false; R.deployU = 0;
+        R.needTripod = needsTripod(A.design, &R.heavyKg, &R.heavyMm);
         R.tip = {br.muzzle.x, br.muzzle.y, R.boreZ};
         for (size_t i = 0; i < A.fitItems.size(); i++) {
             const auto& it = A.fitItems[i];
@@ -925,6 +935,10 @@ static void armGun() {
             if (at.job == "light" || at.job == "laser") {
                 fit::P3 a = it.xf.apply({at.optic.rear.x, at.optic.rear.y, at.atZ}, it.spot()), b = it.xf.apply({at.optic.front.x, at.optic.front.y, at.atZ}, it.spot());
                 R.beams.push_back({(int)i, at.job == "laser", a, b, at.beamDeg, at.lumens, beamColorOf(at)});
+            } else if (at.job == "tripod" && R.tripodItem < 0) {   // its feet: its lowest point as fitted
+                double best = -1e18;
+                for (auto& b : it.att.bodies) for (auto& p : b.pts) { fit::P3 q = it.xf.apply({p.x, p.y, b.z}, it.spot()); if (q.y > best) { best = q.y; R.tripodFoot = q; } }
+                R.tripodItem = (int)i;
             } else if ((at.job == "bipod" && R.bipodItem < 0) || at.job == "bayonet") {
                 bool bip = at.job == "bipod";
                 double best = -1e18;
@@ -1129,6 +1143,43 @@ void rangeShotExtras(const std::string& loadout, bool aim) {   // (screenshots) 
     if (const char* e = std::getenv("GUNSMITH_RANGEAT")) { double x = 0, z = 0; if (std::sscanf(e, "%lf,%lf", &x, &z) == 2) { R.pl.feet.x = x; R.pl.feet.z = z; } }   // (stood here, m)
     if (const char* e = std::getenv("GUNSMITH_RANGEHOLSTER")) { R.holstered = true; R.holsterU = (float)std::atof(e); }   // (put away; how far along)
     if (std::getenv("GUNSMITH_RANGESTAB")) { R.stabT = 0; R.stabHit = false; }
+    if (const char* e = std::getenv("GUNSMITH_TRIPODDEMO"); e && R.cur >= 0) {   // (screenshots) a heavy gun on a tripod: 1 carried, 2 set down
+        Design& g = A.design;
+        int ci = g.bodyIndex(g.breech.chamber);
+        if (ci >= 0) g.bodies[ci].mass = 20000;   // (heavy: needs it)
+        int fi = -1; double low = -1e9, xm = 0;
+        for (int i = 0; i < (int)g.bodies.size(); i++) {
+            const BodyDef& b = g.bodies[i];
+            if (!b.fixed || b.magazine) continue;
+            double x0 = 1e9, x1 = -1e9, y1 = -1e9;
+            for (auto& q : b.pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); y1 = std::max(y1, q.y); }
+            double fx = g.breech.face.x;   // (under the receiver, at the breech: not the stock)
+            if (x0 <= fx && x1 >= fx && y1 > low) { low = y1; fi = i; xm = fx; }
+        }
+        if (fi >= 0) {
+            MountDef md; md.type = "Tripod"; md.at = {xm, low}; md.atZ = 0; md.nx = 0; md.ny = 1; md.nz = 0;
+            g.bodies[fi].mounts.push_back(md);
+            Design t; t.name = "Test tripod"; t.attach.on = true; t.attach.job = "tripod"; t.attach.mount = "Tripod"; t.attach.atSet = true; t.attach.at = {0, 0}; t.attach.face = "top";
+            auto part = [&](const char* id, std::vector<V2> pts, double thick, double z) { BodyDef b; b.id = id; b.name = id; b.pts = pts; b.thick = thick; b.z = z; b.fixed = true; b.color = "#3b4048"; t.bodies.push_back(b); };
+            part("head", {{-30, 0}, {30, 0}, {30, 34}, {-30, 34}}, 46, 0);
+            part("front leg", {{8, 30}, {24, 30}, {300, 520}, {284, 520}}, 16, 0);
+            part("rear leg L", {{-24, 30}, {-8, 30}, {-330, 520}, {-346, 520}}, 16, -90);
+            part("rear leg R", {{-24, 30}, {-8, 30}, {-330, 520}, {-346, 520}}, 16, 90);
+            for (auto& s : fit::sites(g, A.fitItems))
+                if (!s.rail && s.type == "Tripod") {
+                    fit::Item it; it.file = "Test tripod"; it.att = t; it.site = s.key(); it.along = 0; it.xf = fit::place(t, s, 0);
+                    A.fitItems.push_back(it);
+                    break;
+                }
+            restartTest(); armGun(); R.roundsIn = -1;
+            if (getenv("GUNSMITH_RANGEDBG")) std::printf("tripod item %d foot %.1f %.1f %.1f  mount %.1f %.1f  items %zu\n", R.tripodItem, R.tripodFoot.x, R.tripodFoot.y, R.tripodFoot.z, xm, low, A.fitItems.size());
+            if (std::atoi(e) == 2 && R.tripodItem >= 0) {
+                R.deployed = true; R.deployU = 1; R.deployYaw = R.pl.yaw;
+                double drop = (R.tripodFoot.y - g.breech.muzzle.y + 45) / 1000;
+                R.want = drop > 1.3 ? gmap::Stance::Stand : drop > 0.65 ? gmap::Stance::Crouch : gmap::Stance::Prone;
+            }
+        }
+    }
 }
 void openRangeFitting() {
     A.rangeFit = true;
@@ -1422,6 +1473,11 @@ void rangeUpdate(float dt, bool modal) {
     double sens = 0.0021 * CFG.mouseSens * (1 - 0.45 * R.aim);
     R.pl.yaw += md.x * sens;
     R.pl.pitch = std::clamp(R.pl.pitch - md.y * sens * (CFG.invertMouse ? -1 : 1), -1.5, 1.5);
+    if (R.deployed) {   // on its tripod: it traverses 60 degrees either way and only so far up and down
+        double dy = std::remainder(R.pl.yaw - R.deployYaw, 2 * PI);
+        R.pl.yaw = R.deployYaw + std::clamp(dy, -1.05, 1.05);
+        R.pl.pitch = std::clamp(R.pl.pitch, -0.3, 0.55);
+    }
     // the gun trails the view and settles back: the heavier it is, the later it follows
     double dyaw = R.pl.yaw - R.lastYaw, dpitch = R.pl.pitch - R.lastPitch;
     R.lastYaw = R.pl.yaw; R.lastPitch = R.pl.pitch;
@@ -1438,6 +1494,19 @@ void rangeUpdate(float dt, bool modal) {
     if (actPressed(Act::Prone)) R.want = R.want == gmap::Stance::Prone ? gmap::Stance::Stand : gmap::Stance::Prone;
     if (in.jump && R.want != gmap::Stance::Stand) { R.want = gmap::Stance::Stand; in.jump = false; }
     in.want = R.want;
+    if (R.needTripod) in.sprint = false;   // (a gun that heavy: no running with it)
+    if (actPressed(Act::Deploy) && !R.dead && R.cur >= 0 && R.carry < 0) {
+        if (R.deployed) { R.deployed = false; toast("Packing up the tripod."); }
+        else if (R.tripodItem < 0 || R.tripodItem >= (int)A.fitItems.size()) toast(R.needTripod ? "It needs a tripod: fit one at an attachment crate." : "No tripod fitted (fit one at an attachment crate).");
+        else {   // set it down where you are: you get down behind it to the tripod's height
+            R.deployed = true; R.holstered = false; R.deployYaw = R.pl.yaw;
+            double drop = (R.tripodFoot.y - A.design.breech.muzzle.y + 45) / 1000;   // (m: the eye a little over the bore, the feet below)
+            R.want = drop > 1.3 ? gmap::Stance::Stand : drop > 0.65 ? gmap::Stance::Crouch : gmap::Stance::Prone;
+            toast("Setting it down on its tripod.");
+        }
+    }
+    R.deployU = std::clamp(R.deployU + (R.deployed ? 1.f : -1.f) * dt / 1.4f, 0.f, 1.f);   // (unpacking takes a moment)
+    if (R.deployed || R.deployU > 0.02f) { in.forward = in.right = 0; in.jump = in.sprint = false; in.want = R.want; }
     in.lean = (actDown(Act::LeanRight) ? 1 : 0) - (actDown(Act::LeanLeft) ? 1 : 0);
     if (R.dead) { in = gmap::PlayerInput(); in.want = gmap::Stance::Prone; }   // (down)
     gmap::playerStep(R.pl, R.map, in, dt);
@@ -1460,6 +1529,8 @@ void rangeUpdate(float dt, bool modal) {
     bool pointWant = (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || actDown(Act::PointShoot)) && !R.freeMouse && !aimWant;
     if (gForcePoint) pointWant = true;
     if (R.holsterU > 0.05f) aimWant = pointWant = false;   // (put away, or still coming out)
+    if (R.needTripod && R.deployU < 1) aimWant = pointWant = false;   // (too heavy to shoulder)
+    if (R.deployed && R.deployU >= 1 && !R.freeMouse) aimWant = true;   // (on its tripod: you look along it)
     if ((aimWant || firePress || pointWant) && !R.readyForced) R.ready = 0;
     int readyWant = R.readyForced ? 2 : R.ready;
     if (readyWant) { if (R.readyU < 0.05f) R.readyShown = readyWant; else if (readyWant != R.readyShown) readyWant = 0; }   // (through level to the other one)
@@ -1483,7 +1554,7 @@ void rangeUpdate(float dt, bool modal) {
     if (A.S && R.dead) { A.S->trigger = false; sim::setKey(*A.S, "fire", false); { perf::Scope t(perf::Physics); perf::substeps(sim::run(*A.S, dt, 1200, sim::PHYSICS_BUDGET_MS)); } A.S->events.clear(); }
     if (A.S && !R.dead) {
         auto& S = *A.S;
-        bool atReady = R.readyU > 0.15f || R.holsterU > 0.05f || R.wallU > 0.3f;   // (the muzzle off the target: the finger stays off the trigger until it's back)
+        bool atReady = R.readyU > 0.15f || R.holsterU > 0.05f || R.wallU > 0.3f || (R.needTripod && R.deployU < 1) || (R.deployed && R.deployU < 1);   // (the muzzle off the target: the finger stays off the trigger until it's back)
         static bool waitRelease = false;
         if (atReady && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) waitRelease = true;
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) waitRelease = false;
@@ -1552,7 +1623,7 @@ void rangeUpdate(float dt, bool modal) {
         const auto& br = A.design.breech;
         for (auto& e : S.events) {
             if (e.kind == sim::Ev::Bang) {
-                A.flash = 0.06f * (float)R.flashK;
+                A.flash = 0.08f * (float)R.flashK;
                 {
                     int heard = 0;
                     for (size_t k = 0; k <= br.more.size(); k++)
@@ -1652,6 +1723,7 @@ void rangeUpdate(float dt, bool modal) {
     stepProps((float)dt);
     R.lastHitT = std::max(0.f, R.lastHitT - dt);
     A.flash = std::max(0.f, A.flash - dt);
+    if (std::getenv("GUNSMITH_FLASHHOLD")) A.flash = 0.08f;   // (screenshots) the muzzle flash held
     stepEffects(dt);
 }
 
@@ -1926,10 +1998,26 @@ static std::vector<Lamp> gunLamps() {
         V3 m = gunToMap(curMM(br.chamber, br.muzzle), ci >= 0 ? bodyZ(ci) : 0);
         Lamp L;
         L.pos[0] = (float)m.x; L.pos[1] = (float)m.y; L.pos[2] = (float)m.z;
-        L.col[0] = 1; L.col[1] = 0.72f; L.col[2] = 0.38f;
-        L.power = (float)(8 * std::min(1.0, A.flash / 0.06) * std::min(1.0, R.flashK));
-        L.range = 9;
+        L.col[0] = 1; L.col[1] = 0.66f; L.col[2] = 0.3f;
+        double e = std::clamp(std::sqrt(std::max(1.0, br.cart.energy()) / 500.0), 0.7, 2.2);   // (a rifle lights the room more than a pistol)
+        L.power = (float)(14 * e * std::min(1.0, A.flash / 0.07) * std::min(1.0, R.flashK));
+        L.range = (float)(8 + 5 * e);
         out.push_back(L);
+    }
+    {   // (0.9.28) glowing parts (tritium, glow paint): a little light of their own colour round them
+        int n = 0;
+        for (int i = 0; i < (int)A.design.bodies.size() && n < 4; i++) {
+            const BodyDef& b = A.design.bodies[i];
+            if (!b.glows || b.glowLight <= 0.01) continue;
+            V3 p = gunToMap(centroidOf(b), bodyZ(i));
+            Lamp L;
+            L.pos[0] = (float)p.x; L.pos[1] = (float)p.y; L.pos[2] = (float)p.z;
+            L.col[0] = ((b.glowColor >> 24) & 255) / 255.f; L.col[1] = ((b.glowColor >> 16) & 255) / 255.f; L.col[2] = ((b.glowColor >> 8) & 255) / 255.f;
+            L.power = (float)(0.05 + 0.45 * b.glowLight);   // (a sight dot: enough to show your hand in the dark, not to light it up)
+            L.range = (float)(0.25 + 0.9 * b.glowLight);
+            out.push_back(L);
+            n++;
+        }
     }
     return out;
 }
@@ -2028,7 +2116,7 @@ void rangeRender() {
     V3 f = gmap::playerForward(R.pl), r = gmap::norm(gmap::cross(f, {0, 1, 0})), u = gmap::cross(r, f);
     V3 up = u * std::cos(roll) + r * std::sin(roll);
     // a little breathing sway when aiming, more for a heavy gun held out in one hand
-    double sway = std::max(R.aim, (1 - R.aim) * R.point * 0.8f) * (R.twoHands ? 0.0012 : 0.0025) * (0.6 + R.mass * 0.25) * R.swayK * (R.rested ? 0.15 : 1.0)
+    double sway = std::max(R.aim, (1 - R.aim) * R.point * 0.8f) * (R.twoHands ? 0.0012 : 0.0025) * (0.6 + R.mass * 0.25) * R.swayK * (R.rested ? 0.15 : 1.0) * (R.deployed && R.deployU >= 1 ? 0.05 : 1.0)
                  * (R.pl.stance == gmap::Stance::Prone ? 0.4 : R.pl.stance == gmap::Stance::Crouch ? 0.7 : 1.0);   // (kneeling, lying down: steadier)   // (a grip, a stock: steadier; rested on a bipod, hardly at all)
     R.lagYaw += std::sin(R.t * 1.1) * sway * 0.02;
     R.lagPitch += std::sin(R.t * 1.7 + 1) * sway * 0.015;
@@ -2068,7 +2156,9 @@ void rangeRender() {
         rlDrawRenderBatchActive();
         rlPushMatrix();
         rlMultMatrixf(MatrixToFloat(R.G));
+        gTripodFold = tripodFold();
         if (shown) drawGunOnly();
+        gTripodFold = 1;
         rlDrawRenderBatchActive();
         rlPopMatrix();
     });
@@ -2087,7 +2177,9 @@ void rangeRender() {
     rlPushMatrix();
     rlMultMatrixf(MatrixToFloat(R.G));
     setOpticSeeThrough(R.optic ? 1.f - 0.85f * std::clamp((R.aim - 0.3f) / 0.7f, 0.f, 1.f) : 1.f);
+    gTripodFold = tripodFold();
     if (shown) drawGunOnly();
+    gTripodFold = 1;
     setOpticSeeThrough(1);
     if (shown && CFG.fpArms && A.design.pose.firing.on) {   // your arms and hands on it
         Matrix inv = MatrixInvert(R.G);
@@ -2158,6 +2250,17 @@ void rangeHud() {
         if (!st.empty() && R.cur >= 0) viewText(st.c_str(), 24, H - 70, 14, Color{220, 224, 230, 200});
     }
     if (R.rested) viewText("Rested on its bipod", cx - viewTextWidth("Rested on its bipod", 13) / 2, cy + H * 0.3f, 13, Color{170, 230, 180, 220});
+    if (R.cur >= 0) {   // tripods
+        std::string t; Color tc{170, 230, 180, 220};
+        if (R.deployed && R.deployU < 1) t = "Setting up the tripod...";
+        else if (R.deployed) t = std::string("On its tripod (") + keyName(keyOf(Act::Deploy)) + " packs it up)";
+        else if (R.needTripod) {
+            t = TextFormat("Too heavy to fire from the shoulder (%.1f kg, %.0f mm): ", R.heavyKg, R.heavyMm);
+            t += R.tripodItem >= 0 ? std::string(keyName(keyOf(Act::Deploy))) + " sets it down on its tripod" : "fit a tripod at an attachment crate";
+            tc = Color{255, 190, 110, 235};
+        }
+        if (!t.empty()) viewText(t.c_str(), cx - viewTextWidth(t.c_str(), 14) / 2, cy + H * 0.34f, 14, tc);
+    }
     if (!A.fitItems.empty() && R.cur >= 0 && !R.freeMouse && CFG.hints) viewText("Hold Alt: your attachments", W - viewTextWidth("Hold Alt: your attachments", 12) - 24, 110, 12, Color{210, 214, 220, 170});
     if (R.aim < 0.5f && R.point < 0.5f) { DrawCircleV({cx, cy}, 2.5f, Color{255, 255, 255, 200}); DrawCircleLinesV({cx, cy}, 2.5f, Color{0, 0, 0, 120}); }
     {   // your health; a red edge when you're hurt; and dying

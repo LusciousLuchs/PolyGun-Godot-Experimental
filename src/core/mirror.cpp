@@ -21,6 +21,7 @@ void copyLook(const BodyDef& from, BodyDef& to) {
     to.color = from.color; to.texture = from.texture; to.texScale = from.texScale; to.smooth = from.smooth; to.shade = from.shade;
     to.round = from.round; to.roundSides = from.roundSides; to.roundTurn = from.roundTurn; to.roundSweep = from.roundSweep;
     to.roundAxis = from.roundAxis; to.mass = from.mass;
+    to.glows = from.glows; to.glowColor = from.glowColor; to.glowLight = from.glowLight;   // (a mirrored sight dot glows too)
 }
 bool sameLook(const BodyDef& a, const BodyDef& b) {
     if (a.pts.size() != b.pts.size() || a.carves.size() != b.carves.size()) return false;

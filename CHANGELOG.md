@@ -8,6 +8,16 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.28-alpha
+
+- **The game is now called PolyGun.** Your designs, maps, careers and settings stay exactly where they were.
+- **Ammo counters, many more options:** which face they're on (sides, top, bottom, back, front), turned, nudged, digit count and size, a label (AMMO, CELL...), a backing panel, a low-ammo colour that can flash, and new displays: percent, a bar, a battery gauge with cells, or the gun's heat.
+- **Glowing parts:** tick *Glows* on any part for tritium sights or glowing bits. Pick the colour and how much light it gives; it lights up your hands and the room in the dark. Works on regular guns.
+- **Bigger muzzle flash:** a brighter flame and glow that lights up the range for a moment, more for bigger cartridges.
+- **Careers keep to their kind:** the Neon career only takes energy weapons, the Gunsmith career only real guns.
+- **Metric sizes in cm, dm or m:** click the mm button again to choose millimetres, centimetres, decimetres, metres, or by size (small things in mm, bigger in cm, long ones in m). Any box takes any unit: 4.5 cm, 2 dm, 0.3 m.
+- **Tripods:** a new attachment job. A gun over 15 kg or 1.5 m long can't be fired from the shoulder: carry it, press U to set it down on its tripod (it unfolds), then aim and fire with very little kick. U packs it up again.
+
 ## 0.9.27-alpha
 
 - **Heat glows from the muzzle**: a hot barrel now glows from the muzzle back. At first only the tip is dull red; as it gets hotter the glow turns orange and then yellow-white, and creeps back toward the chamber. It gives off its own light, so it shows in the dark too. Energy weapons glow from their muzzle the same way.

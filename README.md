@@ -1,4 +1,4 @@
-# Gunsmith3D
+# PolyGun
 
 Version 0.1.0-dev (working towards 0.1 alpha). See [CHANGELOG.md](CHANGELOG.md).
 

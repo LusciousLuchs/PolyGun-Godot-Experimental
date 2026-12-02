@@ -177,6 +177,29 @@ struct BodyDef {
                                          // (the designer puts it in the layer you're working on). Editing only: no physics
     bool counter = false;                // an ammo counter display: the rounds (or charge) left shown on its faces (looks only)
     unsigned counterColor = 0x40E0FFFF;  // RGBA of its digits
+    struct CounterLook {                 // (0.9.28, the owner's: "ammo counters need to be more configurable, a lot more")
+        std::string face = "sides";      // sides (both), near, far, top, bottom, back, front
+        std::string show = "rounds";     // rounds, both (12/30), percent, bar, heat
+        int digits = 0;                  // at least this many (leading zeros)
+        double size = 0;                 // digits' height, mm (0: as big as fits)
+        int turn = 0;                    // degrees on the face: 0, 90, 180, 270
+        double dx = 0, dy = 0;           // nudged across the face, mm
+        double weight = 1;               // how thick the digits' lines are (x the usual)
+        std::string label;               // a line of text above ("AMMO")
+        int lowAt = 25;                  // % of full at which it turns its low colour (0: never)
+        unsigned lowColor = 0xFF4632FF;
+        bool flash = false;              // flashes when low
+        bool panel = false;              // a backing screen behind the digits
+        unsigned panelColor = 0x0A1016FF;
+        int barCells = 10;               // a bar: how many cells
+        bool operator==(const CounterLook& o) const {
+            return face == o.face && show == o.show && digits == o.digits && size == o.size && turn == o.turn && dx == o.dx && dy == o.dy && weight == o.weight
+                && label == o.label && lowAt == o.lowAt && lowColor == o.lowColor && flash == o.flash && panel == o.panel && panelColor == o.panelColor && barCells == o.barCells;
+        }
+    } cnt;
+    bool glows = false;                  // (0.9.28) it glows by itself: tritium sights, glow paint (looks, and a little light)
+    unsigned glowColor = 0x46FF6EFF;     // RGBA (tritium green)
+    double glowLight = 0.3;              // 0..1: how much light it throws round it in the dark
     bool heatSink = false;               // cooling fins: its surface sheds heat three times as well (heat.cpp)
     bool magnet = false;                 // a railgun's magnet coil: each one along the rails makes it more efficient
     bool fcg = false;                    // marked as the fire control group: the built-in trigger, sear and hammer/striker
@@ -505,7 +528,7 @@ struct OpticDef {
 };
 struct AttachDef {
     bool on = false;
-    std::string job = "other";     // optic grip bipod bayonet light laser muzzle adapter stock other
+    std::string job = "other";     // optic grip bipod tripod bayonet light laser muzzle adapter stock other
     std::string mount = "Picatinny";   // "Picatinny": clamps on a rail; anything else: fits attachment points of that kind
     bool atSet = false;            // false: where it mounts is worked out (the middle of its underside)
     V2 at; double atZ = 0;         // where it meets the rail's top, or the point (design mm)
@@ -561,7 +584,10 @@ const char* energyKindName(const std::string& kind);
 const char* energyKindBlurb(const std::string& kind);
 void energyKindDefaults(EnergyDef& e, const std::string& kind);   // the kind's usual speed, rate, damage, colour
 Design newEnergyWeapon();   // a starting energy weapon: a receiver, an emitter, a grip, a battery and an ammo counter
-Design newRailgun();        // a starting railgun: tungsten rails, six superconducting magnet coils, graphene fins
+Design newRailgun();
+// too heavy or too long to fire from the shoulder: it needs a tripod set down (the gun alone, not what's fitted to it)
+constexpr double TRIPOD_KG = 15, TRIPOD_MM = 1500;
+bool needsTripod(const Design& d, double* kg = nullptr, double* mm = nullptr);        // a starting railgun: tungsten rails, six superconducting magnet coils, graphene fins
 // a gun turned into an energy weapon (0.9.24, for blasters made from real guns): the same parts as its looks, the shots
 // leaving along its bore, its first magazine the battery (else its own power), named "... (energy)"
 Design energyFromGun(const Design& g);

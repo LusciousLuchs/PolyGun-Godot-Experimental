@@ -53,6 +53,7 @@ struct Settings {
     bool autoUpdate = true;              // fetch and install new versions from GitHub at start (Windows)
     // interface
     Units units = Units::Metric;
+    int metricLen = 0;                   // metric lengths in: 0 mm, 1 cm, 2 dm, 3 m, 4 by size (0.9.28, the owner's)
     StatsDetail stats = StatsDetail::Minimal;
     bool tooltips = true;
     bool hints = true;                   // the short how-to line over the 3D view

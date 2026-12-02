@@ -1056,7 +1056,7 @@ void weldJointsToTags(Design& d) {
 std::string designToJson(const Design& d, bool pretty) {
     json o;
     o["format"] = GUNSMITH_BLUEPRINT_FORMAT;
-    o["savedWith"] = std::string("Gunsmith3D ") + version::text();
+    o["savedWith"] = std::string("PolyGun ") + version::text();
     o["name"] = d.name;
     o["speed"] = d.speed;
     if (d.fcgRequired) o["fcgRequired"] = true;
@@ -1086,9 +1086,32 @@ std::string designToJson(const Design& d, bool pretty) {
         if (b.smooth > 0) jb["smooth"] = b.smooth;
         if (b.bolt) jb["bolt"] = true;
         if (b.fcg) jb["fcg"] = true;
+        if (b.glows) jb["glow"] = {{"color", b.glowColor}, {"light", b.glowLight}};
         if (b.heatSink) jb["heatSink"] = true;
         if (b.magnet) jb["magnet"] = true;
-        if (b.counter) { jb["counter"] = true; if (b.counterColor != 0x40E0FFFF) jb["counterColor"] = b.counterColor; }
+        if (b.counter) {
+            jb["counter"] = true; if (b.counterColor != 0x40E0FFFF) jb["counterColor"] = b.counterColor;
+            const BodyDef::CounterLook& c = b.cnt, z{};
+            if (!(c == z)) {   // (only what was changed)
+                json jc = json::object();
+                if (c.face != z.face) jc["face"] = c.face;
+                if (c.show != z.show) jc["show"] = c.show;
+                if (c.digits != z.digits) jc["digits"] = c.digits;
+                if (c.size != z.size) jc["size"] = c.size;
+                if (c.turn != z.turn) jc["turn"] = c.turn;
+                if (c.dx != z.dx) jc["dx"] = c.dx;
+                if (c.dy != z.dy) jc["dy"] = c.dy;
+                if (c.weight != z.weight) jc["weight"] = c.weight;
+                if (!c.label.empty()) jc["label"] = c.label;
+                if (c.lowAt != z.lowAt) jc["lowAt"] = c.lowAt;
+                if (c.lowColor != z.lowColor) jc["lowColor"] = c.lowColor;
+                if (c.flash) jc["flash"] = true;
+                if (c.panel) jc["panel"] = true;
+                if (c.panelColor != z.panelColor) jc["panelColor"] = c.panelColor;
+                if (c.barCells != z.barCells) jc["barCells"] = c.barCells;
+                jb["counterLook"] = jc;
+            }
+        }
         if (b.edLayer > 0) jb["edLayer"] = b.edLayer;
         if (!b.weld.empty()) jb["weld"] = b.weld;
         if (depthShaped(b)) {
@@ -1360,7 +1383,7 @@ std::string designToJson(const Design& d, bool pretty) {
 
 std::string blueprintVersionNote(const Design& d) {
     if (d.format <= GUNSMITH_BLUEPRINT_FORMAT) return "";
-    return "This blueprint was saved by " + (d.savedWith.empty() ? std::string("a newer Gunsmith3D") : d.savedWith) +
+    return "This blueprint was saved by " + (d.savedWith.empty() ? std::string("a newer PolyGun") : d.savedWith) +
            ", which is newer than this one (" + version::text() + "). Some of it may not load correctly.";
 }
 
@@ -1417,8 +1440,31 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         b.fcg = opt<bool>(jb, "fcg", false);
         b.counter = opt<bool>(jb, "counter", false);
         b.heatSink = opt<bool>(jb, "heatSink", false);
+        if (jb.contains("glow") && jb["glow"].is_object()) {
+            b.glows = true;
+            b.glowColor = opt<unsigned>(jb["glow"], "color", 0x46FF6EFFu);
+            b.glowLight = std::clamp(opt<double>(jb["glow"], "light", 0.3), 0.0, 1.0);
+        }
         b.magnet = opt<bool>(jb, "magnet", false);
         b.counterColor = opt<unsigned>(jb, "counterColor", 0x40E0FFFFu);
+        if (jb.contains("counterLook") && jb["counterLook"].is_object()) {
+            const auto& jc = jb["counterLook"];
+            auto& c = b.cnt;
+            c.face = opt<std::string>(jc, "face", "sides");
+            c.show = opt<std::string>(jc, "show", "rounds");
+            c.digits = std::clamp(opt<int>(jc, "digits", 0), 0, 6);
+            c.size = std::clamp(opt<double>(jc, "size", 0.0), 0.0, 500.0);
+            c.turn = ((opt<int>(jc, "turn", 0) % 360) + 360) % 360;
+            c.dx = opt<double>(jc, "dx", 0.0); c.dy = opt<double>(jc, "dy", 0.0);
+            c.weight = std::clamp(opt<double>(jc, "weight", 1.0), 0.2, 5.0);
+            c.label = opt<std::string>(jc, "label", "");
+            c.lowAt = std::clamp(opt<int>(jc, "lowAt", 25), 0, 100);
+            c.lowColor = opt<unsigned>(jc, "lowColor", 0xFF4632FFu);
+            c.flash = opt<bool>(jc, "flash", false);
+            c.panel = opt<bool>(jc, "panel", false);
+            c.panelColor = opt<unsigned>(jc, "panelColor", 0x0A1016FFu);
+            c.barCells = std::clamp(opt<int>(jc, "barCells", 10), 2, 40);
+        }
         b.edLayer = std::max(0, opt<int>(jb, "edLayer", 0));
         b.weld = opt<std::string>(jb, "weld", "");
         b.mirror = opt<std::string>(jb, "mirror", "");
@@ -2164,15 +2210,33 @@ double bucklingSqueeze(double L0, double coilDia, double wire) {
     return L0 * 0.5 / (1 - g) * (1 - std::sqrt(1 - t));
 }
 
+// ---------------------------------------------------------------- tripods
+// (0.9.28, the owner's: "over a certain weight and size it should use a tripod and not be fireable from the shoulder")
+bool needsTripod(const Design& d, double* kgOut, double* mmOut) {
+    if (d.attach.on) return false;
+    double kg = 0, x0 = 1e9, x1 = -1e9;
+    for (auto& b : d.bodies) {
+        double a = 0;
+        for (size_t i = 0; i < b.pts.size(); i++) { const V2& p = b.pts[i]; const V2& q = b.pts[(i + 1) % b.pts.size()]; a += p.x * q.y - q.x * p.y; }
+        kg += b.mass > 0 ? b.mass / 1000 : std::fabs(a / 2) * b.thick * densityOf(b);
+        if (!b.magazine) for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+    }
+    double mm = x1 > x0 ? x1 - x0 : 0;
+    if (kgOut) *kgOut = kg;
+    if (mmOut) *mmOut = mm;
+    return kg > TRIPOD_KG || mm > TRIPOD_MM;
+}
+
 // ---------------------------------------------------------------- attachments
 const std::vector<std::string>& attachJobs() {
-    static const std::vector<std::string> j = {"optic", "grip", "bipod", "bayonet", "light", "laser", "muzzle", "adapter", "stock", "other"};
+    static const std::vector<std::string> j = {"optic", "grip", "bipod", "tripod", "bayonet", "light", "laser", "muzzle", "adapter", "stock", "other"};
     return j;
 }
 const char* attachJobName(const std::string& job) {
     if (job == "optic") return "Optic (sight or scope)";
     if (job == "grip") return "Grip or handstop";
     if (job == "bipod") return "Bipod";
+    if (job == "tripod") return "Tripod (heavy guns)";
     if (job == "bayonet") return "Bayonet";
     if (job == "light") return "Light";
     if (job == "laser") return "Laser";

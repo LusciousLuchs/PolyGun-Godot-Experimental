@@ -92,6 +92,7 @@ void title(float dt) {
     dl->AddRectFilled({0, 0}, {W, H}, IM_COL32(0, 0, 0, 255));
     dl->AddRectFilled({0, 0}, {W, H}, IM_COL32(14, 21, 27, (int)(255 * a)));   // (the picture's own blueprint blue round it)
     Texture2D tex = artTexture(Art::TitleSplash);
+    if (!TITLE_ART_IS_POLYGUN) tex = Texture2D{};   // (the old Gunsmith 3D picture: skipped until the PolyGun one is in)
     if (tex.id) {   // the whole picture, as big as fits
         const float grow = 1.0f;   // (still: the owner doesn't want it zooming)
         float k = std::fmin(W / tex.width, H / tex.height) * grow;
@@ -139,7 +140,7 @@ void eula() {
     ImGui::PushFont(gFontBold, 26.0f);
     ImGui::TextUnformatted("End User License Agreement");
     ImGui::PopFont();
-    ImGui::TextDisabled("Please read it, then agree to continue to Gunsmith3D.");
+    ImGui::TextDisabled("Please read it, then agree to continue to PolyGun.");
     ImGui::Dummy({0, 6 * S()});
     float foot = ImGui::GetFrameHeightWithSpacing() * 2 + 18 * S();
     ImGui::BeginChild("##text", {0, -foot}, ImGuiChildFlags_Borders);

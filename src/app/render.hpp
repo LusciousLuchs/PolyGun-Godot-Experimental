@@ -34,3 +34,5 @@ struct BenchLayout { double x0, x1, top, zFront, zBack, rulerX0, rulerLen, ruler
 BenchLayout benchLayout();
 
 void benchShadowPass();   // the test bench's shadows: call before the 3D view is begun (setShadow(false) after it)
+
+extern float gTripodFold;   // (0.9.28) a tripod's legs: 1 unfolded, less while carried folded (the range sets it)

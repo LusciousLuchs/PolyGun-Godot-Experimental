@@ -39,6 +39,7 @@ extern bool gDepthPrepass;          // the occlusion's prepass is drawing: lines
 void setDepthOnly(bool on, Vector3 camFwd);   // the lit shader draws each pixel's distance in front of the camera (the occlusion's prepass)          // the tone mapper's exposure (1 = as tuned)
 void setFog(Color c);               // far things fade to this colour
 void drawMesh(const Mesh& m, Matrix M, Color c, float alpha = 1.f);
+void drawMeshUnlit(const Mesh& m, Matrix M, Color c);   // unlit, in its own colour (glowing parts)
 void drawMeshTex(const Mesh& m, Matrix M, Color c, Texture2D tex, float alpha = 1);  // with a picture on it (tinted by c)
 void drawBox(Vector3 center, Vector3 size, Color c, Matrix rot = MatrixIdentity(), float alpha = 1.f);
 void drawAttachmentCrate(Vector3 base, float yawDeg, Color tint = Color{0, 0, 0, 0});   // a crate of attachments (metres)

@@ -21,6 +21,7 @@ enum class Act {
     Ready, PointShoot, Holster,
     Selector,
     Shape3D,
+    Deploy,
     Count
 };
 

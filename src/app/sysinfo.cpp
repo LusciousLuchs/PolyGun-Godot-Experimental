@@ -50,7 +50,7 @@ std::string aboutText() {
     char b[2048];
     const GpuInfo& g = gpuInfo();
     std::snprintf(b, sizeof b,
-                  "Gunsmith3D %s\nOAB Foundry, The One Armed Bandit\n\n"
+                  "PolyGun %s\nOAB Foundry, The One Armed Bandit\n\n"
                   "raylib %s\nOpenGL %s\nDriver's OpenGL: %s\nShading language: GLSL %s\nGraphics card: %s (%s)\n"
                   "Dear ImGui %s\nnlohmann/json %d.%d.%d\n",
                   version::full(), RAYLIB_VERSION, requestedOpenGL().c_str(), g.version.empty() ? "?" : g.version.c_str(),

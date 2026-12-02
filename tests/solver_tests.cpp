@@ -557,7 +557,7 @@ static void roundTrip() {
     Design a = loadPreset("longrecoil"), b;
     bool ok = designFromJson(designToJson(a), b);
     CHECK(ok && b.bodies.size() == a.bodies.size() && b.joints.size() == a.joints.size(), "survives save and load");
-    CHECK(b.format == GUNSMITH_BLUEPRINT_FORMAT && b.savedWith == std::string("Gunsmith3D ") + version::text() && blueprintVersionNote(b).empty(),
+    CHECK(b.format == GUNSMITH_BLUEPRINT_FORMAT && b.savedWith == std::string("PolyGun ") + version::text() && blueprintVersionNote(b).empty(),
           "records the version that saved it");
     std::string old = designToJson(a);
     auto cut = [&](const std::string& key) {  // remove "key":value, from the compact JSON
@@ -2277,6 +2277,25 @@ static void heatTests() {
         CHECK(S->shots == 0 && rounds == 0, "and holds no cartridges anywhere");
         CHECK(!g.energy.on, "the gun itself is unchanged");
     }
+}
+static void tripodAndLooks() {
+    std::printf("tripodAndLooks\n");
+    Design d = loadPreset("blowback");
+    double kg = 0, mm = 0;
+    CHECK(!needsTripod(d, &kg, &mm) && kg > 0 && mm > 0, "a pistol doesn't need a tripod");
+    Design h = d; int ci = h.bodyIndex(h.breech.chamber); h.bodies[ci].mass = 20000;
+    CHECK(needsTripod(h, &kg, &mm) && kg > TRIPOD_KG, "a 20 kg gun needs one");
+    Design l = loadPreset("boltaction");
+    CHECK(!needsTripod(l), "a rifle of ordinary size and weight doesn't");
+    bool job = false; for (auto& j : attachJobs()) job = job || j == "tripod";
+    CHECK(job, "tripod is an attachment job");
+    Design c = d; BodyDef& b = c.bodies[0];
+    b.counter = true; b.cnt.show = "battery"; b.cnt.face = "top"; b.cnt.label = "CELL"; b.cnt.barCells = 7;
+    b.glows = true; b.glowColor = 0xFF8800FF; b.glowLight = 0.6;
+    Design back;
+    CHECK(designFromJson(designToJson(c), back) && back.bodies[0].cnt == b.cnt && back.bodies[0].glows && back.bodies[0].glowColor == 0xFF8800FF
+          && std::fabs(back.bodies[0].glowLight - 0.6) < 1e-9, "counter looks and glowing parts save and load");
+    Design o; CHECK(designFromJson(designToJson(d), o) && !o.bodies[0].glows && o.bodies[0].cnt == BodyDef::CounterLook{}, "older guns keep plain counters and no glow");
 }
 static void energyWeapons() {
     std::printf("energyWeapons\n");
@@ -4246,6 +4265,7 @@ int main() {
         else if (o == "cove") roundOverCut();
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
+        else if (o == "tripod") tripodAndLooks();
         else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); heatTests(); }
         else if (o == "heat") { heatTests(); }
         else if (o == "maprot") mapRotateGlass();
@@ -4321,6 +4341,7 @@ int main() {
     careerManufacturing();
     gunDisplays();
     energyWeapons();
+    tripodAndLooks();
     heatTests();
     neonCareer();
     energySounds();

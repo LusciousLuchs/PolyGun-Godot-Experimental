@@ -2,6 +2,7 @@
 #include "app/units.hpp"
 #include "app/settings.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cctype>
 #include <cstdio>
@@ -23,17 +24,34 @@ const UnitDef UNITS[] = {
     {"N\xC2\xB7s/m", "lbf\xC2\xB7s/ft", 0.0685217659, 1, 2},  // Damping
 };
 bool imperial() { return CFG.units == Units::Imperial; }
+// metric lengths: mm, cm, dm or m (by size: mm under 10 cm, cm under a metre, else m; drags and boxes keep mm then)
+const char* LEN_NAME[] = {"mm", "cm", "dm", "m"};
+const double LEN_MM[] = {1, 10, 100, 1000};
+const int LEN_DEC[] = {1, 2, 3, 4};
+int lenUnit(double mm = 0) {
+    if (CFG.metricLen < 4) return std::clamp(CFG.metricLen, 0, 3);
+    double a = std::fabs(mm);
+    return a < 100 ? 0 : a < 1000 ? 1 : 3;
 }
+bool metricLen(Q q) { return q == Q::Length && !imperial(); }
+}
+const char* metricLenName(int i) { return i >= 0 && i < 4 ? LEN_NAME[i] : "auto"; }
 
-double toDisp(Q q, double v) { return imperial() ? v * UNITS[(int)q].toImperial : v; }
-double fromDisp(Q q, double v) { return imperial() ? v / UNITS[(int)q].toImperial : v; }
-const char* unitOf(Q q) { return imperial() ? UNITS[(int)q].imperial : UNITS[(int)q].metric; }
-int decimalsOf(Q q) { return imperial() ? UNITS[(int)q].decI : UNITS[(int)q].decM; }
+double toDisp(Q q, double v) { return metricLen(q) ? v / LEN_MM[lenUnit()] : imperial() ? v * UNITS[(int)q].toImperial : v; }
+double fromDisp(Q q, double v) { return metricLen(q) ? v * LEN_MM[lenUnit()] : imperial() ? v / UNITS[(int)q].toImperial : v; }
+const char* unitOf(Q q) { return metricLen(q) ? LEN_NAME[lenUnit()] : imperial() ? UNITS[(int)q].imperial : UNITS[(int)q].metric; }
+int decimalsOf(Q q) { return metricLen(q) ? LEN_DEC[lenUnit()] : imperial() ? UNITS[(int)q].decI : UNITS[(int)q].decM; }
 std::string fmtQ(Q q, double v, int dec) {
     char buf[64];
     if (q == Q::PartMass && std::fabs(v) >= 1000) {   // heavy: kg or lb
         if (imperial()) std::snprintf(buf, sizeof buf, "%.2f lb", v / 453.59237);
         else std::snprintf(buf, sizeof buf, "%.2f kg", v / 1000);
+        return buf;
+    }
+    if (metricLen(q)) {   // (by size: each value in its own unit)
+        int u = lenUnit(v);
+        int d = dec >= 0 ? std::max(0, dec - (int)std::lround(std::log10(LEN_MM[lenUnit()])) + (int)std::lround(std::log10(LEN_MM[u]))) : LEN_DEC[u];
+        std::snprintf(buf, sizeof buf, "%.*f %s", d, v / LEN_MM[u], LEN_NAME[u]);
         return buf;
     }
     std::snprintf(buf, sizeof buf, "%.*f %s", dec >= 0 ? dec : decimalsOf(q), toDisp(q, v), unitOf(q));
@@ -65,8 +83,9 @@ double unitScale(Q q, std::string u) {
     for (auto& c : u) c = (char)std::tolower((unsigned char)c);
     if (q == Q::Length) {
         if (u == "mm" || u == "millimeter" || u == "millimeters" || u == "millimetre" || u == "millimetres") return 1;
-        if (u == "cm") return 10;
-        if (u == "m") return 1000;
+        if (u == "cm" || u == "centimeter" || u == "centimeters" || u == "centimetre" || u == "centimetres") return 10;
+        if (u == "dm" || u == "decimeter" || u == "decimeters" || u == "decimetre" || u == "decimetres") return 100;
+        if (u == "m" || u == "meter" || u == "meters" || u == "metre" || u == "metres") return 1000;
         if (u == "in" || u == "inch" || u == "inches" || u == "\"" || u == "''") return 25.4;
         if (u == "thou" || u == "mil" || u == "mils") return 0.0254;
         if (u == "ft" || u == "foot" || u == "feet" || u == "'") return 304.8;
@@ -173,8 +192,12 @@ std::string typedQ(Q q, double v, int dec) {
         }
     }
     char buf[48];
-    std::snprintf(buf, sizeof buf, "%.*f", dec >= 0 ? dec : decimalsOf(q) + 2, toDisp(q, v));
+    double shown = toDisp(q, v);
+    const char* un = unitOf(q);
+    int dd = dec >= 0 ? dec : decimalsOf(q) + 2;
+    if (metricLen(q) && CFG.metricLen == 4) { int u = lenUnit(v); shown = v / LEN_MM[u]; un = LEN_NAME[u]; dd = LEN_DEC[u] + 2; }
+    std::snprintf(buf, sizeof buf, "%.*f", dd, shown);
     std::string s = buf;   // trim zeros
     if (s.find('.') != std::string::npos) { while (s.back() == '0') s.pop_back(); if (s.back() == '.') s.pop_back(); }
-    return s + " " + unitOf(q);
+    return s + " " + un;
 }
