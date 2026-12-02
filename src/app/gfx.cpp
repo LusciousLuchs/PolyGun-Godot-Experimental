@@ -707,11 +707,55 @@ void drawStation(const std::string& type, Vector3 base, float yawDeg, Color tint
     } else if (type == "display_case") {  // a glass-topped case on a dark base, lit inside
         box(0, 0.4f, 0, 0.6f, 0.8f, 1.4f, dark);
         box(0, 0.82f, 0, 0.62f, 0.04f, 1.42f, top);
+        rlDisableDepthMask();   // (glass: the guns behind it still show)
         drawBox(at(0, 0.97f, 0), {0.58f, 0.26f, 1.38f}, Color{190, 220, 235, 255}, R, 0.25f);   // (glass)
+        rlEnableDepthMask();
         box(0, 0.85f, 0, 0.5f, 0.01f, 1.3f, Color{120, 30, 36, 255});   // the felt it lies on
     } else if (type == "display_rack") {  // a wall rack: a backboard with pegs, the gun hangs on its face
         box(-0.05f, 1.45f, 0, 0.04f, 1.0f, 1.3f, Color{60, 50, 42, 255});
         for (float y : {1.15f, 1.75f}) for (float z : {-0.45f, 0.45f}) box(0.02f, y, z, 0.1f, 0.03f, 0.03f, steel);
+    } else if (type == "display_tallrack" || type == "display_shortrack") {   // a floor rack: guns stand on their butts in a slotted foot, muzzles in a notched bar
+        bool tall = type == "display_tallrack";
+        int n = tall ? 6 : 4;
+        float w = tall ? 1.1f : 0.86f, h = tall ? 1.55f : 0.78f, step = tall ? 0.168f : 0.19f, z0 = tall ? -0.42f : -0.285f;
+        Color oak{128, 86, 52, 255}, felt{40, 70, 52, 255};
+        box(0, 0.06f, 0, 0.34f, 0.12f, w, oak);                          // the foot
+        box(0.02f, 0.125f, 0, 0.26f, 0.01f, w - 0.06f, felt);            // its felt
+        for (float z : {-w / 2 + 0.03f, w / 2 - 0.03f}) box(-0.13f, h / 2, z, 0.05f, h, 0.05f, oak);   // the uprights
+        box(-0.15f, h * 0.55f, 0, 0.02f, h * 0.9f, w - 0.1f, Color{92, 62, 40, 255});   // the back
+        float barY = tall ? 0.86f : 0.5f;
+        box(-0.04f, barY, 0, 0.16f, 0.06f, w, oak);                      // the bar the muzzles rest in
+        for (int i = 0; i <= n; i++) {                                   // the notches between places
+            float z = z0 + step * (i - 0.5f);
+            box(0.04f, barY + 0.01f, z, 0.08f, 0.06f, 0.025f, oak);
+            box(0.06f, 0.16f, z, 0.1f, 0.07f, 0.025f, oak);
+        }
+        box(-0.13f, h + 0.03f, 0, 0.09f, 0.06f, w + 0.04f, oak);         // the top rail
+    } else if (type == "display_cabinet") {  // a tall glass-fronted gun cabinet, lit inside
+        Color oak{110, 72, 44, 255};
+        box(0, 0.06f, 0, 0.5f, 0.12f, 0.95f, oak);                       // plinth
+        box(0, 1.9f, 0, 0.52f, 0.1f, 0.97f, oak);                        // top
+        for (float z : {-0.46f, 0.46f}) box(0, 1.0f, z, 0.5f, 1.8f, 0.04f, oak);   // sides
+        box(-0.23f, 1.0f, 0, 0.04f, 1.8f, 0.9f, Color{60, 30, 34, 255}); // the back, in red felt
+        box(-0.02f, 0.14f, 0, 0.42f, 0.02f, 0.88f, Color{60, 30, 34, 255});
+        box(-0.12f, 0.86f, 0, 0.12f, 0.04f, 0.88f, oak);                 // the notched bar
+        box(0, 1.83f, 0, 0.4f, 0.02f, 0.86f, Color{255, 240, 200, 255}); // the light strip
+        for (float z : {-0.47f, 0.47f}) box(0.24f, 1.0f, z, 0.03f, 1.8f, 0.05f, oak);   // door frame
+        rlDisableDepthMask();   // (glass: the guns behind it still show)
+        drawBox(at(0.245f, 1.0f, 0), {0.01f, 1.76f, 0.9f}, Color{190, 220, 235, 255}, R, 0.22f);   // (the glass doors)
+        rlEnableDepthMask();
+        box(0.26f, 1.0f, 0, 0.02f, 0.14f, 0.02f, steel);                 // the handle and lock
+    } else if (type == "display_pedestal") {   // a showpiece stand: a round plinth, a brass plate, a turning top under a light
+        Color base{38, 40, 46, 255}, brass{196, 160, 86, 255};
+        drawCyl(at(0, 0, 0), at(0, 0.05f, 0), 0.34f, tint.a ? tint : base);
+        drawCyl(at(0, 0.05f, 0), at(0, 0.95f, 0), 0.26f, tint.a ? tint : Color{58, 60, 68, 255});
+        drawCyl(at(0, 0.95f, 0), at(0, 1.0f, 0), 0.31f, tint.a ? tint : base);
+        drawCyl(at(0, 1.0f, 0), at(0, 1.03f, 0), 0.27f, tint.a ? tint : Color{150, 30, 38, 255});   // the turning top, felt
+        drawCyl(at(0, 1.03f, 0), at(0, 1.12f, 0), 0.012f, tint.a ? tint : brass);                    // the post the gun rests on
+        box(0.255f, 0.78f, 0, 0.012f, 0.09f, 0.22f, brass);              // the plate
+        drawCyl(at(0, 2.62f, 0), at(0, 3.4f, 0), 0.004f, tint.a ? tint : base);                      // (its cable, up to the ceiling)
+        drawCyl(at(0, 2.45f, 0), at(0, 2.62f, 0), 0.09f, tint.a ? tint : base);                      // a spotlight hung over it
+        drawCyl(at(0, 2.44f, 0), at(0, 2.45f, 0), 0.07f, tint.a ? tint : Color{255, 244, 214, 255});
     } else if (type == "display_stand") { // an accessory stand: three shelves of boxes, scopes and grips
         box(-0.15f, 0.8f, 0, 0.04f, 1.6f, 1.0f, dark);
         for (int k = 0; k < 3; k++) {

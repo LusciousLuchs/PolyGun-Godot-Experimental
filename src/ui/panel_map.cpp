@@ -359,7 +359,7 @@ static void editTab() {
             if (ImGui::IsItemDeactivatedAfterEdit()) meChanged();
             ImGui::TextDisabled("On foot, F opens and shuts it. NPCs and bullets aren't stopped by doors yet.");
         } else if (gmap::isDisplay(e.type) || gmap::isDecor(e.type)) {
-            static const char* names[][2] = {{"display_case", "Gun display case"}, {"display_rack", "Gun wall rack"}, {"display_stand", "Accessory stand"},
+            static const char* names[][2] = {{"display_case", "Gun display case"}, {"display_rack", "Gun wall rack"}, {"display_tallrack", "Tall rifle rack (6)"}, {"display_shortrack", "Short rifle rack (4)"}, {"display_cabinet", "Glass gun cabinet (3)"}, {"display_pedestal", "Showpiece stand"}, {"display_stand", "Accessory stand"},
                                              {"decor_plant", "Plant"}, {"decor_poster", "Poster"}, {"decor_rug", "Rug"}, {"decor_sign", "Shop sign"}, {"decor_seat", "Bench seat"}};
             const char* nm = "Display"; for (auto& p : names) if (e.type == p[0]) nm = p[1];
             heading(nm);
@@ -367,12 +367,32 @@ static void editTab() {
             ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled(inStore ? "In your storefront: it counts toward the store's rating." : "Outside your storefront: it doesn't count toward the store's rating.");
             ImGui::PopTextWrapPos();
-            if (e.type == "display_case" || e.type == "display_rack") {
-                prop("Gun shown", "One of your guns on show. Customers who see it may ask for it (and pay a little more for it).");
-                if (ImGui::BeginCombo("##dispgun", e.ref.empty() ? "Empty" : e.ref.c_str())) {
-                    if (ImGui::Selectable("Empty", e.ref.empty())) { meSnapshot(); e.ref.clear(); meChanged(); }
-                    for (auto& g : careerGuns()) if (ImGui::Selectable(g.name.c_str(), e.ref == g.name)) { meSnapshot(); e.ref = g.name; meChanged(); }
-                    ImGui::EndCombo();
+            if (int n = gmap::displaySlots(e.type); n > 0) {
+                auto guns = gmap::displayGuns(e);
+                for (int i = 0; i < n; i++) {
+                    ImGui::PushID(i);
+                    if (n == 1) prop(e.type == "display_pedestal" ? "Showpiece" : "Gun shown", e.type == "display_pedestal"
+                                     ? "The gun you're proudest of, on its own stand under a light. Customers notice it most: they ask for it twice as often."
+                                     : "One of your guns on show. Customers who see it may ask for it (and pay a little more for it).");
+                    else prop(TextFormat("Place %d", i + 1), "One of your guns on show. Customers who see it may ask for it (and pay a little more for it).");
+                    if (ImGui::BeginCombo("##dispgun", guns[i].empty() ? "Empty" : guns[i].c_str())) {
+                        if (ImGui::Selectable("Empty", guns[i].empty())) { meSnapshot(); gmap::setDisplayGun(e, i, ""); meChanged(); }
+                        for (auto& g : careerGuns()) if (ImGui::Selectable(g.name.c_str(), guns[i] == g.name)) { meSnapshot(); gmap::setDisplayGun(e, i, g.name); meChanged(); }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::PopID();
+                }
+                if (n > 1 && ImGui::Button("Fill the empty places with your guns")) {
+                    meSnapshot();
+                    size_t k = 0;
+                    const auto& all = careerGuns();
+                    for (int i = 0; i < n && !all.empty(); i++) if (guns[i].empty()) gmap::setDisplayGun(e, i, all[k++ % all.size()].name);
+                    meChanged();
+                }
+                if (e.type == "display_pedestal") {
+                    prop("Turns slowly");
+                    bool t = e.playing;
+                    if (ImGui::Checkbox("##turns", &t)) { meSnapshot(); e.playing = t; meChanged(); }
                 }
             }
         } else if (e.type.rfind("station_", 0) == 0 || e.type.rfind("shop_", 0) == 0) {
@@ -689,7 +709,7 @@ static void toolOptions() {
                                          {"weld", "Welding table"}, {"press", "Brake press"}, {"furnace", "Heat-treating furnace"},
                                          {"cnc", "CNC mill (bought)"}, {"autolathe", "Automatic lathe (bought)"}, {"printer", "3D printer (bought)"}, {"robotweld", "Welding robot (bought)"},
                                          {"counter", "Shop counter"}, {"computer", "Office computer"}, {"door", "Front door"},
-                                         {"display_case", "Gun display case"}, {"display_rack", "Gun wall rack"}, {"display_stand", "Accessory stand"},
+                                         {"display_case", "Gun display case"}, {"display_rack", "Gun wall rack"}, {"display_tallrack", "Tall rifle rack (6)"}, {"display_shortrack", "Short rifle rack (4)"}, {"display_cabinet", "Glass gun cabinet (3)"}, {"display_pedestal", "Showpiece stand"}, {"display_stand", "Accessory stand"},
                                          {"decor_plant", "Plant"}, {"decor_poster", "Poster"}, {"decor_rug", "Rug"}, {"decor_sign", "Shop sign"}, {"decor_seat", "Bench seat"}};
         prop("Which", "Career mode: your staff work at these (a machinist fastest at a lathe or mill, a finisher at a test bench).\nThe counter is where customers come in; the computer runs your online store, contracts and staff;\nthe front door is where you close up at the end of the day. Your building holds only so many workstations.\n"
                       "Displays and decoration in the storefront raise its rating: more customers, bigger budgets. Put your guns on the displays.");

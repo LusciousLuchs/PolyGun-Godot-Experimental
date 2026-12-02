@@ -568,6 +568,7 @@ static json entJ(const Entity& e) {
     if (e.type == "door") je["width"] = e.width;
     if (e.type == "target_paper" && e.ref == "moving") { je["travel"] = e.width; je["speed"] = e.range; }
     if (e.type == "light") je["light"] = {{"color", c3j(e.color)}, {"power", e.power}, {"range", e.range}, {"cone", e.cone}, {"pitch", e.pitch}};
+    if (e.type == "display_pedestal" && !e.playing) je["turns"] = false;
     if (e.type == "radio") je["radio"] = {{"label", e.label}, {"volume", e.power}, {"reach", e.range}, {"on", e.playing}};
     if (!e.parts.empty()) { json ps = json::array(); for (auto& b : e.parts) ps.push_back(brushJ(b)); je["parts"] = ps; }
     if (!e.items.empty()) { json is = json::array(); for (auto& k : e.items) is.push_back(entJ(k)); je["items"] = is; }
@@ -580,6 +581,7 @@ static Entity entFromJ(const json& je) {
     e.pos = jv3(je.at("pos"));
     e.yaw = je.value("yaw", 0.0);
     e.ref = je.value("ref", "");
+    if (e.type == "display_pedestal") e.playing = je.value("turns", true);
     e.count = std::max(1, je.value("count", 1));
     e.respawn = std::max(0.0, je.value("respawn", 0.0));
     e.width = std::clamp(je.value("width", 0.9), 0.4, 4.0);
@@ -821,7 +823,33 @@ int shopRepair(Map& m) {
     }
     return added;
 }
-bool isDisplay(const std::string& t) { return t == "display_case" || t == "display_rack" || t == "display_stand"; }
+bool isDisplay(const std::string& t) { return displaySlots(t) > 0 || t == "display_stand"; }
+int displaySlots(const std::string& t) {
+    if (t == "display_case" || t == "display_rack" || t == "display_pedestal") return 1;
+    if (t == "display_tallrack") return 6;
+    if (t == "display_shortrack") return 4;
+    if (t == "display_cabinet") return 3;
+    return 0;
+}
+std::vector<std::string> displayGuns(const Entity& e) {
+    int n = displaySlots(e.type);
+    std::vector<std::string> out;
+    if (n <= 0) return out;
+    std::string cur;
+    for (char ch : e.ref) { if (ch == '|') { out.push_back(cur); cur.clear(); } else cur += ch; }
+    out.push_back(cur);
+    out.resize(n);
+    return out;
+}
+void setDisplayGun(Entity& e, int slot, const std::string& gun) {
+    auto g = displayGuns(e);
+    if (slot < 0 || slot >= (int)g.size()) return;
+    g[slot] = gun;
+    while (!g.empty() && g.back().empty()) g.pop_back();   // (a one-place display keeps its plain name, as before)
+    e.ref.clear();
+    for (size_t i = 0; i < g.size(); i++) { if (i) e.ref += '|'; e.ref += g[i]; }
+}
+int displayGunCount(const Entity& e) { int n = 0; for (auto& g : displayGuns(e)) n += !g.empty(); return n; }
 bool isDecor(const std::string& t) { return t.rfind("decor_", 0) == 0; }
 double storeRating(const Map& m, std::vector<std::string>* tips) {
     double guns = 0, empty = 0, acc = 0, decor = 0, lights = 0;
@@ -831,7 +859,12 @@ double storeRating(const Map& m, std::vector<std::string>* tips) {
         if (!m.store.has(e.pos, 0.3)) continue;
         if (e.type == "shop_counter") counter = true;
         else if (e.type == "display_stand") acc++;
-        else if (isDisplay(e.type)) { if (e.ref.empty()) empty++; else guns++; }
+        else if (isDisplay(e.type)) {
+            int n = displayGunCount(e);
+            if (n == 0) empty++;
+            else guns += e.type == "display_pedestal" ? 2 : n;   // (a showpiece on its own turning stand draws the eye)
+            if (e.type != "display_case" && e.type != "display_rack") kinds[e.type]++;   // (different kinds of display count as variety)
+        }
         else if (isDecor(e.type)) { decor++; kinds[e.type]++; }
         else if (e.type == "light") lights++;
     }
@@ -843,7 +876,7 @@ double storeRating(const Map& m, std::vector<std::string>* tips) {
     if (tips) {
         tips->clear();
         if (!counter) tips->push_back("Put your counter in the storefront");
-        if (guns < 2) tips->push_back(empty > 0 ? "Put guns on your displays (pick one in the display's panel)" : "Add gun displays: cases and wall racks");
+        if (guns < 2) tips->push_back(empty > 0 ? "Put guns on your displays (pick one in the display's panel)" : "Add gun displays: cases, cabinets, racks, a showpiece stand");
         if (acc < 1) tips->push_back("An accessory stand");
         if (decor < 3) tips->push_back("Decorate: plants, posters, rugs, signs, seats");
         else if (kinds.size() < 3) tips->push_back("More kinds of decoration");

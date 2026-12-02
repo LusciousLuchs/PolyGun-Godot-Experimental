@@ -179,7 +179,13 @@ void careerNoteMap(const gmap::Map& m, int id) {
     p->stations = gmap::workshopStations(m);
     p->rating = gmap::storeRating(m);
     p->shown.clear();
-    for (auto& e : m.ents) if ((e.type == "display_case" || e.type == "display_rack") && !e.ref.empty() && m.store.has(e.pos, 0.3)) p->shown.push_back(e.ref);
+    for (auto& e : m.ents) {
+        if (gmap::displaySlots(e.type) <= 0 || !m.store.has(e.pos, 0.3)) continue;
+        for (auto& g : gmap::displayGuns(e)) if (!g.empty()) {
+            p->shown.push_back(g);
+            if (e.type == "display_pedestal") p->shown.push_back(g);   // (the showpiece: asked for twice as often)
+        }
+    }
     career::sumStations(CAREER);
 }
 void careerCountStations() {

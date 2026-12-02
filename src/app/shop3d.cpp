@@ -4,6 +4,8 @@
 #include "app/mapgfx.hpp"
 #include "app/radio.hpp"
 #include "app/app.hpp"
+#include "app/perf.hpp"
+#include "app/paths.hpp"
 #include "app/careermode.hpp"
 #include "app/mapedit.hpp"
 #include "app/npcedit.hpp"
@@ -17,6 +19,7 @@
 #include "app/fonts.hpp"
 #include "ui/ui.hpp"
 #include "map.hpp"
+#include "design.hpp"
 #include "npc.hpp"
 #include <map>
 #include "npcai.hpp"
@@ -24,6 +27,8 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 #include <cmath>
 #include <functional>
@@ -359,7 +364,39 @@ void shopEnter() {
         if (sh.steps.empty()) if (const CareerGun* g = careerGun(name)) sh.steps = g->fresh.steps;
 }
 
+// (screenshots) GUNSMITH_DISPLAYDEMO: one of each gun display in a row in front of you, full of the example guns
+static void displayDemo() {
+    static int frames = 0;
+    if (!std::getenv("GUNSMITH_DISPLAYDEMO")) return;
+    ++frames;
+    if (frames != 3) return;
+    CAREER.walkins.clear();   // (nobody standing in front of them)
+    std::error_code ec;
+    std::filesystem::create_directories(GUNS_DIR, ec);
+    const char* keys[] = {"boltaction", "pump", "blowback", "tilting", "gaspistol", "revolver", "straightpull", "derringer"};
+    std::vector<std::string> names;
+    for (const char* k : keys) {
+        std::string name = std::string("Example ") + k;
+        std::ofstream(std::string(GUNS_DIR) + "/" + name + ".json") << designToJson(loadPreset(k));
+        names.push_back(name);
+    }
+    double x = 0, z = 0, yaw = 0;
+    if (const char* at = std::getenv("GUNSMITH_DISPLAYAT")) std::sscanf(at, "%lf,%lf,%lf", &x, &z, &yaw);
+    const char* types[] = {"display_tallrack", "display_shortrack", "display_cabinet", "display_pedestal", "display_case", "display_rack"};
+    double a = yaw * 3.14159265358979 / 180, along = 0;
+    for (const char* t : types) {
+        gmap::Entity e; e.type = t; e.yaw = yaw;
+        e.pos = {x - std::sin(a) * along, 0, z + std::cos(a) * along};
+        int n = gmap::displaySlots(t);
+        for (int i = 0; i < n; i++) gmap::setDisplayGun(e, i, names[(i + (int)along * 3) % names.size()]);
+        ME.map.ents.push_back(e);
+        along += std::string(t) == "display_tallrack" ? 1.35 : std::string(t) == "display_pedestal" ? 1.0 : 1.2;
+    }
+    ME.version++;
+}
+
 bool shopWalkUpdate(float dt) {
+    displayDemo();
     miniDebugStart();
     if (miniActive()) { miniUpdate(dt); return true; }   // (a job at a machine: the mouse works it)
     if (gOpen >= 0) {
@@ -467,21 +504,38 @@ void shopDrawPeople() {
         for (int i = 0; i < 12; i++) drawNpcAt(careerPerson(10000 + i, ""), {(float)(-4.4 + 0.8 * i), 0, -1.5f}, 90, 0.001f);
     // your guns on the displays
     for (auto& e : ME.map.ents) {
-        if ((e.type != "display_case" && e.type != "display_rack") || e.ref.empty()) continue;
-        const CareerGun* g = careerGun(e.ref);
-        if (!g || g->d.bodies.empty()) continue;
-        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-        for (auto& b : g->d.bodies) for (auto& q : b.pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); }
-        double len = std::max(1.0, x1 - x0);
-        float k = (float)(0.001 / U) * (float)std::min(1.0, 1250.0 / len);   // (metres; a long gun shrunk to fit the display)
-        Matrix M = MatrixMultiply(MatrixTranslate(-(float)((x0 + x1) / 2) * U, (float)((y0 + y1) / 2) * U, 0), MatrixScale(k, k, k));
-        bool lying = e.type == "display_case";
-        if (lying) M = MatrixMultiply(M, MatrixRotateX(-PI / 2));   // (on its side, under the glass)
-        M = MatrixMultiply(M, MatrixRotateY(PI / 2));
-        M = MatrixMultiply(M, MatrixRotateY(-(float)e.yaw * DEG2RAD));
-        Vector3 off = Vector3Transform(lying ? Vector3{0, 0.9f, 0} : Vector3{0.06f, 1.45f, 0}, MatrixRotateY(-(float)e.yaw * DEG2RAD));
-        M = MatrixMultiply(M, MatrixTranslate((float)e.pos.x + off.x, (float)e.pos.y + off.y, (float)e.pos.z + off.z));
-        drawDesignModel("display:" + e.ref, g->d, M);
+        if (gmap::displaySlots(e.type) <= 0 || e.ref.empty()) continue;
+        auto guns = gmap::displayGuns(e);
+        for (int slot = 0; slot < (int)guns.size(); slot++) {
+            if (guns[slot].empty()) continue;
+            const CareerGun* g = careerGun(guns[slot]);
+            if (!g || g->d.bodies.empty()) continue;
+            // how it sits: 0 lying under glass, 1 hanging on the wall, 2 standing muzzle up in a rack, 3 turning on a stand
+            int mode = 1; float most = 1250; Vector3 at{0.06f, 1.45f, 0};
+            if (e.type == "display_case") { mode = 0; at = {0, 0.9f, 0}; }
+            else if (e.type == "display_tallrack") { mode = 2; most = 1350; at = {0.02f, 0.13f, -0.42f + 0.168f * slot}; }
+            else if (e.type == "display_shortrack") { mode = 2; most = 1100; at = {0.02f, 0.1f, -0.285f + 0.19f * slot}; }
+            else if (e.type == "display_cabinet") { mode = 2; most = 1500; at = {-0.03f, 0.16f, -0.27f + 0.27f * slot}; }
+            else if (e.type == "display_pedestal") { mode = 3; most = 1100; at = {0, 1.18f, 0}; }
+            double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+            for (auto& b : g->d.bodies) for (auto& q : b.pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); }
+            double len = std::max(1.0, x1 - x0);
+            float fit = (float)std::min(1.0, most / len);
+            float k = (float)(0.001 / U) * fit;   // (metres; a gun too long for the display shrunk to fit)
+            Matrix M = MatrixMultiply(MatrixTranslate(-(float)((x0 + x1) / 2) * U, (float)((y0 + y1) / 2) * U, 0), MatrixScale(k, k, k));
+            if (mode == 0) M = MatrixMultiply(M, MatrixRotateX(-PI / 2));   // (on its side, under the glass)
+            if (mode == 2) {   // standing on its butt, muzzle up, its side to you; a handgun hangs muzzle down on a peg
+                bool small = len < 380;
+                M = MatrixMultiply(M, MatrixRotateZ(small ? -PI / 2 : PI / 2));
+                at.y += (float)(len * 0.001 * fit) / 2 + (small ? 0.05f : 0.0f);
+            }
+            M = MatrixMultiply(M, MatrixRotateY(PI / 2));
+            if (mode == 3 && e.playing) M = MatrixMultiply(M, MatrixRotateY((float)GetTime() * 0.45f));   // (it turns slowly)
+            M = MatrixMultiply(M, MatrixRotateY(-(float)e.yaw * DEG2RAD));
+            Vector3 off = Vector3Transform(at, MatrixRotateY(-(float)e.yaw * DEG2RAD));
+            M = MatrixMultiply(M, MatrixTranslate((float)e.pos.x + off.x, (float)e.pos.y + off.y, (float)e.pos.z + off.z));
+            drawDesignModel("display:" + guns[slot], g->d, M);
+        }
     }
     stepWalkers(std::min(GetFrameTime(), 0.1f));
     for (auto& [id, w] : gWalkers) {

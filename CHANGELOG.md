@@ -8,6 +8,17 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.20-alpha
+
+- **New gun displays for your shop** (Workstation tool in build mode):
+  - Tall rifle rack: six long guns standing in a slotted foot.
+  - Short rifle rack: four.
+  - Glass gun cabinet: three, lit inside behind glass doors.
+  - Showpiece stand: a round plinth under a spotlight that slowly turns the one gun you're proudest of. Customers notice it most and ask for it twice as often.
+- Racks and cabinets have a place for each gun: pick one per place in the display's panel, or fill them all at once. Handguns hang muzzle down on pegs.
+- More kinds of display raise your store's rating, and every gun on show counts.
+- Guns in the glass display case now show through the glass.
+
 ## 0.9.19-alpha
 
 - **Make your guns yourself**: a copy on your workbench is now made in steps worked out from its parts: milling, turning (round parts and barrels), plastic parts, welding, bending thin parts and heat treating. Walk up to the machine in your shop and press F to do a step by hand, in real time: much faster than waiting for the day's hours, and free.

@@ -2112,6 +2112,33 @@ static void garageStreet() {
     std::printf("  garage street: %zu blocks, path-finding grid %.0f ms, a walking step %.1f us\n", m.brushes.size(), navMs, sweepUs);
     CHECK(navMs < 4000 && sweepUs < 500, "the street is quick enough to walk and plan routes on");
 }
+static void gunDisplays() {
+    std::printf("gunDisplays\n");
+    using namespace gmap;
+    Map m;
+    m.store.x0 = -10; m.store.x1 = 10; m.store.z0 = -10; m.store.z1 = 10;
+    Entity old; old.type = "display_case"; old.ref = "Old gun";   // (a display from before: one gun by its plain name)
+    auto g = displayGuns(old);
+    CHECK(g.size() == 1 && g[0] == "Old gun", "an older one-gun display still shows its gun");
+    Entity rack; rack.type = "display_tallrack";
+    setDisplayGun(rack, 2, "Rifle A"); setDisplayGun(rack, 5, "Rifle B");
+    g = displayGuns(rack);
+    CHECK(g.size() == 6 && g[2] == "Rifle A" && g[5] == "Rifle B" && g[0].empty() && displayGunCount(rack) == 2, "a tall rack holds six, each place its own gun");
+    setDisplayGun(rack, 5, "");
+    CHECK(rack.ref == "||Rifle A", "an emptied place is dropped from the end");
+    Entity ped; ped.type = "display_pedestal"; ped.ref = "Pride"; ped.playing = false;
+    m.ents = {old, rack, ped};
+    Map back;
+    CHECK(mapFromJson(mapToJson(m), back) && back.ents.size() == 3 && displayGuns(back.ents[1])[2] == "Rifle A" && !back.ents[2].playing && back.ents[0].ref == "Old gun",
+          "displays, their guns and a still showpiece save and load");
+    double withPed = storeRating(m);
+    m.ents.pop_back();
+    double without = storeRating(m);
+    std::printf("  store rating %.2f with the showpiece, %.2f without\n", withPed, without);
+    CHECK(withPed > without, "a showpiece raises the store's rating");
+    CHECK(displaySlots("display_shortrack") == 4 && displaySlots("display_cabinet") == 3 && isDisplay("display_cabinet") && displaySlots("display_stand") == 0,
+          "every kind of display holds its number of guns");
+}
 static void careerManufacturing() {
     std::printf("careerManufacturing\n");
     Design d = loadPreset("blowback");
@@ -3994,7 +4021,7 @@ int main() {
         else if (o == "bolts") boltDesigner();
         else if (o == "cove") roundOverCut();
         else if (o == "welding") welding();
-        else if (o == "career") { careerEarlyIncome(); careerManufacturing(); }
+        else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
         else if (o == "autoanim") autoAnimTest();
@@ -4066,6 +4093,7 @@ int main() {
     careerRules();
     careerEarlyIncome();
     careerManufacturing();
+    gunDisplays();
     mapRotateGlass();
     garageStreet();
     autoAnimTest();

@@ -216,7 +216,13 @@ Map propertyShell(const std::string& kind);
 // How good the storefront looks, 0..5 stars: displays (with a gun on them most), decoration, light, a counter. `tips`
 // gets what would help most.
 double storeRating(const Map& m, std::vector<std::string>* tips = nullptr);
-bool isDisplay(const std::string& type);   // display_case, display_rack, display_stand
+bool isDisplay(const std::string& type);   // display_case, display_rack, display_stand, display_tallrack, display_shortrack, display_cabinet, display_pedestal
+// Gun displays: how many guns one holds (0: none, as the accessory stand), and the guns on it. A display with several
+// places keeps them in `ref` separated by '|' (an empty place is an empty name).
+int displaySlots(const std::string& type);
+std::vector<std::string> displayGuns(const Entity& e);       // one per place
+void setDisplayGun(Entity& e, int slot, const std::string& gun);
+int displayGunCount(const Entity& e);
 bool isDecor(const std::string& type);     // decor_*
 // career mode: the workstations placed in a workshop map (entities station_bench/lathe/mill/qc, shop_counter -> counter)
 std::map<std::string, int> workshopStations(const Map& m);
