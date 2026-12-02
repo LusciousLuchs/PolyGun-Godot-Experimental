@@ -6,6 +6,7 @@
 // swings more slowly, and one held in one hand kicks more than one in the shoulder.
 #include "app/range.hpp"
 #include "app/energy.hpp"
+#include "heat.hpp"
 #include "app/ao.hpp"
 #include "app/radio.hpp"
 #include "app/doors.hpp"
@@ -277,6 +278,11 @@ void fireBullets(int chamber) {
     double cd = cart.shot() ? 0.47 : 0.30;
     double k = 0.5 * 1.2 * cd * 3.14159 * dia * dia / 4 / std::max(1e-4, mass);
     float spread = n > 1 ? 0.025f : 0.0008f;   // pellets open into a pattern; a bullet goes nearly where it's pointed
+    double velK = 1;
+    if (A.S) {   // heat (0.9.24): a hot barrel throws its shots wider; a ruined one wide and slow
+        if (A.S->barrelC > heat::HOT) spread += (float)((A.S->barrelC - heat::HOT) / 400 * 0.017);
+        if (A.S->barrelRuined) { spread += 0.05f; velK = 0.7; }
+    }
     // the barrel's rifling: a bullet spun too slowly (or not at all) tumbles, goes wide and slows; shot spreads more if spun
     if (ci >= 0 && A.design.bodies[ci].barrel.on) {
         const BarrelDef& bd = A.design.bodies[ci].barrel;
@@ -299,7 +305,7 @@ void fireBullets(int chamber) {
     }
     for (int i = 0; i < n; i++) {
         V3 d = gmap::norm(dir + side * rnd(spread) + upv * rnd(spread));
-        R.bullets.push_back({m, d * cart.velocity, k, 0, 0, mass, -1, 0, dia});
+        R.bullets.push_back({m, d * (cart.velocity * velK), k, 0, 0, mass, -1, 0, dia});
         if (std::getenv("GUNSMITH_RANGEDBG")) std::printf("bullet from %.2f %.2f %.2f dir %.3f %.3f %.3f v %.0f\n", m.x, m.y, m.z, d.x, d.y, d.z, cart.velocity);
     }
     // recoil: the cartridge's push against the gun's weight, felt less in the shoulder than in one hand
@@ -333,15 +339,27 @@ void fireEnergy() {
     int n = en.kind == "scatter" ? std::max(1, en.pellets) : 1;
     float spr = (float)(en.spread * DEG2RAD * 0.5);
     double v = en.speed;
+    bool rail = en.kind == "rail";
+    heat::Rail rl;
+    if (rail) { rl = heat::rail(A.design, energy::heatPct()); v = rl.velocity; }
     for (int i = 0; i < n; i++) {
         V3 d = gmap::norm(dir + side * rnd(spr) + upv * rnd(spr));
         Bullet b;
         b.p = m; b.v = d * v; b.k = 0; b.mass = 40 * en.damage / std::max(1.0, v * v); b.dia = 0.01;
         b.ek = en.kind == "plasma" ? 1 : 2; b.col = energy::colorOf(A.design);
+        if (rail) {   // a real slug: it drops and slows like a bullet, and hits with its own energy
+            b.ek = 3; b.mass = en.slugGrams / 1000;
+            b.dia = std::cbrt(6 * b.mass / (3.14159 * 7850));
+            b.k = 0.5 * 1.2 * 0.3 * 3.14159 * b.dia * b.dia / 4 / std::max(1e-4, b.mass);
+        }
         R.bullets.push_back(b);
     }
     A.flash = 0.05f;
-    R.kickVel += 0.012 * std::sqrt(std::max(1.0, en.damage * n) / 25.0) / std::max(0.5, R.mass);   // (a little kick: it's magic, not powder)
+    if (rail) {   // its slug's push, all of it
+        double kv = en.slugGrams / 1000 * v / std::max(0.3, R.mass);
+        R.kickVel += kv * (R.twoHands ? 0.9 : 1.7) * 0.045 * R.recoilK;
+        R.kickBack = std::min(0.08, R.kickBack + kv * 0.006);
+    } else R.kickVel += 0.012 * std::sqrt(std::max(1.0, en.damage * n) / 25.0) / std::max(0.5, R.mass);   // (a little kick: it's magic, not powder)
     R.shots++;
     if (gDemo.on) gDemo.shots++;
     energy::shotSound(A.design);
@@ -650,7 +668,7 @@ void stepBullets(double dt) {
     for (auto& b : R.bullets) {
         for (int s = 0; s < sub && b.life >= 0; s++) {
             double sp = gmap::len(b.v);
-            V3 acc = b.ek ? V3{0, 0, 0} : V3{0, -9.81, 0} - b.v * (b.k * sp);   // (energy shots fly straight)
+            V3 acc = b.ek && b.ek != 3 ? V3{0, 0, 0} : V3{0, -9.81, 0} - b.v * (b.k * sp);   // (energy shots fly straight; a railgun's slug doesn't)
             V3 nv = b.v + acc * h;
             V3 step = (b.v + nv) * (0.5 * h);
             double L = gmap::len(step);
@@ -712,7 +730,7 @@ void stepBullets(double dt) {
                         V3 dh, de; doors::slab(R.map, doorHit, dh, de);
                         V3 n = gmap::norm(V3{-(de.z - dh.z), 0, de.x - dh.x});
                         double thick = pen::DOOR_THICK / std::max(0.05, std::fabs(gmap::dot(n, dir)));
-                        if (!b.ek && throughWood(b, b.p + dir * doorT, dir, thick)) continue;
+                        if ((!b.ek || b.ek == 3) && throughWood(b, b.p + dir * doorT, dir, thick)) continue;
                     } else { R.lastHit = "Ding! (a steel door)"; R.lastHitT = 1.2; }
                     b.life = -1;
                     break;
@@ -749,7 +767,7 @@ void stepBullets(double dt) {
                         R.lastHit = what + "  at " + d;
                         R.lastHitT = 3;
                     }
-                    if (pen::woodLike(mn) && !b.ek) {   // wood: through it if it's thin enough, out the other side slower
+                    if (pen::woodLike(mn) && (!b.ek || b.ek == 3)) {   // wood: through it if it's thin enough, out the other side slower
                         V3 dir = step * (1 / L);
                         double thick = pen::brushExit(R.map.brushes[hit.brush], at, dir);
                         if (throughWood(b, at, dir, thick)) {
@@ -869,6 +887,7 @@ bool inRange() { return A.screen == Screen::Range; }
 static void armGun() {
     R.kickPitch = R.kickYaw = R.kickBack = R.kickVel = 0;
     if (A.design.energy.on) energy::reset(A.design);   // (a fresh battery)
+    if (const char* h = std::getenv("GUNSMITH_HEAT")) energy::setHeat(std::atof(h));   // (screenshots) how hot it starts
     A.shells.clear(); A.puffs.clear();
     if (!A.S || A.design.bodies.empty()) { R.twoHands = false; R.mass = 0.3; return; }
     R.twoHands = heldWith(A.design) == "two hands";
@@ -2209,11 +2228,27 @@ void rangeHud() {
     if (A.design.energy.on) {   // an energy weapon: its charge, and its battery (as many as you like) or its own power
         const EnergyDef& e = A.design.energy;
         int n = energy::shown(A.design);
-        std::snprintf(b, sizeof b, "%d / %d", n, e.shots);
+        int cap = e.kind == "rail" ? heat::rail(A.design).shots : e.shots;
+        std::snprintf(b, sizeof b, "%d / %d", n, cap);
         float w = viewTextWidth(b, 30);
         Color cc = energy::colorOf(A.design);
-        viewText(b, W - w - 36, H - 70, 30, n * 4 <= e.shots ? Color{255, 120, 100, 240} : Color{(unsigned char)(150 + cc.r * 105 / 255), (unsigned char)(150 + cc.g * 105 / 255), (unsigned char)(150 + cc.b * 105 / 255), 245});
-        const char* t = energy::swapping() ? "changing the battery..." : e.power == "internal" ? (n < e.shots ? "recharging when you stop firing" : "its own power")
+        {   // heat: a bar over the count, blue to yellow to red; the cut-out and melting said in words
+            double hp = energy::heatPct();
+            heat::Energy he = heat::energy(A.design);
+            float bw = 180, bx = W - bw - 36, by = H - 128;
+            DrawRectangleRounded({bx - 2, by - 2, bw + 4, 12}, 0.4f, 4, Color{20, 23, 28, 170});
+            float f = (float)std::clamp(hp / std::max(100.0, he.meltAt), 0.0, 1.0);
+            Color hc = hp < 60 ? Color{90, 170, 255, 230} : hp < 100 ? Color{255, 200, 80, 240} : Color{255, 80, 60, 250};
+            DrawRectangleRounded({bx, by, bw * f, 8}, 0.4f, 4, hc);
+            float cut = (float)(100 / std::max(100.0, he.meltAt));
+            DrawRectangle((int)(bx + bw * cut), (int)by - 3, 2, 14, Color{235, 238, 242, 200});
+            const char* ht = energy::melted() ? "MELTED: it's broken" : energy::venting() ? "OVERHEATED: cooling down" : hp >= 100 ? "TOO HOT: misfiring, near melting" : hp >= 75 ? "hot" : "heat";
+            std::snprintf(b, sizeof b, "%s  %.0f%%", ht, hp);
+            viewText(b, W - viewTextWidth(b, 13) - 36, by - 18, 13, hp >= 100 || energy::melted() ? Color{255, 110, 90, 245} : Color{200, 204, 212, 200});
+            std::snprintf(b, sizeof b, "%d / %d", n, cap);
+        }
+        viewText(b, W - w - 36, H - 70, 30, n * 4 <= cap ? Color{255, 120, 100, 240} : Color{(unsigned char)(150 + cc.r * 105 / 255), (unsigned char)(150 + cc.g * 105 / 255), (unsigned char)(150 + cc.b * 105 / 255), 245});
+        const char* t = energy::swapping() ? "changing the battery..." : e.power == "internal" ? (n < cap ? "recharging when you stop firing" : "its own power")
                       : n < 1 ? "battery flat: R for a fresh one" : "battery";
         viewText(t, W - viewTextWidth(t, 12) - 36, H - 32, 12, Color{200, 204, 212, 200});
         viewText(energyKindName(e.kind), W - viewTextWidth(energyKindName(e.kind), 15) - 36, H - 96, 15, Color{200, 204, 212, 200});
@@ -2256,6 +2291,13 @@ void rangeHud() {
         if (R.reserve == 0) mag = "no spare ammunition: find an ammo box";
     }
     viewText(mag, W - viewTextWidth(mag, 12) - 36, H - 32, 12, Color{200, 204, 212, 200});
+    if (S.barrelC > 120 || S.barrelRuined) {   // heat (0.9.24): the barrel's temperature once it's warm
+        std::string t = S.barrelRuined ? TextFormat("BARREL RUINED  %.0f\xc2\xb0" "C", S.barrelC)
+                      : S.barrelC > heat::FAILS ? TextFormat("TOO HOT: MISFIRING  %.0f\xc2\xb0" "C", S.barrelC)
+                      : S.barrelC > heat::HOT ? TextFormat("BARREL HOT  %.0f\xc2\xb0" "C", S.barrelC) : TextFormat("barrel %.0f\xc2\xb0" "C", S.barrelC);
+        Color tc = S.barrelRuined || S.barrelC > heat::FAILS ? Color{255, 90, 70, 245} : S.barrelC > heat::HOT ? Color{255, 170, 70, 240} : Color{200, 204, 212, 200};
+        viewText(t.c_str(), W - viewTextWidth(t.c_str(), 13) - 36, H - 140, 13, tc);
+    }
     std::snprintf(b, sizeof b, "%s   %d shot%s", A.design.name.c_str(), R.shots, R.shots == 1 ? "" : "s");
     viewText(b, 24, H - 32, 13, Color{235, 238, 242, 220});
     if (R.baseLook.time >= 0 && R.baseLook.dayMinutes > 0) { std::string t = gmap::clockText(R.hour); viewText(t.c_str(), W - viewTextWidth(t.c_str(), 15) - 24, 20, 15, Color{235, 238, 242, 200}); }   // (the time of day)

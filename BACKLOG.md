@@ -14,6 +14,16 @@ A second career next to the gunsmith's: a back-alley energy-weapon shop in a neo
 - Done (0.9.22): a separate career picked at the start; energy weapons rated in watts; walk-ins by kind and wattage with no paperwork; power cells and recalibration jobs; the shop at night with neon lights; the tall stranger (he comes back until he gets his plasma rifle). Taxes, staff, reputation, properties and machines carry over unchanged (not answered by the owner yet: kept as the gunsmith career's).
 - Still to do: neon contracts (corporations, gangs, private security), a neon property shell and street outside (rain, signs), batteries and cells as their own stock, the stranger's own look beyond the character maker's clothes (a leather jacket), a sci-fi manufacturing twist on the minigames.
 
+## New ammunition and failures (the owner's list, 0.9.24)
+
+- **Muzzle loaders with lead balls**: powder and ball loaded down the barrel (a ramrod as a real part, or a setting), a patched round ball as the projectile.
+- **Cap and ball guns**: a percussion cap on a nipple at each chamber (revolvers too: loose powder and a ball per chamber, a cap each), the hammer strikes the cap.
+- **Paper cartridges**: powder and ball wrapped in paper, torn or cut open on loading (needle guns, capping breechloaders); leaves no case to extract.
+- **A 3D ammunition designer** (NOT a replacement for the existing 2D cartridge designer, which stays): a fuller editor working like the 3D gun editor but for special rounds (case, bullet, sabots, multi-part projectiles, cuts, materials).
+- **Case materials**: brass, copper and steel cases with their own friction and spring-back, so extraction behaves differently (steel sticks more, copper swells).
+- **Badly designed cartridges are unreliable**: weak or overpressure loads, thin case walls, bad shoulders: misfires, split cases, pierced primers, and an overloaded round can burst.
+- **Badly designed guns fail**: a gun should break or blow up when its design can't take the round (a .50 BMG in a straight blowback should not survive): case ruptures, cracked slides and bolts, blown-out chambers, from the pressure and the parts' strength (the bolt's lug strength check, 0.9.8, is the start of this).
+
 ## Bugs (from playtesting, 0.2.1-alpha)
 
 - [~] **Crash: dragging a polygon corner too far.** Dragging a corner far enough to make the part very large crashes the game. (Smiffy) Couldn't reproduce (dragged far in side and 3D views, loaded parts kilometres wide, on the designer and the bench). Made safer: a drag can't throw a corner more than 5 m out or to nowhere when the view looks along the drawing plane. Windows crashes now leave a report in user/crashes to send in.

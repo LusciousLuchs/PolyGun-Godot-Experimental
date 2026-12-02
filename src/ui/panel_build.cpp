@@ -7,6 +7,7 @@
 #include "app/pieces.hpp"
 #include "kits.hpp"
 #include "scale.hpp"
+#include "heat.hpp"
 #include "app/app.hpp"
 #include "app/scaletool.hpp"
 #include "app/meshtool.hpp"
@@ -344,7 +345,7 @@ static void carvesSection(BodyDef& b) {
     if (A.selCarve >= (int)b.carves.size()) A.selCarve = -1;
     if (b.rollOn || b.magazine) {
         ImGui::PushTextWrapPos(0);
-        ImGui::TextColored(colWarn(), "%s", b.rollOn ? "This part turns on the bore: for now its cuts only change how it looks. The physics uses the plain outline."
+        ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "%s", b.rollOn ? "This part turns on the bore: for now its cuts only change how it looks. The physics uses the plain outline."
                                                      : "On magazines, cuts only change the look for now. The physics uses the plain outline.");
         ImGui::PopTextWrapPos();
     }
@@ -1084,7 +1085,7 @@ static void inspectPart(BodyDef& b) {
         }
         if (!D.energy.on) {
             std::string why;
-            if (!hasFireControl(D, &why)) ImGui::TextColored(colWarn(), "%s", why.c_str());
+            if (!hasFireControl(D, &why)) ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "%s", why.c_str());
         }
         tutAnchor("part:fixed");
         if (all) {
@@ -1165,6 +1166,7 @@ static void inspectPart(BodyDef& b) {
             prop("Material", "What the part is made of. It sets how heavy the part is (and so how the gun kicks and how fast its parts move),\nhow it slides against other parts, and what it costs to make in career mode.");
             if (ImGui::BeginCombo("##material", mt.name)) {
                 for (auto& m : materials()) {
+                    if (m.space && !D.energy.on && &m != &mt) continue;   // (space-age materials: for energy weapons)
                     if (ImGui::Selectable(m.name, &m == &mt)) {
                         b.material = std::string(m.id) == "steel" ? "" : m.id; editedAny = true;
                         std::string id = m.id;
@@ -1175,6 +1177,8 @@ static void inspectPart(BodyDef& b) {
                 }
                 ImGui::EndCombo();
             }
+            if (pCheck("Heat sink (cooling fins)", b.heatSink, "Its surface sheds three times as much heat: for a barrel that's fired hard, or an energy weapon\n(where heat is the whole fight). Best in a material that carries heat well (aluminum, graphene).")) editedAny = true;
+            if (D.energy.on && D.energy.kind == "rail" && pCheck("Magnet coil", b.magnet, "A railgun's coil along the rails: each one makes it more efficient (a faster slug).")) editedAny = true;
             if (all) {   // how solid it looks: see-through parts (glass, a clear magazine) show what's behind and inside them
                 float pct = (float)(b.opacity * 100);
                 prop("Opacity", "How solid it looks. Lower it for glass, a see-through magazine, a window: what's behind and inside shows through.\nLooks only: it doesn't change how it moves or collides.");
@@ -1389,11 +1393,11 @@ static void inspectPart(BodyDef& b) {
             int nc = (int)b.pts.size();
             if (nc > MAX_CORNERS) {
                 ImGui::PushTextWrapPos(0);
-                ImGui::TextColored(colWarn(), "%d corners: more than the %d a part can have. So many slow the game down badly.", nc, MAX_CORNERS);
+                ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "%d corners: more than the %d a part can have. So many slow the game down badly.", nc, MAX_CORNERS);
                 ImGui::PopTextWrapPos();
                 if (ImGui::Button(TextFormat("Simplify to %d corners", MAX_CORNERS), {-1, 0})) { simplifyBody(b); A.selVs.clear(); A.sel.v = -1; editedAny = true; }
                 if (tipHover()) ImGui::SetTooltip("Removes the corners that change the shape least.");
-            } else if (nc == MAX_CORNERS) ImGui::TextColored(colWarn(), "%d of %d corners: the most a part can have.", nc, MAX_CORNERS);
+            } else if (nc == MAX_CORNERS) ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "%d of %d corners: the most a part can have.", nc, MAX_CORNERS);
             else muted("%d of %d corners.", nc, MAX_CORNERS);
         }
         // thickness corner by corner: the picked corners' own thickness, and where their middle sits across the gun
@@ -1559,7 +1563,7 @@ static void inspectPart(BodyDef& b) {
             else if (R.cart.kind == "shotshell" && !R.rifled) muted("A slug from a smooth bore: made for it, it flies straight enough.");
             else if (!R.rifled) ImGui::TextColored(colBad(), "A bullet from a smooth bore isn't spun: it tumbles and goes wide.");
             else if (sg >= 1.4) ImGui::TextColored(colGood(), "Spins the bullet well (stability %.1f): it flies point first.", sg);
-            else if (sg >= 1.0) ImGui::TextColored(colWarn(), "Spins the bullet only just enough (stability %.2f): groups open up. A faster twist steadies it.", sg);
+            else if (sg >= 1.0) ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "Spins the bullet only just enough (stability %.2f): groups open up. A faster twist steadies it.", sg);
             else ImGui::TextColored(colBad(), "Too slow for this bullet (stability %.2f): it tumbles and goes wide. Use a faster twist.", sg);
             if (tipHover()) ImGui::SetTooltip("From the bullet's weight, width and length and its speed (the Miller rule).\nAbout 1.4 and up flies point first; under 1 it tumbles. On the firing range it changes how far shots spread.");
         }
@@ -1585,7 +1589,7 @@ static void inspectPart(BodyDef& b) {
             if (ki == 1 && trackDirection(A.design, b.id, td)) b.ctrlDir = td;   // a button: pushed the way its track goes
         }
         if (b.ctrl != "none" && b.fixed)
-            ImGui::TextColored(colWarn(), "This part is Fixed, so it can't move when pressed. Untick Fixed and join it with a track or pin.");
+            ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "This part is Fixed, so it can't move when pressed. Untick Fixed and join it with a track or pin.");
         if (b.ctrl == "handle") muted("Drag it on the bench to work the action. The reliability test pulls it all the way back along its track and pushes it home.");
         if (b.ctrl != "none" && b.ctrl != "handle") {
             const char* keys[] = {"none", "fire", "magrelease", "sliderelease", "empty", "k1", "k2", "k3", "k4", "selector"};
@@ -2112,6 +2116,14 @@ static void attachmentTab() {
 static void firingTab() {
     auto& D = A.design;
     auto& br = D.breech;
+    if (br.on && !D.attach.on) {   // (0.9.24) a blaster on a real gun: a copy as an energy weapon, the gun left as it is
+        if (ImGui::Button(ICON_FA_BOLT "  Make an energy weapon from this gun", {-1, 0})) {
+            loadDesign(energyFromGun(D), "Made into an energy weapon: the same parts, shots along its bore, its magazine the battery. Your gun is unchanged; this is a new blueprint (Energy weapons folder).");
+            A.saveName[0] = 0;
+            return;
+        }
+        if (tipHover()) ImGui::SetTooltip("A copy of this gun as an energy weapon (a blaster built on a real gun): it keeps every part as its looks,\nshoots laser bolts along its bore, and its magazine becomes the battery. Your gun stays as it is.");
+    }
     if (!br.on) {
         muted("No firing system yet. Add one, then click where the cartridge head sits against the breech.");
         bool addHit = ImGui::Button("Add a firing system", {-1, 0});
@@ -2264,7 +2276,7 @@ static void firingTab() {
                         travel = hi - lo;
                     }
                 if (travel > 0 && sim::holdPoint(br) > travel + 0.1)
-                    ImGui::TextColored(colWarn(), "That's past the end of its track (%s): it never comes back that far, so it's never caught.", fmtQ(Q::Length, travel).c_str());
+                    ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "That's past the end of its track (%s): it never comes back that far, so it's never caught.", fmtQ(Q::Length, travel).c_str());
             }
             pCheck("A loaded magazine lets it go", br.holdReleaseMag, "Seating a magazine with rounds in it sends the bolt home (an auto-forward catch).");
             muted(TextFormat("Slide release: %s on the bench and the range.", keyName(keyOf(Act::SlideRelease))));
@@ -2658,6 +2670,18 @@ void fileButtons() {
             A.saveName[0] = 0;
         }
         if (tipHover()) ImGui::SetTooltip("Plasma, laser bolts, laser beams, scatter guns. Powered by a battery that plugs into its socket,\nor by a power source inside it. Kept in its own Energy weapons folder.");
+        if (ImGui::Selectable("A new railgun")) {
+            loadDesign(newRailgun(), "A new railgun: magnets throw a slug down the rails. More coils and longer rails make it faster; keeping it cool is the hard part (Energy tab).");
+            A.saveName[0] = 0;
+        }
+        if (tipHover()) ImGui::SetTooltip("An energy weapon that throws a real slug very fast: tungsten rails, superconducting magnet coils.");
+        if (!A.design.energy.on && !A.design.attach.on && !A.design.bodies.empty()) {
+            if (ImGui::Selectable("An energy weapon made from this gun")) {
+                loadDesign(energyFromGun(A.design), "Made into an energy weapon: the same parts, shots along its bore, its magazine the battery. Your gun is unchanged; this is a new blueprint (Energy weapons folder).");
+                A.saveName[0] = 0;
+            }
+            if (tipHover()) ImGui::SetTooltip("A copy of this gun as an energy weapon (a blaster built on a real gun): it keeps every part as its looks,\nshoots laser bolts along its bore, and its magazine becomes the battery. Change what it shoots in the Energy tab.");
+        }
         if (ImGui::Selectable("A new attachment")) {
             Design d; d.name = "New attachment"; d.attach.on = true; d.attach.job = "optic";
             loadDesign(d, "A new attachment: draw it with the same tools as a gun. What it is and how it mounts are in the Attachment tab.");
@@ -2794,16 +2818,37 @@ static void energyTab() {
         if (k == "plasma" || k == "beam") ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.5f + ImGui::GetCursorPosX() * 0);   // (two to a row)
     }
     muted(energyKindBlurb(e.kind));
-    bool beam = e.kind == "beam";
+    bool beam = e.kind == "beam", rail = e.kind == "rail";
+    if (rail) {   // a railgun: a slug, the energy a shot draws, a battery's store; its speed from the rails and magnets
+        heat::Rail rl = heat::rail(D);
+        ImGui::SeparatorText("The railgun");
+        if (pNum("Slug", e.slugGrams, 1, "%.1f g", "The metal slug it throws. Heavier: slower, with the same energy.")) { e.slugGrams = std::clamp(e.slugGrams, 0.5, 5000.0); editedAny = true; }
+        if (pNum("Energy a shot", e.shotKJ, 1, "%.0f kJ", "What a shot draws from the battery. More: faster slugs, and a lot more heat.")) { e.shotKJ = std::clamp(e.shotKJ, 0.1, 100000.0); editedAny = true; }
+        if (pNum("Battery holds", e.batteryKJ, 10, "%.0f kJ", "The battery's store: shots per battery = this / the energy a shot.")) { e.batteryKJ = std::clamp(e.batteryKJ, 0.1, 1e7); editedAny = true; }
+        double sl = e.shots;
+        if (pNum("Slugs a magazine", sl, 1, "%.0f")) { e.shots = std::clamp((int)std::lround(sl), 1, 9999); editedAny = true; }
+        if (pNum("Shots a second", e.rate, 0.1, "%.1f")) { e.rate = std::clamp(e.rate, 0.2, 60.0); editedAny = true; }
+        if (pNum("Spread", e.spread, 0.01, "%.2f\xc2\xb0")) { e.spread = std::clamp(e.spread, 0.0, 45.0); editedAny = true; }
+        muted("Rails %.0f mm (breech face to muzzle), %d magnet coil%s%s: %.0f%% efficient.", rl.lengthMm, rl.coils, rl.coils == 1 ? "" : "s",
+              rl.superFrac > 0 ? TextFormat(" (%.0f%% superconducting)", rl.superFrac * 100) : "", rl.eff * 100);
+        ImGui::Text("Slug speed %s, %.1f kJ: %d shot%s a battery.", fmtQ(Q::Velocity, rl.velocity, 0).c_str(), rl.joules / 1000, rl.shots, rl.shots == 1 ? "" : "s");
+        if (rl.coils == 0) muted("No magnet coils: mark parts along the rails as Magnet coil (below, or in the part's settings). Each one adds speed.");
+        if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size()) {
+            BodyDef& b = D.bodies[A.sel.idx];
+            if (pCheck(TextFormat("%s is a magnet coil##emag", b.name.empty() ? "The selected part" : b.name.c_str()), b.magnet, "A coil along the rails: each one makes the railgun more efficient (faster).\nSuperconducting coils waste almost nothing while the gun is under half heat.")) editedAny = true;
+        }
+    }
+    if (!rail) {
     double v = e.shots;
-    if (pNum(beam ? "Charge" : "Shots per battery", v, 1, "%.0f", beam ? "How much charge a battery holds: the beam drains its rate of it every second."
+    if (!rail && pNum(beam ? "Charge" : "Shots per battery", v, 1, "%.0f", beam ? "How much charge a battery holds: the beam drains its rate of it every second."
                                                                      : "How many shots a battery (or its own power) holds when full. Whatever you like.")) { e.shots = std::clamp((int)std::lround(v), 1, 9999); editedAny = true; }
-    if (pNum(beam ? "Drain a second" : "Shots a second", e.rate, 0.2, "%.1f", beam ? "How much charge the beam uses each second it's on." : "How fast it fires.")) { e.rate = std::clamp(e.rate, 0.2, 60.0); editedAny = true; }
+    if (!rail && pNum(beam ? "Drain a second" : "Shots a second", e.rate, 0.2, "%.1f", beam ? "How much charge the beam uses each second it's on." : "How fast it fires.")) { e.rate = std::clamp(e.rate, 0.2, 60.0); editedAny = true; }
     if (!beam && pCheck("Full auto", e.autoFire, "Hold the trigger to keep firing. Off: one shot each pull.")) editedAny = true;
     if (pNum(beam ? "Damage a second" : "Damage a shot", e.damage, 1, "%.0f", "Against NPCs (a weak spot takes more).")) { e.damage = std::clamp(e.damage, 0.0, 10000.0); editedAny = true; }
     if (!beam && pNumU("Speed", e.speed, 5, Q::Velocity, -1, "How fast its shots fly. Plasma is slow enough to watch; bolts are fast.")) { e.speed = std::clamp(e.speed, 5.0, 3000.0); editedAny = true; }
     if (!beam && pNum("Spread", e.spread, 0.1, "%.1f\xc2\xb0", "How wide its shots wander (degrees).")) { e.spread = std::clamp(e.spread, 0.0, 45.0); editedAny = true; }
     if (e.kind == "scatter") { double p = e.pellets; if (pNum("Bolts a shot", p, 1, "%.0f")) { e.pellets = std::clamp((int)std::lround(p), 1, 40); editedAny = true; } }
+    }   // (not a railgun)
     {
         prop("Colour", "The colour of its shots and the light they give off.");
         float col[3] = {((e.color >> 24) & 255) / 255.f, ((e.color >> 16) & 255) / 255.f, ((e.color >> 8) & 255) / 255.f};
@@ -2814,6 +2859,33 @@ static void energyTab() {
         if (ImGui::IsItemDeactivatedAfterEdit()) editedAny = true;
     }
     if (ImGui::Button("Use this kind's usual numbers", {-1, 0})) { energyKindDefaults(e, e.kind); editedAny = true; }
+    {   // heat (0.9.24): the fight with energy weapons
+        heat::Energy he = heat::energy(D);
+        ImGui::SeparatorText("Heat");
+        muted("Every shot heats it. Past 100%% it stops (or with the cut-out off, misfires) until it cools; past its melting point it's broken. "
+              "Heavier parts soak up more heat; parts that carry heat well (aluminum, graphene) shed it; Heat sink parts shed three times as much. "
+              "The emitter (the breech's chamber part) sets the melting point: ceramic or tungsten runs hottest.");
+        if (beam) ImGui::Text("A second of beam: +%.1f%% heat", he.perShot);
+        else ImGui::Text("A shot: +%.1f%% heat", he.perShot);
+        ImGui::Text("Sheds %.0f%% of its heat a second: 100%% to 40%% in %.1f s", he.cool * 100, he.coolSeconds);
+        if (he.shotsToCutout > 0) {
+            if (beam) ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "Overheats after %.1f s of beam", he.shotsToCutout / 10.0);
+            else ImGui::TextColored(he.shotsToCutout < std::max(2, e.shots) ? ImVec4{1.f, 0.62f, 0.3f, 1.f} : ImGui::GetStyle().Colors[ImGuiCol_Text], "Overheats after %d shots flat out", he.shotsToCutout);
+        } else ImGui::TextUnformatted(beam ? "Never overheats" : "Never overheats firing flat out");
+        int ci = D.bodyIndex(D.breech.chamber);
+        ImGui::Text("Melts at %.0f%% (%s emitter)", he.meltAt, ci >= 0 ? materialOf(D.bodies[ci].material).name : "no");
+        prop("The emitter", "The part the shots come out of: its material sets how hot the gun can run before it melts.");
+        const char* cur = ci >= 0 ? (D.bodies[ci].name.empty() ? D.bodies[ci].id.c_str() : D.bodies[ci].name.c_str()) : "None";
+        if (ImGui::BeginCombo("##eemit", cur)) {
+            for (auto& b : D.bodies) if (ImGui::Selectable((b.name.empty() ? b.id : b.name).c_str(), b.id == D.breech.chamber)) { D.breech.chamber = b.id; editedAny = true; }
+            ImGui::EndCombo();
+        }
+        if (pCheck("Safety cut-out", e.cutout, "On: at 100% it stops firing until it's down to 40%.\nOff: it keeps going, misfires more and more as it gets hotter, and melts if you push it past its limit.")) editedAny = true;
+        if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size()) {
+            BodyDef& b = D.bodies[A.sel.idx];
+            if (pCheck(TextFormat("%s is a heat sink##ehs", b.name.empty() ? "The selected part" : b.name.c_str()), b.heatSink, "Cooling fins: its surface sheds three times as much heat. Best in a material that carries heat well.")) editedAny = true;
+        } else muted("(select a part to make it a heat sink)");
+    }
     ImGui::SeparatorText("Power");
     if (ImGui::RadioButton("A battery", e.power == "battery")) { e.power = "battery"; editedAny = true; }
     if (tipHover()) ImGui::SetTooltip("A battery plugs into its socket. R changes it for a full one (you carry as many as you like).");
@@ -2949,7 +3021,7 @@ static void boltTab() {
             std::string why;
             double k = lugStrength(D, b, &why);
             if (k >= 2) ImGui::TextColored(colGood(), "Holds %.1fx the shot's push.", k);
-            else if (k >= 1) ImGui::TextColored(colWarn(), "Holds %.1fx the shot's push: little to spare.", k);
+            else if (k >= 1) ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "Holds %.1fx the shot's push: little to spare.", k);
             else ImGui::TextColored(colBad(), "Holds only %.2fx the shot's push: they'll shear on the first shot.", k);
             muted(why.c_str());
             muted(TextFormat("Made of %s (the bolt's material).", materialOf(b.material).name));

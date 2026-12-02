@@ -4,6 +4,7 @@
 #include "app/pose.hpp"
 #include "app/app.hpp"
 #include "app/energy.hpp"
+#include "heat.hpp"
 #include "app/range.hpp"
 #include "mounts.hpp"
 #include "app/fitbench.hpp"
@@ -607,12 +608,24 @@ void testPanel() {
     if (A.design.energy.on) {   // an energy weapon: its charge and battery, nothing of a real gun's
         const EnergyDef& e = A.design.energy;
         ImGui::PushFont(gFontBold, 18.0f);
-        if (energy::swapping()) ImGui::TextColored(colWarn(), "Changing the battery...");
+        if (energy::melted()) ImGui::TextColored(colBad(), "Melted: it's broken");
+        else if (energy::venting()) ImGui::TextColored(colWarn(), "Overheated: cooling down...");
+        else if (energy::swapping()) ImGui::TextColored(colWarn(), "Changing the battery...");
         else if (energy::charge() < 1) ImGui::TextColored(colWarn(), e.power == "battery" ? "Battery flat: change it (R)" : "Recharging...");
         else ImGui::TextColored(colGood(), "Ready");
         ImGui::PopFont();
         ImGui::TextDisabled("%s   \xC2\xB7   %d / %d %s   \xC2\xB7   %s", energyKindName(e.kind), energy::shown(A.design), e.shots, e.kind == "beam" ? "charge" : "shots",
                             e.power == "battery" ? "battery" : "its own power");
+        {   // heat (0.9.24)
+            heat::Energy he = heat::energy(A.design);
+            double hp = energy::heatPct();
+            float f = (float)std::clamp(hp / std::max(100.0, he.meltAt), 0.0, 1.0);
+            ImGui::PushStyleColor(ImGuiCol_PlotHistogram, hp < 60 ? ImVec4{0.35f, 0.67f, 1.f, 1.f} : hp < 100 ? ImVec4{1.f, 0.78f, 0.3f, 1.f} : ImVec4{1.f, 0.32f, 0.24f, 1.f});
+            ImGui::ProgressBar(f, {-1, 0}, TextFormat("Heat %.0f%%  (cuts out at 100, melts at %.0f)", hp, he.meltAt));
+            ImGui::PopStyleColor();
+            if (energy::fizzles() > 0) ImGui::TextDisabled("%d shot%s fizzled from the heat", energy::fizzles(), energy::fizzles() == 1 ? "" : "s");
+            if ((hp > 1 || energy::melted()) && ImGui::Button("Cool it down (a new one if it melted)", {-1, 0})) energy::reset(A.design);
+        }
         ImGui::Dummy({0, 4 * CFG.uiScale});
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s fires it down the range. %s%s", keyName(keyOf(Act::Fire)), e.power == "battery" ? keyName(keyOf(Act::Reload)) : "",
@@ -656,6 +669,12 @@ void testPanel() {
         line += std::string("   \xC2\xB7   ") + (br.hammer == "hammer" ? "hammer " : "striker ") + (S.cocked ? "cocked" : "down");
     if (S.held) line += std::string("   \xC2\xB7   held open (") + keyName(keyOf(Act::SlideRelease)) + " releases)";
     ImGui::TextDisabled("%s", line.c_str());
+    if (S.barrelC > 60 || S.barrelRuined) {   // heat (0.9.24): the barrel's temperature once it's warm
+        ImVec4 hc = S.barrelRuined || S.barrelC > heat::FAILS ? colBad() : S.barrelC > heat::HOT ? colWarn() : ImGui::GetStyle().Colors[ImGuiCol_TextDisabled];
+        ImGui::TextColored(hc, "Barrel %.0f\xC2\xB0" "C%s", S.barrelC, S.barrelRuined ? ": ruined (shots go wide and slow)" : S.barrelC > heat::FAILS ? ": too hot, rounds misfire"
+                                                             : S.barrelC > heat::HOT ? ": hot, shots wander" : "");
+        if (S.barrelC > 60 && ImGui::SmallButton("Cool the barrel")) S.barrelC = heat::AMBIENT;
+    }
 
     // ---- more numbers for those who want them (Settings > Interface > Statistics)
     for (size_t gi = 0; gi < S.gas.size(); gi++)   // what the gas gave its piston on the last shot

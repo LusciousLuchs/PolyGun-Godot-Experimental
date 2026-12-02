@@ -144,13 +144,19 @@ struct Pusher {
 enum class Ev { Bang, Eject, EjectLive, Click, Chambered, Malfunction, MagLoaded, ClipOut, Index };   // Index: a cylinder turned one chamber  // MagLoaded: a round pushed into a magazine  // EjectLive: an unfired round thrown out
 
 // What can go wrong when a gun cycles. Physical feeding lets these happen for real.
-enum class Malf { None, FailureToFeed, DoubleFeed, Stovepipe, FailureToEject, FailureToReturn, LightStrike, FailureToCock, LugsSheared, Count };
+enum class Malf { None, FailureToFeed, DoubleFeed, Stovepipe, FailureToEject, FailureToReturn, LightStrike, FailureToCock, LugsSheared, Overheated, Count };
 const char* malfName(Malf m);
 const char* malfAdvice(Malf m);
 struct Event { Ev kind; double t; };
 
 struct Sim {
     Design design;                       // private copy; bodies point into it
+    // barrel heat (0.9.24, heat.hpp): degrees C; past heat::FAILS rounds misfire more and more (Malf::Overheated, a
+    // click: pull again); past heat::RUINED the barrel is ruined (the range throws its shots wide and slow)
+    double barrelC = 20, barrelPer = 0, barrelCool = 0;
+    bool barrelRuined = false;
+    int heatMisfires = 0;
+    unsigned heatRng = 0x2545F491u;
     std::vector<Body> bodies;
     Body world;
     std::vector<Joint> joints;

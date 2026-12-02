@@ -1,5 +1,6 @@
 // Headless checks that each example action actually cycles. Run: ./gunsmith3d_tests
 #include "solver.hpp"
+#include "heat.hpp"
 #include "autoanim.hpp"
 #include "shotsound.hpp"
 #include "npc.hpp"
@@ -2122,7 +2123,7 @@ static double highShare(const std::vector<float>& v, int rate) {   // the share 
 static void energySounds() {
     std::printf("energySounds\n");
     bool ok = true;
-    for (const char* w : {"bolt", "scatter", "plasma", "beam", "beamoff", "empty", "swapout", "swapin"}) {
+    for (const char* w : {"bolt", "scatter", "plasma", "rail", "beam", "beamoff", "empty", "swapout", "swapin"}) {
         std::vector<float> v = esound::make(w);
         double peak = 0, endMax = 0, jump = 0;
         bool finite = true;
@@ -2150,6 +2151,118 @@ static void energySounds() {
     std::printf("  the empty sound's harshness (energy above 4 kHz): %.1f%% before, %.1f%% now\n", 100 * before, 100 * after);
     CHECK(after < before / 3, "the empty sound is far less harsh than the old square-wave beep");
 }
+static void heatTests() {
+    std::printf("heatTests\n");
+    auto fireFlatOut = [](const Design& d, heat::State& st, int shots, int* fired, int* fizz) {
+        heat::Energy he = heat::energy(d);
+        double dt = 1 / std::max(0.2, d.energy.rate);
+        for (int i = 0; i < shots; i++) {
+            heat::Shot r = heat::shoot(st, he, d.energy);
+            if (r == heat::Shot::Fires) (*fired)++; else if (r == heat::Shot::Fizzles) (*fizz)++;
+            heat::cool(st, he, dt);
+        }
+    };
+    Design plasma = loadPreset("energy:plasma"), bolt = loadPreset("energy");
+    heat::Energy hp = heat::energy(plasma), hb = heat::energy(bolt);
+    std::printf("  plasma: %.1f%% a shot, cuts out after %d (battery %d); bolts: %.1f%%, after %d (battery %d); cools 100->40 in %.1f s\n",
+                hp.perShot, hp.shotsToCutout, plasma.energy.shots, hb.perShot, hb.shotsToCutout, bolt.energy.shots, hb.coolSeconds);
+    CHECK(hp.shotsToCutout > 0 && hp.shotsToCutout < plasma.energy.shots, "a stock plasma gun overheats before its battery is spent");
+    CHECK(hb.shotsToCutout > bolt.energy.shots, "a stock laser-bolt gun empties a battery before it overheats");
+    CHECK(hp.meltAt < hb.meltAt, "plasma melts its emitter sooner than bolts do");
+    {   // the cut-out: it stops, never melts, and starts again once cooled to 40%
+        heat::State st; int fired = 0, fizz = 0;
+        fireFlatOut(plasma, st, 60, &fired, &fizz);
+        CHECK(!st.melted && fizz == 0 && fired < 60 && fired > hp.shotsToCutout, "with the cut-out on: it pauses to cool, never fizzles or melts");
+        heat::State v; v.heat = 100; v.venting = true;
+        double t = 0; while (v.venting && t < 60) { heat::cool(v, hp, 0.1); t += 0.1; }
+        CHECK(!v.venting && std::fabs(t - hp.coolSeconds) < 1.5, "it fires again once down to 40%, in about the time the designer says");
+    }
+    {   // the cut-out off: misfires, then melts, and stays broken
+        Design d = plasma; d.energy.cutout = false;
+        heat::State st; int fired = 0, fizz = 0;
+        fireFlatOut(d, st, 60, &fired, &fizz);
+        std::printf("  plasma with no cut-out: %d fired, %d fizzled, melted %d at %.0f%%\n", fired, fizz, (int)st.melted, st.heat);
+        CHECK(st.melted && heat::shoot(st, heat::energy(d), d.energy) == heat::Shot::Blocked, "with the cut-out off plasma melts, and is broken");
+        Design b2 = bolt; b2.energy.cutout = false;
+        heat::State s2; int f2 = 0, z2 = 0;
+        fireFlatOut(b2, s2, 400, &f2, &z2);
+        std::printf("  bolts with no cut-out: %d fired, %d fizzled, melted %d\n", f2, z2, (int)s2.melted);
+        CHECK(z2 > 0 && s2.melted, "laser bolts with no cut-out fizzle more and more, then melt");
+    }
+    {   // materials and heat sinks
+        Design c = plasma; c.bodies[c.bodyIndex(c.breech.chamber)].material = "ceramic";
+        CHECK(heat::energy(c).meltAt > hp.meltAt + 40, "a ceramic emitter can run far hotter before melting");
+        Design f = bolt; for (auto& b : f.bodies) if (b.heatSink) b.heatSink = false;
+        Design g = bolt; for (auto& b : g.bodies) if (b.heatSink) b.material = "graphene";
+        double c0 = heat::energy(f).cool, c1 = heat::energy(bolt).cool, c2 = heat::energy(g).cool;
+        std::printf("  cooling: no fins %.3f, aluminum fins %.3f, graphene fins %.3f a second\n", c0, c1, c2);
+        CHECK(c0 < c1 && c1 < c2, "fins cool it; fins of graphene cool it more");
+        Design h = bolt; BodyDef pc = h.bodies[h.bodyIndex("fins")]; pc.id = "pcm"; pc.material = "phasechange"; pc.heatSink = false; h.bodies.push_back(pc);
+        CHECK(heat::energy(h).perShot < hb.perShot * 0.9, "a phase-change cell soaks up heat: each shot warms the gun less");
+        int space = 0; for (auto& m : materials()) space += m.space;
+        CHECK(space >= 6, "space-age materials for energy weapons");
+    }
+    {   // the railgun
+        Design r = loadPreset("energy:rail");
+        heat::Rail rl = heat::rail(r);
+        heat::Energy he = heat::energy(r);
+        std::printf("  railgun: %d coils, %.0f mm rails, %.0f%% efficient, %.0f m/s, %.1f kJ, %d shots, %.1f%% heat a shot, cuts out after %d\n",
+                    rl.coils, rl.lengthMm, rl.eff * 100, rl.velocity, rl.joules / 1000, rl.shots, he.perShot, he.shotsToCutout);
+        CHECK(rl.velocity > 1200 && rl.shots == std::min(r.energy.shots, (int)(r.energy.batteryKJ / r.energy.shotKJ)), "a railgun throws its slug far faster than a bullet; a battery's shots from its energy");
+        CHECK(he.shotsToCutout > 0 && he.shotsToCutout < rl.shots, "and it overheats in a few shots");
+        Design fewer = r; int n = 0; for (auto& b : fewer.bodies) if (b.magnet && n++ >= 2) b.magnet = false;
+        Design shorter = r; shorter.breech.muzzle.x = shorter.breech.face.x + 200;
+        CHECK(heat::rail(fewer).velocity < rl.velocity && heat::rail(shorter).velocity < rl.velocity, "fewer magnets or shorter rails: a slower slug");
+        CHECK(heat::rail(r, 90).velocity < rl.velocity, "its superconducting coils lose their edge once it's hot");
+        Design back;
+        CHECK(designFromJson(designToJson(r), back) && back.energy.kind == "rail" && back.energy.shotKJ == r.energy.shotKJ && back.bodies[back.bodyIndex("magnet1")].magnet
+              && back.bodies[back.bodyIndex("fins")].heatSink, "a railgun saves and loads with its magnets and fins");
+        auto S = sim::build(r); for (int i = 0; i < 30; i++) sim::run(*S, 1 / 60.0);
+        CHECK(S->shots == 0, "no cartridge in its physics");
+    }
+    {   // a gun's barrel: warms with each shot, cools slowly; too hot, it stops; hotter, it's ruined
+        Design d = loadPreset("blowback");
+        heat::Barrel hb2 = heat::barrel(d);
+        auto S = sim::build(d); sim::run(*S, 0.3);
+        auto pull = [](sim::Sim& T) { sim::setKey(T, "fire", true); T.pressed = T.trigger = true; sim::run(T, 0.08); sim::setKey(T, "fire", false); T.pressed = T.trigger = false; sim::run(T, 0.2); };
+        pull(*S);
+        CHECK(S->shots == 1 && S->barrelC > 20 + hb2.perShot * 0.8, "a shot warms the barrel");
+        double warm = S->barrelC; sim::run(*S, 30);
+        CHECK(S->barrelC < warm && S->barrelC > 20, "it cools slowly");
+        S->barrelC = 690;
+        int clicks = 0;
+        for (int i = 0; i < 12 && S->heatMisfires == 0; i++) { int was = S->shots; sim::quickReload(*S); pull(*S); clicks += S->shots == was; }
+        std::printf("  a barrel at 690 C: misfired after %d pull(s)\n", clicks + S->shots);
+        CHECK(S->heatMisfires >= 1 && S->malfCount[(int)sim::Malf::Overheated] == S->heatMisfires && !S->barrelRuined, "past 500 C rounds misfire from the heat");
+        S->barrelC = 770; sim::run(*S, 0.05);
+        CHECK(S->barrelRuined, "past 750 C the barrel is ruined");
+        S->barrelC = 20; sim::run(*S, 0.05);
+        CHECK(S->barrelRuined, "and stays ruined when it cools");
+        auto C = sim::build(d); sim::run(*C, 0.3); C->barrelC = 300; int m0 = 0;
+        for (int i = 0; i < 6; i++) { sim::quickReload(*C); pull(*C); }
+        m0 = C->heatMisfires;
+        CHECK(m0 == 0 && !C->barrelRuined, "under 500 C it fires every time");
+        Design f = d; f.bodies[f.bodyIndex(f.breech.chamber)].heatSink = true;
+        CHECK(heat::barrel(f).cool > hb2.cool, "a heat sink on the barrel cools it faster");
+        Design t30 = d; sim::ReliabilityOptions o; o.rounds = 30;
+        auto R = sim::runReliability(t30, o);
+        CHECK(R.jams == 0, "thirty rounds through a pistol is nothing to its barrel: no overheating");
+    }
+    {   // a gun made into an energy weapon
+        Design g = loadPreset("blowback");
+        Design e = energyFromGun(g);
+        int mags = 0; for (auto& b : e.bodies) mags += b.magazine;
+        std::printf("  blowback made into an energy weapon: '%s', battery %s, %zu parts\n", e.name.c_str(), e.energy.battery.c_str(), e.bodies.size());
+        CHECK(e.energy.on && !e.fcgRequired && mags == 0 && e.bodies.size() == g.bodies.size() && e.name.find("(energy)") != std::string::npos,
+              "a gun made into an energy weapon: every part kept, no magazine left, named as a copy");
+        CHECK(e.energy.power == "battery" && e.bodyIndex(e.energy.battery) >= 0, "its magazine is the battery");
+        CHECK(e.breech.face.x == g.breech.face.x && e.breech.muzzle.x == g.breech.muzzle.x, "it shoots along the gun's own bore");
+        auto S = sim::build(e); for (int i = 0; i < 60; i++) sim::run(*S, 1 / 60.0);
+        int rounds = 0; for (auto& b : S->bodies) if (b.isRound && !b.gone) rounds++;
+        CHECK(S->shots == 0 && rounds == 0, "and holds no cartridges anywhere");
+        CHECK(!g.energy.on, "the gun itself is unchanged");
+    }
+}
 static void energyWeapons() {
     std::printf("energyWeapons\n");
     Design d = newEnergyWeapon();
@@ -2157,7 +2270,7 @@ static void energyWeapons() {
     Design back;
     CHECK(designFromJson(designToJson(d), back) && back.energy.on && back.energy.kind == d.energy.kind && back.energy.shots == d.energy.shots
           && back.energy.battery == "battery" && back.bodies[back.bodyIndex("counter")].counter, "it saves and loads, with its ammo counter");
-    for (auto& k : energyKinds()) { EnergyDef e; energyKindDefaults(e, k); CHECK(e.kind == k && e.damage > 0 && e.rate > 0 && e.shots > 0, (std::string("the ") + energyKindName(k) + " kind has its numbers").c_str()); }
+    for (auto& k : energyKinds()) { EnergyDef e; energyKindDefaults(e, k); CHECK(e.kind == k && (e.damage > 0 || k == "rail") && e.rate > 0 && e.shots > 0, (std::string("the ") + energyKindName(k) + " kind has its numbers").c_str()); }
     auto S = sim::build(d);
     S->trigger = true; S->pressed = true;
     for (int i = 0; i < 120; i++) sim::run(*S, 1 / 60.0);
@@ -2178,7 +2291,7 @@ static void neonCareer() {
     Design plasma = loadPreset("energy:plasma");
     GunSheet sh = sheetOf(plasma);
     std::printf("  stock plasma rifle: %.1f W (%s), worth $%.0f\n", sh.energy, sh.caliber.c_str(), sh.value());
-    CHECK(sh.energyGun && sh.rated && sh.jamRate == 0 && sh.energy >= 30 && sh.energy <= 50, "a stock plasma weapon is rated in watts, in the 40-watt range, never jams");
+    CHECK(sh.energyGun && sh.rated && sh.jamRate < 5 && sh.energy >= 30 && sh.energy <= 50, "a stock plasma weapon is rated in watts, in the 40-watt range (it lets you down a little: it overheats before its battery is spent)");
     Design bolt = loadPreset("energy");
     GunSheet sb = sheetOf(bolt);
     for (GunSheet* x : {&sh, &sb}) { x->posed = true; x->twoHands = true; }
@@ -4118,7 +4231,8 @@ int main() {
         else if (o == "cove") roundOverCut();
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
-        else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); }
+        else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); heatTests(); }
+        else if (o == "heat") { heatTests(); }
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
         else if (o == "autoanim") autoAnimTest();
@@ -4192,6 +4306,7 @@ int main() {
     careerManufacturing();
     gunDisplays();
     energyWeapons();
+    heatTests();
     neonCareer();
     energySounds();
     mapRotateGlass();

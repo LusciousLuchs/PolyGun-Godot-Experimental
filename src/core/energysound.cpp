@@ -84,6 +84,23 @@ std::vector<float> make(const std::string& w) {
             v[i] = (float)(thump + body + crackle);
         }
         finish(v, 1.8, 0.9, 0.3, 40);
+    } else if (w == "rail") {   // a railgun: a hard electric snap and crack, a deep thump, the rails ringing down
+        int n = RATE * 9 / 10;
+        v.assign(n, 0);
+        Noise nz; HP crackHp; LP thumpLp, ringLp;
+        double sph = 0, r1 = 0, r2 = 0;
+        for (int i = 0; i < n; i++) {
+            double t = (double)i / RATE;
+            double snap = crackHp.run(nz.next(), 2500) * std::exp(-t * 260) * 1.4;   // (the slug breaking the air)
+            double fs = 45 + 160 * std::exp(-t * 18);
+            sph += fs / RATE;
+            double thump = thumpLp.run(std::sin(PI2 * sph), 400) * env(t, 0.002, 7) * 1.1;
+            r1 += (1830 - 400 * std::exp(-t * 4)) / RATE; r2 += 2740.0 / RATE;   // (the rails ringing, a little out of tune)
+            double ring = (std::sin(PI2 * r1) + 0.6 * std::sin(PI2 * r2)) * env(t, 0.004, 4.5) * 0.18 * (1 + 0.3 * std::sin(PI2 * 31 * t));
+            double hiss = ringLp.run(nz.next(), 5000) * env(t, 0.001, 12) * 0.15;
+            v[i] = (float)(snap + thump + ring + hiss);
+        }
+        finish(v, 2.2, 0.9, 0.35, 60);
     } else if (w == "beam") {   // one second exactly, every frequency a whole number of hertz: it loops without a seam
         int n = RATE;
         v.assign(n, 0);

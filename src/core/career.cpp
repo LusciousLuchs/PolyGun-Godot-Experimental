@@ -1,5 +1,6 @@
 // Gunsmith3D - Career mode, stage 1 (see career.hpp).
 #include "career.hpp"
+#include "heat.hpp"
 #include "places.hpp"
 #include <cctype>
 #include "solver.hpp"
@@ -38,6 +39,7 @@ double GunSheet::quality() const {
 double GunSheet::value() const { return baseValue(energyGun ? energy * 25 : energy, twoHands, capacity) * (0.35 + 0.9 * quality()); }   // (an energy weapon: its watts as if joules x 25)
 double energyWatts(const Design& d) {
     const EnergyDef& e = d.energy;
+    if (e.kind == "rail") return std::round(heat::rail(d).joules / 20 * e.rate / 3.75 * 10) / 10;
     double dps = e.kind == "beam" ? e.damage : e.damage * e.rate * (e.kind == "scatter" ? std::max(1, e.pellets) : 1);
     return std::round(dps / 3.75 * 10) / 10;
 }
@@ -88,11 +90,16 @@ GunSheet sheetOf(const Design& d) {
         s.energyGun = true; s.ekind = e.kind;
         s.energy = energyWatts(d);
         s.caliber = std::string(energyKindName(e.kind)) + TextLine(" %.0f W", s.energy);
-        s.velocity = e.kind == "beam" ? 0 : e.speed;
-        s.capacity = e.shots;
-        s.recoil = 0.5;
+        s.velocity = e.kind == "beam" ? 0 : e.kind == "rail" ? heat::rail(d).velocity : e.speed;
+        s.capacity = e.kind == "rail" ? heat::rail(d).shots : e.shots;
+        s.recoil = e.kind == "rail" ? e.slugGrams / 1000 * s.velocity / std::max(0.3, 2.0) : 0.5;
         s.moa = 1 + e.spread * 60 / 2;
         s.rated = true; s.jamRate = 0; s.fired = 100; s.manual = false;
+        {   // heat (0.9.24): one that overheats before its battery is spent lets its owner down that often
+            heat::Energy he = heat::energy(d);
+            int full = e.kind == "beam" ? (int)(e.shots / std::max(0.2, e.rate) * 10) : s.capacity;   // (a beam: tenths of a second of charge)
+            if (he.shotsToCutout > 0 && he.shotsToCutout < full) s.jamRate = std::min(15.0, 10.0 * (full - he.shotsToCutout) / std::max(1, full));
+        }
         cost += 40 + 25 * (e.power == "internal");   // (cells and a coil; a power source inside costs more)
     }
     // to make one: every part shaped and fitted, cuts and turned parts take longer, springs wound, a barrel rifled

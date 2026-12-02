@@ -12,6 +12,12 @@ bool swap(const Design& d);                      // R: change the battery (false
 bool swapping();
 float batteryOut(const Design& d, float* along = nullptr);   // 0..1 how far the battery is out of its socket (the swap)
 double charge();
+// heat (0.9.24, core heat.hpp): percent of what it can take; venting = the safety cut-out holding it until 40%
+double heatPct();
+bool venting();
+bool melted();
+int fizzles();
+void setHeat(double h);   // (tests and screenshots)
 int shown(const Design& d);                      // what its ammo counter shows
 void shotSound(const Design& d);
 void beamSound(const Design& d, float dt);

@@ -143,11 +143,12 @@ void handleKeys() {
         bool fire = (kb && actDown(Act::Fire)) || A.fireBtnHeld, mrel = (kb && actDown(Act::MagRelease)) || A.releaseBtnHeld;
         A.S->trigger = fire;
         sim::setKey(*A.S, "fire", fire);
+        if (static bool once = false; !once) { once = true; if (const char* c = std::getenv("GUNSMITH_BARRELC")) A.S->barrelC = std::atof(c); }   // (screenshots) a hot barrel
         if (A.design.energy.on) {   // an energy weapon: no cartridge in the physics, the trigger fires its shots
             A.S->trigger = false; sim::setKey(*A.S, "fire", false);
             static std::string was; static bool held = false;
-            std::string key = A.design.name + TextFormat("|%d|%s", A.design.energy.shots, A.design.energy.power.c_str());
-            if (key != was) { energy::reset(A.design); energy::benchClear(); was = key; }
+            std::string key = A.design.name + TextFormat("|%d|%s|%s", A.design.energy.shots, A.design.energy.power.c_str(), A.design.energy.kind.c_str());
+            if (key != was) { energy::reset(A.design); energy::benchClear(); was = key; if (const char* h = std::getenv("GUNSMITH_HEAT")) energy::setHeat(std::atof(h)); }
             bool on = fire && A.mode == Mode::Test;
             bool pressed = on && !held;
             held = on;

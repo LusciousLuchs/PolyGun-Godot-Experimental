@@ -8,6 +8,36 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.24-alpha
+
+- **Heat**: every weapon now heats up as you fire it.
+  - **Energy weapons**: heat is the main thing to fight. Every shot warms the gun, and a gauge shows how hot it is.
+    - At 100% the safety cut-out stops it until it has cooled.
+    - Switch the cut-out off and it keeps firing, misfires more and more, and finally melts and breaks.
+    - Plasma runs hottest and melts first. Laser bolts run coolest.
+  - **What you build sets how much heat it takes**:
+    - Heavier parts soak up more heat.
+    - Parts that carry heat well shed it faster.
+    - Any part can be ticked as a **heat sink** (cooling fins), which sheds three times as much.
+    - The emitter's material sets the melting point.
+    - The Energy tab shows heat per shot, how fast it cools, and how many shots it takes to overheat.
+  - **Guns**: barrels warm with every shot and cool slowly.
+    - Over 350 °C shots wander.
+    - Over 500 °C rounds start to misfire.
+    - Over 750 °C the barrel is ruined, and shots go wide and slow.
+    - A hot barrel glows. Heat sinks help guns too.
+- **Space-age materials** for energy weapons: titanium, ceramic composite, graphene, tungsten, phase-change heat sinks, superconducting coils and carbon fibre. Each handles heat its own way.
+- **Railguns**: a new energy weapon that throws a real slug far faster than any bullet.
+  - Longer rails and more magnet coils make it faster.
+  - Superconducting coils waste almost nothing until the gun is past half heat.
+  - Hungry for power and very hot. New > A new railgun.
+- **Make an energy weapon from any gun**: one button turns a copy of your gun into a blaster, for Star Wars-style builds.
+  - It keeps every part and shoots along the gun's own bore.
+  - Its magazine becomes the battery.
+  - Your gun stays as it was.
+- Fixed: energy weapons no longer show a cartridge at the breech.
+- Fixed: parts welded to a battery now come out with it when you change it.
+
 ## 0.9.23-alpha
 
 - **The Neon career has its own world now**, darker and grimier than the gunsmith's:

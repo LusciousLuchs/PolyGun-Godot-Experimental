@@ -1,5 +1,6 @@
 #include "solver_internal.hpp"
 #include "carve.hpp"
+#include "heat.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -259,6 +260,15 @@ static void cylinderStep(Sim& S) {
 bool anyChambered(Sim& S) { return chamberedCount(S) > 0; }
 static bool leavesCase(const Sim& S) { return S.design.breech.cart.kind != "caseless"; }  // caseless rounds burn away
 static void fireChamber(Sim& S) {  // the chamber that's swapped in goes off
+    if (S.barrelC > heat::FAILS) {   // too hot: the primer cooks soft, the powder burns wrong: this one may not go
+        S.heatRng ^= S.heatRng << 13; S.heatRng ^= S.heatRng >> 17; S.heatRng ^= S.heatRng << 5;
+        if ((S.heatRng & 0xFFFF) / 65536.0 < std::min(0.6, (S.barrelC - heat::FAILS) / 250)) {
+            S.malfCount[(int)Malf::Overheated]++; S.events.push_back({Ev::Malfunction, S.t}); S.events.push_back({Ev::Click, S.t});
+            S.heatMisfires++;
+            return;
+        }
+    }
+    S.barrelC += S.barrelPer;
     S.fireT = S.t;
     if (!S.chambers.empty()) S.chambers[S.cur].shotT = S.t;
     S.chambered = false; S.spent = leavesCase(S); S.shots++; S.recoilPeak = 0; S.recoilImpulse = 0;
@@ -293,10 +303,11 @@ std::unique_ptr<Sim> build(const Design& design) {
     sideMagsForSim(S->design);   // magazines swung out to the side: fed across the gun
     if (S->design.energy.on) {   // an energy weapon: no cartridge in the physics; its parts are its looks, held as drawn
         S->design.breech.on = false; S->design.breech.hasFace = false; S->design.breech.hasMuzzle = false;
-        for (auto& b : S->design.bodies) b.fixed = true;
+        for (auto& b : S->design.bodies) { b.fixed = true; b.magazine = false; }   // (no rounds anywhere in it)
         S->design.joints.clear();
     }
     S->fcgOk = hasFireControl(S->design);
+    if (S->design.breech.on) { heat::Barrel hb = heat::barrel(S->design); S->barrelPer = hb.perShot; S->barrelCool = hb.cool; }
     Sim& s = *S;
     s.world.id = "world";
     s.bodies.reserve(s.design.bodies.size() + MAX_SPAWNED);  // body pointers must stay valid as magazines and rounds spawn
@@ -2017,6 +2028,10 @@ int run(Sim& S, double dt, int maxSteps, double budgetMs) {
         animTick(S); substep(S); done++;
         if (S.cheatForce && i % 20 == 0) bruteForceTick(S);
         if (budgetMs > 0 && (i & 7) == 7 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > budgetMs) break;
+    }
+    if (S.barrelC > heat::AMBIENT) {   // the barrel cools toward the room
+        if (S.barrelC > heat::RUINED) S.barrelRuined = true;   // (the steel loses its temper: it stays ruined)
+        S.barrelC -= (S.barrelC - heat::AMBIENT) * std::min(1.0, S.barrelCool * done * H);
     }
     if (budgetMs > 0) {
         calmRunaways(S);

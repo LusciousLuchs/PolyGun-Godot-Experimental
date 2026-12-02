@@ -5,6 +5,7 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include "energysound.hpp"
+#include "heat.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,12 +17,15 @@ namespace energy {
 namespace {
 struct State { double charge = 0; double cool = 0, rest = 9, swapT = -1; bool beam = false, latched = false; int shots = 0; };
 State E;
+heat::State gHeat;
+int gFizz = 0;
+int capacityOf(const Design& d) { return d.energy.kind == "rail" ? heat::rail(d).shots : d.energy.shots; }
 struct Shot { V2 p, v; double life = 0; };
 std::vector<Shot> gBench;
 float gBenchBeam = 0;   // > 0: the beam is on (drawn this long)
 
 // sounds made once from esound (core: layered synthesis, see energysound.cpp)
-struct Sfx { bool made = false; Sound bolt{}, scatter{}, plasma{}, hum{}, humOff{}, empty{}, swapOut{}, swapIn{}; } S;
+struct Sfx { bool made = false; Sound bolt{}, scatter{}, plasma{}, rail{}, hum{}, humOff{}, empty{}, swapOut{}, swapIn{}; } S;
 Sound makeSound(const char* which) {
     std::vector<float> f = esound::make(which);
     short* d = (short*)MemAlloc((unsigned)f.size() * sizeof(short));
@@ -35,7 +39,7 @@ Sound makeSound(const char* which) {
 bool soundsReady() {
     if (!A.sound || !IsAudioDeviceReady()) return false;
     if (!S.made) {
-        S.bolt = makeSound("bolt"); S.scatter = makeSound("scatter"); S.plasma = makeSound("plasma"); S.hum = makeSound("beam");
+        S.bolt = makeSound("bolt"); S.scatter = makeSound("scatter"); S.plasma = makeSound("plasma"); S.rail = makeSound("rail"); S.hum = makeSound("beam");
         S.humOff = makeSound("beamoff"); S.empty = makeSound("empty"); S.swapOut = makeSound("swapout"); S.swapIn = makeSound("swapin");
         S.made = true;
     }
@@ -50,7 +54,12 @@ V2 boreDir(const Design& d) {
 }  // namespace
 
 Color colorOf(const Design& d) { unsigned c = d.energy.color; return Color{(unsigned char)(c >> 24), (unsigned char)(c >> 16), (unsigned char)(c >> 8), 255}; }
-void reset(const Design& d) { E = State{}; E.charge = d.energy.shots; }
+void reset(const Design& d) { E = State{}; E.charge = capacityOf(d); gHeat = heat::State{}; gFizz = 0; }
+double heatPct() { return gHeat.heat; }
+bool venting() { return gHeat.venting; }
+bool melted() { return gHeat.melted; }
+int fizzles() { return gFizz; }
+void setHeat(double h) { gHeat.heat = h; }
 double charge() { return E.charge; }
 bool beaming() { return E.beam; }
 bool swapping() { return E.swapT >= 0; }
@@ -81,14 +90,21 @@ int tick(const Design& d, double dt, bool trigger, bool pressed) {
     E.rest += dt;
     if (E.swapT >= 0) {
         E.swapT += dt;
-        if (E.swapT >= en.swapTime) { E.swapT = -1; E.charge = en.shots; }
+        if (E.swapT >= en.swapTime) { E.swapT = -1; E.charge = capacityOf(d); }
         else if (E.swapT >= en.swapTime * 0.6 && E.swapT - dt < en.swapTime * 0.6 && soundsReady()) PlaySound(S.swapIn);   // (the fresh one going in)
         E.latched = false;
         return 0;
     }
-    if (en.power == "internal" && E.rest > 0.6) E.charge = std::min<double>(en.shots, E.charge + en.recharge * dt);
+    heat::Energy he = heat::energy(d);
+    heat::cool(gHeat, he, dt);
+    if (en.power == "internal" && E.rest > 0.6) E.charge = std::min<double>(capacityOf(d), E.charge + en.recharge * dt);
     if (en.kind == "beam") {
-        if (trigger && E.charge > 0) { E.beam = true; E.charge = std::max(0.0, E.charge - en.rate * dt); E.rest = 0; }
+        if (trigger && E.charge > 0) {
+            heat::Shot r = heat::shoot(gHeat, he, en, dt);
+            if (r == heat::Shot::Fires) { E.beam = true; E.charge = std::max(0.0, E.charge - en.rate * dt); E.rest = 0; }
+            else if (r == heat::Shot::Fizzles) { E.charge = std::max(0.0, E.charge - en.rate * dt); E.rest = 0; }   // (it flickers: drains, no beam)
+            else if (pressed && soundsReady()) PlaySound(S.empty);
+        }
         else if (pressed && E.charge <= 0 && soundsReady()) PlaySound(S.empty);
         E.latched = false;
         return 0;
@@ -98,9 +114,14 @@ int tick(const Design& d, double dt, bool trigger, bool pressed) {
     if (E.cool < -0.5) E.cool = 0;   // (not firing: no shots saved up)
     while (want && E.cool <= 0 && n < 8) {
         if (E.charge < 1) { if (E.latched && soundsReady()) PlaySound(S.empty); break; }
+        heat::Shot r = heat::shoot(gHeat, he, en);
+        if (r == heat::Shot::Blocked) { if (E.latched && soundsReady()) PlaySound(S.empty); E.latched = false; break; }   // (cut out, or melted)
         E.charge -= 1; E.rest = 0;
         E.cool += 1.0 / std::max(0.2, en.rate);
-        n++;
+        if (r == heat::Shot::Fizzles) {   // too hot: the shot fizzles in the emitter
+            gFizz++;
+            if (soundsReady()) { SetSoundPitch(S.empty, 0.6f); PlaySound(S.empty); SetSoundPitch(S.empty, 1.0f); }
+        } else n++;
         E.latched = false;
         if (!en.autoFire) break;
         want = trigger;
@@ -111,7 +132,7 @@ int tick(const Design& d, double dt, bool trigger, bool pressed) {
 
 void shotSound(const Design& d) {
     if (!soundsReady()) return;
-    Sound& s = d.energy.kind == "plasma" ? S.plasma : d.energy.kind == "scatter" ? S.scatter : S.bolt;
+    Sound& s = d.energy.kind == "plasma" ? S.plasma : d.energy.kind == "scatter" ? S.scatter : d.energy.kind == "rail" ? S.rail : S.bolt;
     SetSoundPitch(s, 0.95f + 0.1f * (std::rand() % 100) / 100.0f);   // (a little different each shot)
     PlaySound(s);
 }

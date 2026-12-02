@@ -94,14 +94,24 @@ Matrix swungMatrix(int t) {   // where a swung-out magazine sits on the gun as d
     return MatrixMultiply(poseMatrix(t, c.x, c.y, 0, 0), sideSwing(t));
 }
 // an energy weapon's battery: out of its socket while it's changed (looks only)
+// the battery during a swap: it and every part welded to it (unless it's welded into the gun's own frame) slide out
+static bool batteryPiece(const Design& D, int t, int bi) {
+    if (t == bi) return true;
+    const BodyDef& b = D.bodies[bi];
+    if (b.weld.empty() || D.bodies[t].weld != b.weld) return false;
+    int ci = D.bodyIndex(D.breech.chamber);
+    return !(ci >= 0 && D.bodies[ci].weld == b.weld);   // (welded to the frame: only the battery itself moves)
+}
 static void batteryOffset(int t, Matrix& M) {
     const Design& D = A.design;
-    if (!D.energy.on || D.energy.battery.empty() || D.bodyIndex(D.energy.battery) != t) return;
+    if (!D.energy.on || D.energy.battery.empty()) return;
+    int bi = D.bodyIndex(D.energy.battery);
+    if (bi < 0 || !batteryPiece(D, t, bi)) return;
     float deg = 0, u = energy::batteryOut(D, &deg);
     if (u <= 0) return;
-    const BodyDef& b = D.bodies[t];
     double dx = std::cos(deg * DEG2RAD), dy = -std::sin(deg * DEG2RAD), lo = 1e9, hi = -1e9;
-    for (auto& q : b.pts) { double s = q.x * dx + q.y * dy; lo = std::min(lo, s); hi = std::max(hi, s); }
+    for (int i = 0; i < (int)D.bodies.size(); i++)
+        if (batteryPiece(D, i, bi)) for (auto& q : D.bodies[i].pts) { double s = q.x * dx + q.y * dy; lo = std::min(lo, s); hi = std::max(hi, s); }
     double dist = (hi - lo + 25) * u;
     M = MatrixMultiply(M, MatrixTranslate((float)(dx * dist) * U, -(float)(dy * dist) * U, 0));
 }
@@ -674,6 +684,7 @@ static void drawLugs(const BodyDef& d, Matrix M) {
     }
 }
 static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float bright = 1.f, const Cartridge* cart = nullptr) {
+    if (A.design.energy.on) return;   // an energy weapon holds no cartridges (its sim copy may still have made some)
     const Cartridge& c = cart ? *cart : A.design.breech.cart;
     RoundMesh& RM = ensureRoundMesh(c);
     Matrix M = MatrixMultiply(alignX(dir), MatrixTranslate(o.x, o.y, o.z));
@@ -1169,10 +1180,27 @@ static void drawSceneImpl(bool gunOnly) {
         if (A.cutaway && cutAwayPart(D, r.tmpl)) return true;  // the near skin: cut away to show the inside
         return A.xray && d.ghost;
     };
+    // heat (0.9.24): a hot barrel glows dull red to orange; an energy weapon's emitter, magnets and fins in its colour of heat
+    double glowBarrel = 0, glowEnergy = 0;
+    int glowChamber = D.bodyIndex(D.breech.chamber);
+    if (!building && D.energy.on) glowEnergy = std::clamp((energy::heatPct() - 55) / 70, 0.0, 1.0);
+    else if (!building && A.S) glowBarrel = std::clamp((A.S->barrelC - 420) / 380, 0.0, 1.0);
+    auto glowOf = [&](int i) -> double {
+        if (glowBarrel <= 0 && glowEnergy <= 0) return 0;
+        const BodyDef& b = D.bodies[i];
+        bool core = i == glowChamber || (glowChamber >= 0 && !b.weld.empty() && b.weld == D.bodies[glowChamber].weld && (glowBarrel > 0 || b.material != "polymer"));
+        if (glowEnergy > 0) return i == glowChamber || b.magnet || b.heatSink ? glowEnergy : 0;
+        return core ? glowBarrel : 0;
+    };
     // opaque parts
     for (auto& r : list) {
         if (isGhost(r)) continue;
         Color c = hexColor(D.bodies[r.tmpl].color);
+        if (double g = glowOf(r.tmpl); g > 0) {
+            Color hot{255, (unsigned char)(60 + 150 * g * g), (unsigned char)(25 + 80 * g * g * g), 255};
+            float k = (float)(0.25 + 0.7 * g);
+            c = Color{(unsigned char)(c.r + (hot.r - c.r) * k), (unsigned char)(c.g + (hot.g - c.g) * k), (unsigned char)(c.b + (hot.b - c.b) * k), c.a};
+        }
         if (building && A.sel.kind == 1 && A.sel.idx == r.tmpl) c = shade(c, 1.12f);
         else if (building && A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && !D.bodies[r.tmpl].weld.empty() &&
                  D.bodies[r.tmpl].weld == D.bodies[A.sel.idx].weld) c = shade(c, 1.07f);  // the rest of its welded piece

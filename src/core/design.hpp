@@ -143,7 +143,8 @@ struct MountDef {          // an attachment point on a part's surface: it takes 
 };
 // What a part is made of: how heavy (density), how it slides on other parts (friction, against steel = 1), its usual
 // colour, and (career mode) what it costs and how long it takes to shape against steel
-struct MaterialInfo { const char* id; const char* name; double density; double friction; const char* color; double costPerKg; double hoursK; const char* tip; };
+struct MaterialInfo { const char* id; const char* name; double density; double friction; const char* color; double costPerKg; double hoursK; const char* tip;
+                     bool space = false; };   // space: a space-age material, offered for energy weapons (heat.cpp has their heat numbers)
 const std::vector<MaterialInfo>& materials();
 const MaterialInfo& materialOf(const std::string& id);   // unknown or "": steel
 struct BodyDef;
@@ -176,6 +177,8 @@ struct BodyDef {
                                          // (the designer puts it in the layer you're working on). Editing only: no physics
     bool counter = false;                // an ammo counter display: the rounds (or charge) left shown on its faces (looks only)
     unsigned counterColor = 0x40E0FFFF;  // RGBA of its digits
+    bool heatSink = false;               // cooling fins: its surface sheds heat three times as well (heat.cpp)
+    bool magnet = false;                 // a railgun's magnet coil: each one along the rails makes it more efficient
     bool fcg = false;                    // marked as the fire control group: the built-in trigger, sear and hammer/striker
                                          // live here (with the selector's positions in the breech's settings)
     bool rollOn = false;                 // rotates about the bore (rotating bolt)
@@ -545,12 +548,23 @@ struct EnergyDef {
     double socketDeg = 270;        // which way the battery comes out (degrees in the side view: 270 down, 180 back)
     double swapTime = 1.2;         // seconds to change the battery
     double recharge = 4;           // internal: shots a second back once it rests (0.6 s after the last shot)
+    bool cutout = true;            // heat (0.9.24): a safety cut-out stops it at 100% heat until it has cooled to 40%;
+                                   // off, it keeps firing, misfires more and more, and melts past its limit
+    // a railgun (kind "rail"): a slug thrown by magnets. Its speed comes from the energy, the rails' length (breech face
+    // to muzzle) and the magnet coils (parts marked magnet); shots = slugs a magazine holds
+    double slugGrams = 10;
+    double shotKJ = 40;            // energy drawn from the battery per shot
+    double batteryKJ = 600;        // a battery's store (shots a battery = batteryKJ / shotKJ, at most the slugs)
 };
 const std::vector<std::string>& energyKinds();
 const char* energyKindName(const std::string& kind);
 const char* energyKindBlurb(const std::string& kind);
 void energyKindDefaults(EnergyDef& e, const std::string& kind);   // the kind's usual speed, rate, damage, colour
 Design newEnergyWeapon();   // a starting energy weapon: a receiver, an emitter, a grip, a battery and an ammo counter
+Design newRailgun();        // a starting railgun: tungsten rails, six superconducting magnet coils, graphene fins
+// a gun turned into an energy weapon (0.9.24, for blasters made from real guns): the same parts as its looks, the shots
+// leaving along its bore, its first magazine the battery (else its own power), named "... (energy)"
+Design energyFromGun(const Design& g);
 
 struct NpcGunDef {
     bool on = false;
