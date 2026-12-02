@@ -258,6 +258,12 @@ int main(int argc, char** argv) {
         if (const char* r = std::getenv("GUNSMITH_KITFIT")) for (auto& c : cartridgePresets()) if (c.name == r) fit = &c;
         insertActionKit(k, fit);
     }
+    if (const char* e = std::getenv("GUNSMITH_MAGSIDE")) {   // (screenshots) every magazine swung out to the left (-1) or right (1)
+        for (auto& b : A.design.bodies) if (b.magazine) b.sideways = std::atoi(e);
+        if (const char* c = std::getenv("GUNSMITH_MAGCURVE")) for (int i = 0; i < (int)A.design.bodies.size(); i++)
+            if (A.design.bodies[i].magazine && A.design.bodies[i].gen.on) { A.design.bodies[i].gen.curve = std::atof(c); generateMagazine(A.design, i); }
+        commit();
+    }
     if (const char* h = std::getenv("GUNSMITH_HOLLOW")) {   // (screenshots, tests) "part,wall,sides,open edge,open edge..." made hollow
         char id[64] = {0}; double w = 2, sd = -1;
         std::string spec = h;

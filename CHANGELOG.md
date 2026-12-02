@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.18-alpha
+
+- **Side magazines for any magazine**: build a magazine below the gun as usual (fitted, curved, drawn by hand, with your own round path), then set it to stick out of the left or right side, like a Sten's or a Sterling's. On the bench it swings out across the gun about its top round and feeds from the side; released, it slides out sideways.
+- Magazine tab: *Sticks out* (Where it's drawn / Left side / Right side) on any box magazine; a fitted one's *Position* Left/Right now keeps its curve, length and width.
+- In the designer the magazine stays where you drew it so you can shape it, with a see-through copy showing where it goes.
+
 ## 0.9.17-alpha
 
 - The studio logo and title picture at start-up no longer zoom in: they just fade in and out.

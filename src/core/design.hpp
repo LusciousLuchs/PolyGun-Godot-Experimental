@@ -201,6 +201,9 @@ struct BodyDef {
     std::string handleColor;              // "" = the old brass look
     bool magazine = false;               // a magazine: removable (rides in a magwell joint), or built in (magFixed)
     bool magFixed = false;               // built in: part of the gun and loaded in place (internal box, tube, anything)
+    int sideways = 0;                    // a side magazine: drawn (or fitted) in the side view like any other, then swung out
+                                         // across the gun about its top round, +1 to the right, -1 to the left (Sten, Sterling).
+                                         // The physics feeds it as a side magazine (sideMagsForSim); 0 = where it's drawn
     std::vector<V2> roundPath;           // how rounds sit inside (design coords, mm), from the feed end inward; empty = automatic
     std::string roundStyle = "side";     // side: side by side across the path (a box); line: nose to tail along it (a tube)
     std::string tubeFeed = "physical";   // a tube, with physical rounds: "physical" = the spring pushes each round out of the
@@ -587,6 +590,14 @@ int magStackOf(const BodyDef& b);       // 1 or 2: a magazine's stack, set by ha
 // The top round's angle and the follower's push, degrees from the bore (see BodyDef::roundAngle), as they work out:
 // set by hand, else from the magazine's shape. False if it isn't a box magazine (a tube, a belt...).
 bool magFeedAngles(const Design& D, const BodyDef& b, double& roundDeg, double& feedDeg);
+// Where a magazine's top round lies, as drawn: its middle and the way it points (toward the muzzle), design mm.
+bool magMouth(const Design& D, const BodyDef& b, V2& mid, V2& fwd);
+// The side the magazine sticks out (+1 right, -1 left, 0 none): a swung-out one (sideways) or an older fitted one
+int magSideOf(const BodyDef& b);
+// For the physics: every swung-out magazine (BodyDef::sideways) becomes a side magazine fed across the gun (only its
+// mouth in the side view, as long as it sticks out, its well holding it at the mouth). Applied to the simulation's
+// own copy of the design; the drawn magazine keeps its shape for the eye.
+void sideMagsForSim(Design& D);
 std::vector<V2> circlePts(V2 c, double r, std::vector<double>* bulge);
 
 // Editing operations (Sprocket-style shaping).

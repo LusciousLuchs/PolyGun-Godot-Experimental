@@ -539,6 +539,17 @@ static void magazineEditor(BodyDef& b) {
         prop("Capacity");
         ImGui::DragInt("##cap", &b.magCap, 0.2f, 1, 200, "%d rounds"); markEdit();
         b.magCap = std::clamp(b.magCap, 1, 200);
+        if (!(b.gen.on && !b.gen.byHand) && b.roundStyle != "line") {   // any box magazine can stick out to the side (a fitted one: Position below)
+            int sw = b.sideways > 0 ? 2 : b.sideways < 0 ? 1 : 0;
+            prop("Sticks out", "Draw it below the gun like any magazine, with its top round under the bolt.\n"
+                               "Left or right side: on the bench it swings out across the gun about that top round,\n"
+                               "like a Sten's or a Sterling's. The bolt strips the round lying at its mouth and pushes it back in\n"
+                               "as it rides over it; released, it slides out sideways. In the designer it stays where you drew it\n"
+                               "(so you can shape it), with a see-through copy where it goes.\n"
+                               "Cut an opening in the receiver's wall for it (Holes), or it goes through the wall.");
+            if (ImGui::Combo("##sideways", &sw, "Where it's drawn\0Left side\0Right side\0")) { b.sideways = sw == 2 ? 1 : sw == 1 ? -1 : 0; editedAny = true; }
+            tutAnchor("mag:sideways");
+        }
         {   // how the rounds sit inside: along a path you draw, side by side or nose to tail
             int st = b.roundStyle == "line" ? 1 : 0;
             prop("Rounds sit", "Side by side: stacked across the path, like a box magazine.\n"
@@ -607,7 +618,7 @@ static void magazineEditor(BodyDef& b) {
             }
         }
         int mi = magwellIndex(b.id);
-        if (mi >= 0 && b.gen.on && b.gen.side) muted("It slides in and out sideways, across the gun.");
+        if (mi >= 0 && magSideOf(b)) muted("It sticks out of the %s side: it slides in and out sideways, across the gun.", magSideOf(b) > 0 ? "right" : "left");
         else if (mi >= 0 && D.joints[mi].path.size() >= 2) {
             auto& j = D.joints[mi];
             double dx = j.path.back().x - j.path.front().x, dy = j.path.back().y - j.path.front().y;
@@ -670,16 +681,19 @@ static void magazineEditor(BodyDef& b) {
         if (b.gen.on && !b.gen.byHand) {
             bool regen = false;
             {   // where it sits: under the gun, on top, or sticking out of either side
-                int pos = b.gen.side > 0 ? 3 : b.gen.side < 0 ? 2 : std::fabs(std::remainder(b.gen.angle, 360.0)) > 90 ? 1 : 0;
+                int pos = magSideOf(b) > 0 ? 3 : magSideOf(b) < 0 ? 2 : std::fabs(std::remainder(b.gen.angle, 360.0)) > 90 ? 1 : 0;
                 prop("Position", "Below or on top: it sits in the side view, and drops out of its well (set its angle below).\n"
-                                 "Left or right side: it sticks out across the gun, like a Sten's. The rounds come in sideways,\n"
-                                 "and only its mouth is in the side view: the bolt strips the round lying there, and pushes it\n"
-                                 "back into the magazine as it rides over it. Released, it slides out sideways.\n"
-                                 "Cut an opening in the receiver wall for it (Carve), or it goes through the wall.");
+                                 "Left or right side: it's shaped below the gun (curve, length, stack all work), and on the bench it\n"
+                                 "swings out across the gun about its top round, like a Sten's or a Sterling's. The bolt strips the\n"
+                                 "round lying at its mouth and pushes it back in as it rides over it. Released, it slides out sideways.\n"
+                                 "In the designer a see-through copy shows where it goes.\n"
+                                 "Cut an opening in the receiver wall for it (Holes), or it goes through the wall.");
                 if (ImGui::Combo("##magpos", &pos, "Below\0On top\0Left side\0Right side\0")) {
                     bool wasSide = b.gen.side != 0;
-                    b.gen.side = pos == 3 ? 1 : pos == 2 ? -1 : 0;
-                    if (pos <= 1) {
+                    // a side: fitted below the gun as usual, then swung out across it on the bench (BodyDef::sideways)
+                    b.gen.side = 0;
+                    b.sideways = pos == 3 ? 1 : pos == 2 ? -1 : 0;
+                    {
                         b.gen.angle = pos == 1 ? 180 : 0;
                         if (wasSide) b.z = 0;
                         int wi = magwellIndex(b.id);   // a fresh straight well, the new way out

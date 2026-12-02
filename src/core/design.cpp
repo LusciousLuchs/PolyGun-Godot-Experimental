@@ -957,6 +957,64 @@ void generateMagazine(Design& D, int bi) {
 }
 
 
+int magSideOf(const BodyDef& b) {
+    if (!b.magazine) return 0;
+    if (b.sideways) return b.sideways > 0 ? 1 : -1;
+    if (b.gen.on && b.gen.side) return b.gen.side > 0 ? 1 : -1;
+    return 0;
+}
+static double areaOf(const std::vector<V2>& p) {
+    double a = 0;
+    for (size_t i = 0; i < p.size(); i++) { const V2& u = p[i]; const V2& v = p[(i + 1) % p.size()]; a += u.x * v.y - v.x * u.y; }
+    return a / 2;
+}
+void sideMagsForSim(Design& D) {
+    const Cartridge& c = D.breech.cart;
+    for (int i = 0; i < (int)D.bodies.size(); i++) {
+        BodyDef& b = D.bodies[i];
+        if (!b.magazine || !b.sideways) continue;
+        V2 mid, f;
+        if (!magMouth(D, b, mid, f)) continue;
+        const int side = b.sideways > 0 ? 1 : -1;
+        const double dia = c.headDia() * 1.02;
+        // as drawn: how far along the bore it spans, and how far from the top round's line it reaches (that's how
+        // far it sticks out once swung)
+        V2 n{-f.y, f.x};
+        double p0 = 1e9, p1 = -1e9, reach = 0;
+        auto outline = outlineOf(b);
+        for (auto& q : outline) {
+            double s = (q.x - mid.x) * f.x + (q.y - mid.y) * f.y, t = (q.x - mid.x) * n.x + (q.y - mid.y) * n.y;
+            p0 = std::min(p0, s); p1 = std::max(p1, s); reach = std::max(reach, std::fabs(t));
+        }
+        if (p1 - p0 < c.oal * 0.5) { p0 = -c.oal / 2 - 2; p1 = c.oal / 2 + 2; }
+        if (b.mass <= 0) b.mass = std::max(1.0, std::fabs(areaOf(outline)) * std::max(1.0, b.thick) * densityOf(b) * 1000);   // (its weight as drawn)
+        const int stack = magStackOf(b);
+        const double half = dia * (stack == 2 ? 0.9 : 0.55) + 1.2;
+        // only its mouth in the side view: a box round the top round
+        b.pts = {{mid.x + f.x * p0 - n.x * half, mid.y + f.y * p0 - n.y * half}, {mid.x + f.x * p1 - n.x * half, mid.y + f.y * p1 - n.y * half},
+                 {mid.x + f.x * p1 + n.x * half, mid.y + f.y * p1 + n.y * half}, {mid.x + f.x * p0 + n.x * half, mid.y + f.y * p0 + n.y * half}};
+        if (areaOf(b.pts) < 0) std::reverse(b.pts.begin(), b.pts.end());
+        b.rad.assign(4, 0.0); b.bulge.assign(4, 0.0);
+        b.carves.clear(); b.mesh = MeshDef(); b.depthOff.clear(); b.depthZn.clear(); b.depthZf.clear(); b.hollow.on = false;
+        b.round = false; b.tiltX = b.tiltY = 0;
+        b.thick = std::max(10.0, reach - dia / 2 - 0.5);
+        b.z = side * (dia / 2 + 0.5 + b.thick / 2);
+        b.roundPath.clear(); b.roundSet = b.feedSet = false;
+        b.gen.on = true; b.gen.byHand = false; b.gen.side = side; b.gen.stack = stack;
+        b.gen.top = {mid.x, mid.y - 3 - dia / 2 + b.lipHeight};   // (where the side magazine's lips put the top round's middle)
+        b.ghost = true;
+        b.sideways = 0;
+        for (size_t k = 0; k < D.joints.size(); k++) {
+            JointDef& j = D.joints[k];
+            if (j.type != "magwell" || j.a != b.id) continue;
+            if (b.magFixed) { D.joints.erase(D.joints.begin() + k); break; }
+            V2 p{b.gen.top.x, b.gen.top.y + 10};   // the well holds it at the mouth; it slides out across the gun
+            j.p = p; j.path = {p, {p.x, p.y + 1}}; j.pathAng = {0.0, 0.0};
+            break;
+        }
+    }
+}
+
 // ---------------------------------------------------------------- welding: parts that are one piece
 std::vector<int> weldedWith(const Design& d, int i) {
     std::vector<int> out;
@@ -1100,6 +1158,7 @@ std::string designToJson(const Design& d, bool pretty) {
             if (b.roundSet) jb["magazine"]["roundAngle"] = b.roundAngle;
             if (b.feedSet) jb["magazine"]["feedAngle"] = b.feedAngle;
             if (b.magFixed) jb["magazine"]["builtIn"] = true;
+            if (b.sideways) jb["magazine"]["sideways"] = b.sideways > 0 ? 1 : -1;
             if (b.roundStyle != "side") jb["magazine"]["style"] = b.roundStyle;
             if (b.roundStyle == "line") jb["magazine"]["tubeFeed"] = b.tubeFeed;
             if (!b.feedPawl.empty()) jb["magazine"]["pawl"] = {{"part", b.feedPawl}, {"stroke", b.pawlStroke}};
@@ -1440,6 +1499,7 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             if (m.contains("roundAngle")) { b.roundSet = true; b.roundAngle = opt<double>(m, "roundAngle", 0.0); }
             if (m.contains("feedAngle")) { b.feedSet = true; b.feedAngle = opt<double>(m, "feedAngle", 90.0); }
             b.magFixed = opt<bool>(m, "builtIn", false);
+            b.sideways = std::clamp(opt<int>(m, "sideways", 0), -1, 1);
             b.roundStyle = opt<std::string>(m, "style", "side") == "line" ? "line" : "side";
             b.tubeFeed = opt<std::string>(m, "tubeFeed", "simple") == "physical" ? "physical" : "simple";  // older tubes: the simple way
             if (m.contains("pawl") && m["pawl"].is_object()) {

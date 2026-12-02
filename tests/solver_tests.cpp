@@ -1713,6 +1713,48 @@ static void magazinePositions() {
     R = sim::runReliability(up, o);
     CHECK(R.fired == 20 && R.jams <= 2, "and runs 20 rounds (the odd case falls back in through the port, now underneath)");
 }
+static void sideMagazines() {
+    std::printf("sideMagazines\n");
+    // any magazine swung out to the side (BodyDef::sideways): drawn below the gun as usual, fed across it
+    Design d = loadPreset("blowback");
+    int mi = -1;
+    for (int i = 0; i < (int)d.bodies.size(); i++) if (d.bodies[i].magazine && d.bodies[i].gen.on) mi = i;
+    d.bodies[mi].sideways = -1;
+    Design back; designFromJson(designToJson(d), back);
+    CHECK(back.bodies[mi].sideways == -1 && magSideOf(back.bodies[mi]) == -1, "a swung-out magazine's side is saved");
+    CHECK(back.bodies[mi].pts.size() == d.bodies[mi].pts.size() && std::fabs(back.bodies[mi].pts[0].x - d.bodies[mi].pts[0].x) < 0.01, "...and it keeps the shape it was drawn with");
+    auto S = sim::build(d);
+    const BodyDef& sm = S->design.bodies[mi];
+    CHECK(sm.gen.side == -1 && sm.z < 0 && sm.thick > 40, "the physics feeds it from the left, sticking out across the gun");
+    sim::ReliabilityOptions o; o.rounds = 20;
+    auto R = sim::runReliability(d, o);
+    std::printf("  fitted, swung left: fired %d, jams %d, reloads %d\n", R.fired, R.jams, R.reloads);
+    CHECK(R.fired == 20 && R.jams == 0 && R.reloads >= 2, "a fitted magazine swung to the left fires 20 of 20, reloading sideways");
+    // drawn by hand: its own shape and round path (frozen from the fitted one, then bent like a Sterling's)
+    Design h = loadPreset("blowback");
+    BodyDef& m = h.bodies[mi];
+    freezeMagazine(m, h.breech.cart);
+    m.gen.on = false;
+    V2 top = m.roundPath.front();
+    for (auto& q : m.roundPath) { double t = q.y - top.y; q.x += 0.004 * t * t; }   // a curve away from the top round
+    for (auto& q : m.pts) { double t = q.y - top.y; if (t > 0) q.x += 0.004 * t * t; }
+    m.sideways = 1;
+    V2 mid, f;
+    bool mo = magMouth(h, m, mid, f);
+    std::printf("  its top round: middle %.1f, %.1f, pointing %.2f, %.2f\n", mid.x, mid.y, f.x, f.y);
+    CHECK(mo && f.x > 0.9, "its top round points at the muzzle");
+    R = sim::runReliability(h, o);
+    std::printf("  drawn by hand, curved, swung right: fired %d, jams %d, reloads %d\n", R.fired, R.jams, R.reloads);
+    CHECK(R.fired == 20 && R.jams == 0, "a hand-drawn curved magazine swung to the right fires 20 of 20");
+    // built in (fixed), swung out: no well, loaded in place
+    Design b2 = loadPreset("blowback");
+    b2.bodies[mi].sideways = -1; b2.bodies[mi].magFixed = true; b2.bodies[mi].fixed = true;
+    for (size_t k = 0; k < b2.joints.size(); k++) if (b2.joints[k].type == "magwell") { b2.joints.erase(b2.joints.begin() + k); break; }
+    o.rounds = 8;
+    R = sim::runReliability(b2, o);
+    std::printf("  built in, swung left: fired %d, jams %d (%d, %s)\n", R.fired, R.jams, R.events.empty() ? -1 : (int)R.events.front().malf, R.note.c_str());
+    CHECK(R.fired == 8 && R.jams == 0, "a built-in magazine swung out feeds too");
+}
 static void handAnimations() {
     std::printf("handAnimations\n");
     Design d = loadPreset("blowback");
@@ -3887,6 +3929,7 @@ int main() {
         std::string o = only;
         if (o == "mesh") { meshParts(); meshEditing(); }
         else if (o == "revolver") revolverCylinder();
+        else if (o == "sidemags") sideMagazines();
         else if (o == "gas") gasPistol();
         else if (o == "handload") handLoadedReliability();
         else if (o == "wood") woodPenetration();
@@ -3962,6 +4005,7 @@ int main() {
     liveMirrors();
     springBuckling();
     magazinePositions();
+    sideMagazines();
     handAnimations();
     depthShaping();
     handMobility();

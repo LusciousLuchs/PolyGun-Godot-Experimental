@@ -290,6 +290,7 @@ std::unique_ptr<Sim> build(const Design& design) {
     if (S->cheatForce) S->handStrength = 3000;   // (the unseen hand doesn't give up)
     S->design = design;
     syncBarrels(S->design);  // barrels drawn with the Barrel tool set the chambers and muzzles
+    sideMagsForSim(S->design);   // magazines swung out to the side: fed across the gun
     S->fcgOk = hasFireControl(S->design);
     Sim& s = *S;
     s.world.id = "world";

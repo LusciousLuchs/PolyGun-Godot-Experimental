@@ -69,6 +69,28 @@ static Vector3 cylPoint(const CylGeo& g, V2 designPt, float zc, double turns) {
     return Vector3Add(o, Vector3RotateByAxisAngle(Vector3Subtract(p, o), ax, (float)(turns * 2 * PI / g.n)));
 }
 
+// A magazine swung out to the side (BodyDef::sideways): its drawn shape turned a quarter round the top round's line
+// (along the bore), so it sticks out across the gun; identity for any other part
+static Matrix sideSwing(int t) {
+    const BodyDef& d = A.design.bodies[t];
+    if (!d.magazine || !d.sideways) return MatrixIdentity();
+    V2 mid, f;
+    if (!magMouth(A.design, d, mid, f)) return MatrixIdentity();
+    const BreechDef& br = A.design.breech;
+    double gx = br.hasMuzzle && br.hasFace ? br.muzzle.x - br.face.x : 1, gy = br.hasMuzzle && br.hasFace ? br.muzzle.y - br.face.y : 0, gl = std::hypot(gx, gy);
+    if (gl > 1e-9) f = {gx / gl, gy / gl};
+    Vector3 ax = Vector3Normalize({(float)f.x, -(float)f.y, 0}), P = W3(mid, bodyZ(t));
+    V2 c = centroidOf(d);
+    Vector3 v{(float)(c.x - mid.x) * U, -(float)(c.y - mid.y) * U, 0};
+    float zc = ax.x * v.y - ax.y * v.x;   // (a x v).z: which way a quarter turn sends it
+    float ang = (zc * d.sideways > 0 ? 1.f : -1.f) * (float)(PI / 2);
+    return MatrixMultiply(MatrixMultiply(MatrixTranslate(-P.x, -P.y, -P.z), MatrixRotate(ax, ang)), MatrixTranslate(P.x, P.y, P.z));
+}
+bool swungMagazine(int t) { return t >= 0 && t < (int)A.design.bodies.size() && A.design.bodies[t].magazine && A.design.bodies[t].sideways; }
+Matrix swungMatrix(int t) {   // where a swung-out magazine sits on the gun as drawn in the designer
+    V2 c = centroidOf(A.design.bodies[t]);
+    return MatrixMultiply(poseMatrix(t, c.x, c.y, 0, 0), sideSwing(t));
+}
 std::vector<RB> renderList() {
     std::vector<RB> out;
     if (!A.S) {
@@ -86,7 +108,10 @@ std::vector<RB> renderList() {
         int t = A.design.bodyIndex(b.tmpl.empty() ? b.id : b.tmpl);
         if (t < 0) continue;
         Matrix M = poseMatrix(t, b.x * 1000, b.y * 1000, b.a, b.roll);
-        if (b.isMag) {   // a side magazine sliding in or out across the gun
+        if (swungMagazine(t)) {   // swung out to the side: its drawn shape, turned out, moved as the physics' mouth moves
+            float dx = (float)((b.x - b.x0) * 1000) * U, dy = -(float)((b.y - b.y0) * 1000) * U, dz = (float)(b.z * 1000 - (b.d ? b.d->z : 0)) * U;
+            M = MatrixMultiply(swungMatrix(t), MatrixTranslate(dx, dy, dz));
+        } else if (b.isMag) {   // a side magazine sliding in or out across the gun
             float dz = (float)(b.z * 1000 - A.design.bodies[t].z) * U;
             if (std::fabs(dz) > 1e-5f) M = MatrixMultiply(M, MatrixTranslate(0, 0, dz));
         }
@@ -1170,6 +1195,13 @@ static void drawSceneImpl(bool gunOnly) {
         if (!D.bodies[r.tmpl].magazine) continue;
         // with physical feeding the top round is a real part of its own, held under the lips
         drawMagRounds(r, r.sb ? r.sb->rounds : D.bodies[r.tmpl].magCap, r.sb && r.sb->top ? 1 : 0);
+    }
+    // a magazine swung out to the side, in the designer: drawn where you draw it (to edit), and see-through where it goes
+    if (building && !gunOnly) for (auto& r : list) {
+        if (!swungMagazine(r.tmpl) || r.sb) continue;
+        RB g = r; g.M = swungMatrix(r.tmpl);
+        drawMesh(A.meshes[r.tmpl].mesh, g.M, shade(hexColor(D.bodies[r.tmpl].color), 1.25f), 0.5f);
+        drawMagRounds(g, D.bodies[r.tmpl].magCap, 0);
     }
     // joints
     auto hiddenPart = [&](const std::string& id) { int i = D.bodyIndex(id); return building && i >= 0 && !partShown(D, D.bodies[i]); };

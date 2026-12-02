@@ -380,6 +380,15 @@ static bool magLipsD(const Design& D, const BodyDef& d, V2& headL, V2& fwdL, V2*
 static bool magLips(const Sim& S, const Body& M, V2& headL, V2& fwdL, V2* liftL, int* side) {
     return magLipsD(S.design, *M.d, headL, fwdL, liftL, side);
 }
+bool magMouthImpl(const Design& D, const BodyDef& b, V2& mid, V2& fwd) {
+    V2 h, f;
+    if (!b.magazine || !magLipsD(D, b, h, f, nullptr, nullptr)) return false;
+    V2 c = centroidOf(b);
+    double oal = D.breech.cart.oal;
+    mid = {c.x + h.x * 1000 + f.x * oal / 2, c.y + h.y * 1000 + f.y * oal / 2};
+    fwd = f;
+    return true;
+}
 bool magFeedAnglesImpl(const Design& D, const BodyDef& b, double& roundDeg, double& feedDeg) {
     if (!b.magazine || !boxMag(b)) return false;
     V2 h, f, l;
@@ -917,3 +926,4 @@ static void chamberStep(Sim& S, bool main) {
 
 }  // namespace sim
 bool magFeedAngles(const Design& D, const BodyDef& b, double& roundDeg, double& feedDeg) { return sim::magFeedAnglesImpl(D, b, roundDeg, feedDeg); }
+bool magMouth(const Design& D, const BodyDef& b, V2& mid, V2& fwd) { return sim::magMouthImpl(D, b, mid, fwd); }
