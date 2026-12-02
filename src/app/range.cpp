@@ -1490,7 +1490,7 @@ void rangeUpdate(float dt, bool modal) {
             bool pressed = trig && !held;
             held = trig;
             if (std::getenv("GUNSMITH_RANGEAUTOFIRE") && energy::charge() < 1 && !energy::swapping()) reload();
-            int n = energy::tick(A.design, dt, trig, pressed);
+            int n = energy::tick(A.design, dt, trig && R.placed, pressed && R.placed);   // (not before it's in your hands)
             for (int i = 0; i < n; i++) fireEnergy();
             beamTick(dt);
         } else R.beamOn = false;
