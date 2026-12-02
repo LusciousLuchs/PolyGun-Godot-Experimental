@@ -2112,6 +2112,47 @@ static void garageStreet() {
     std::printf("  garage street: %zu blocks, path-finding grid %.0f ms, a walking step %.1f us\n", m.brushes.size(), navMs, sweepUs);
     CHECK(navMs < 4000 && sweepUs < 500, "the street is quick enough to walk and plan routes on");
 }
+static void careerManufacturing() {
+    std::printf("careerManufacturing\n");
+    Design d = loadPreset("blowback");
+    career::GunSheet sh = career::sheetOf(d);
+    std::string kinds;
+    for (auto& n : sh.steps) kinds += n.kind + "(" + std::to_string(n.parts) + ") ";
+    std::printf("  blowback's steps: %s\n", kinds.c_str());
+    auto has = [&](const char* k) { for (auto& n : sh.steps) if (n.kind == k) return true; return false; };
+    CHECK(has("mill") && has("heat") && !sh.steps.empty(), "a gun's steps come from its parts: milled parts, springs to harden");
+    double stepHours = 0; for (auto& n : sh.steps) stepHours += n.hours;
+    std::printf("  step hours %.2f of the build's %.2f\n", stepHours, sh.buildHours);
+    CHECK(stepHours > 0 && stepHours <= sh.buildHours * 0.85 + 1e-6, "the steps share the copy's build hours");
+    career::Career c = career::newCareer(7);
+    sh.name = "Test gun"; sh.rated = true;
+    c.sheets[sh.name] = sh;
+    std::string why;
+    CHECK(career::startBuild(c, sh.name, 3, &why), "three copies started");
+    int bi = career::buildNeeding(c, "mill");
+    CHECK(bi == 0, "the build needs milling");
+    double m0 = c.money;
+    auto r = career::doStep(c, bi, "mill", 0.05);
+    CHECK(r.scrapped && c.money < m0 && career::stepPending(c, 0, "mill"), "a botched step is scrapped: material lost, still to do");
+    int done = 0;
+    for (auto& n : sh.steps) { r = career::doStep(c, 0, n.kind, 0.95); done += r.done; }
+    CHECK(done == (int)sh.steps.size() && r.copyFinished && !r.flawed && c.stock["Test gun"] == 1 && c.builds[0].qty == 2,
+          "every step done by hand, well: the copy is finished at once, clean");
+    for (auto& n : sh.steps) r = career::doStep(c, 0, n.kind, 0.3);
+    CHECK(r.copyFinished && c.stock["Test gun"] == 2, "done badly it's still finished (likelier flawed)");
+    // a CNC mill bought and placed: it mills the last copy overnight
+    c.money += 50000;
+    CHECK(career::buyMachine(c, "cnc", &why) && c.machines["cnc"] == 1, "a CNC mill bought");
+    c.stations["cnc"] = 1;
+    CHECK(career::machinesWorking(c, "cnc") == 1, "...placed, it works");
+    career::Career saved; career::careerFromJson(career::careerToJson(c), saved);
+    CHECK(saved.machines["cnc"] == 1 && saved.sheets["Test gun"].steps.size() == sh.steps.size(), "machines and steps are saved");
+    c.hoursPerDay = 0; c.staff.clear();   // (no hand work tonight: only the machine)
+    career::endDay(c);
+    CHECK(!c.builds.empty() && !career::stepPending(c, 0, "mill") && career::stepPending(c, 0, "heat"), "overnight the CNC milled the copy on the bench; the rest is still to do");
+    for (auto& n : sh.steps) if (n.kind != "mill") r = career::doStep(c, 0, n.kind, 0.9);
+    CHECK(r.copyFinished && c.builds.empty() && c.stock["Test gun"] >= 3, "the rest by hand: the last copy finished");
+}
 static void careerEarlyIncome() {
     career::Career c = career::newCareer(5);
     career::Walkin* clean = nullptr; career::Walkin* ammo = nullptr; career::Walkin* gun = nullptr;
@@ -3953,7 +3994,7 @@ int main() {
         else if (o == "bolts") boltDesigner();
         else if (o == "cove") roundOverCut();
         else if (o == "welding") welding();
-        else if (o == "career") careerEarlyIncome();
+        else if (o == "career") { careerEarlyIncome(); careerManufacturing(); }
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
         else if (o == "autoanim") autoAnimTest();
@@ -4024,6 +4065,7 @@ int main() {
     npcDesigns();
     careerRules();
     careerEarlyIncome();
+    careerManufacturing();
     mapRotateGlass();
     garageStreet();
     autoAnimTest();

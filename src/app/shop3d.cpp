@@ -353,6 +353,9 @@ void shopEnter() {
     ME.version++;
     gOpen = -1;
     careerNoteMap(ME.map, CAREER.here);
+    // (0.9.19) guns rated before manufacturing steps existed: their steps from their blueprints
+    for (auto& [name, sh] : CAREER.sheets)
+        if (sh.steps.empty()) if (const CareerGun* g = careerGun(name)) sh.steps = g->fresh.steps;
 }
 
 bool shopWalkUpdate(float dt) {

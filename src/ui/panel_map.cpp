@@ -376,7 +376,10 @@ static void editTab() {
                 }
             }
         } else if (e.type.rfind("station_", 0) == 0 || e.type.rfind("shop_", 0) == 0) {
-            static const char* names[][2] = {{"station_bench", "Workbench"}, {"station_lathe", "Lathe"}, {"station_mill", "Milling machine"}, {"station_qc", "Test bench"}, {"shop_counter", "Shop counter"}, {"shop_computer", "Office computer"}, {"shop_door", "Front door"}};
+            static const char* names[][2] = {{"station_bench", "Workbench"}, {"station_lathe", "Lathe"}, {"station_mill", "Milling machine"}, {"station_qc", "Test bench"},
+                                             {"station_weld", "Welding table"}, {"station_press", "Brake press"}, {"station_furnace", "Heat-treating furnace"},
+                                             {"station_cnc", "CNC mill"}, {"station_autolathe", "Automatic lathe"}, {"station_printer", "3D printer"}, {"station_robotweld", "Welding robot"},
+                                             {"shop_counter", "Shop counter"}, {"shop_computer", "Office computer"}, {"shop_door", "Front door"}};
             const char* nm = "Workstation"; for (auto& p : names) if (e.type == p[0]) nm = p[1];
             heading(nm);
             ImGui::PushTextWrapPos(0);
@@ -385,6 +388,13 @@ static void editTab() {
                                 : e.type == "shop_door" ? "Career mode: close up here to end the day."
                                 : e.type == "station_qc" ? "Career mode: a finisher here test-fires copies and catches most flaws."
                                 : e.type == "station_bench" ? "Career mode: where you and your assemblers work. Machinists can use one too, slower."
+                                : e.type == "station_weld" ? "Career mode: walk up and press F to weld the welded pieces of the gun you're building."
+                                : e.type == "station_press" ? "Career mode: walk up and press F to fold the thin metal parts."
+                                : e.type == "station_furnace" ? "Career mode: walk up and press F to harden the springs and the bolt."
+                                : e.type == "station_cnc" || e.type == "station_autolathe" || e.type == "station_printer" || e.type == "station_robotweld"
+                                    ? "Career mode: a machine you bought on the store. Placed in a workshop, it does its step overnight for every copy it can."
+                                : e.type == "station_lathe" ? "Career mode: where a machinist works fastest; walk up and press F to turn the round parts yourself."
+                                : e.type == "station_mill" ? "Career mode: where a machinist works fastest; walk up and press F to mill the parts yourself."
                                 : "Career mode: where a machinist works fastest (turned and cut parts).");
             ImGui::PopTextWrapPos();
         } else if (e.type == "target_paper") {
@@ -675,7 +685,10 @@ static void toolOptions() {
         ImGui::TextDisabled("It stands across the doorway, facing you: turn the view to turn it. 2.1 m tall.");
     }
     if (ME.tool == MTool::Station) {
-        static const char* kinds[][2] = {{"bench", "Workbench"}, {"lathe", "Lathe"}, {"mill", "Milling machine"}, {"qc", "Test bench"}, {"counter", "Shop counter"}, {"computer", "Office computer"}, {"door", "Front door"},
+        static const char* kinds[][2] = {{"bench", "Workbench"}, {"lathe", "Lathe"}, {"mill", "Milling machine"}, {"qc", "Test bench"},
+                                         {"weld", "Welding table"}, {"press", "Brake press"}, {"furnace", "Heat-treating furnace"},
+                                         {"cnc", "CNC mill (bought)"}, {"autolathe", "Automatic lathe (bought)"}, {"printer", "3D printer (bought)"}, {"robotweld", "Welding robot (bought)"},
+                                         {"counter", "Shop counter"}, {"computer", "Office computer"}, {"door", "Front door"},
                                          {"display_case", "Gun display case"}, {"display_rack", "Gun wall rack"}, {"display_stand", "Accessory stand"},
                                          {"decor_plant", "Plant"}, {"decor_poster", "Poster"}, {"decor_rug", "Rug"}, {"decor_sign", "Shop sign"}, {"decor_seat", "Bench seat"}};
         prop("Which", "Career mode: your staff work at these (a machinist fastest at a lathe or mill, a finisher at a test bench).\nThe counter is where customers come in; the computer runs your online store, contracts and staff;\nthe front door is where you close up at the end of the day. Your building holds only so many workstations.\n"

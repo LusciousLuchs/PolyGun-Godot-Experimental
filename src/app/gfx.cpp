@@ -643,6 +643,52 @@ void drawStation(const std::string& type, Vector3 base, float yawDeg, Color tint
         box(0, 1.02f, 0.45f, 0.4f, 0.38f, 0.4f, dark);
         box(0.21f, 1.02f, 0.45f, 0.02f, 0.3f, 0.3f, Color{236, 112, 34, 255});
         box(0.05f, 0.88f, -0.2f, 0.12f, 0.1f, 0.3f, Color{40, 44, 48, 255});
+    } else if (type == "station_weld") {   // a welding table: a thick steel top on legs, the welder on its cart, a gas bottle
+        box(0, 0.85f, 0, 0.8f, 0.05f, 1.3f, Color{70, 74, 80, 255});
+        for (float z : {-0.58f, 0.58f}) for (float x : {-0.34f, 0.34f}) box(x, 0.42f, z, 0.06f, 0.84f, 0.06f, dark);
+        box(-0.1f, 0.18f, 0, 0.7f, 0.04f, 1.2f, dark);
+        box(0, 0.52f, 0.95f, 0.45f, 0.5f, 0.35f, Color{36, 96, 168, 255});      // the welder
+        box(0.23f, 0.6f, 0.95f, 0.02f, 0.2f, 0.25f, Color{30, 32, 36, 255});     // its face
+        drawCyl(at(-0.2f, 0.05f, 1.22f), at(-0.2f, 1.25f, 1.22f), 0.1f, tint.a ? tint : Color{60, 120, 70, 255});   // the gas bottle
+    } else if (type == "station_press") {  // a brake press: two side frames, the long bed, the ram above it
+        for (float z : {-0.95f, 0.95f}) box(-0.1f, 1.0f, z, 0.6f, 2.0f, 0.15f, Color{196, 120, 40, 255});
+        box(0, 0.45f, 0, 0.45f, 0.9f, 1.8f, Color{196, 120, 40, 255});          // the base
+        box(0.1f, 0.96f, 0, 0.12f, 0.12f, 1.8f, steel);                         // the die
+        box(0.1f, 1.55f, 0, 0.1f, 0.5f, 1.8f, Color{196, 120, 40, 255});        // the ram
+        box(0.1f, 1.27f, 0, 0.06f, 0.08f, 1.8f, steel);                         // its punch
+        box(0.35f, 0.05f, 0.6f, 0.3f, 0.06f, 0.3f, dark);                       // the foot pedal
+    } else if (type == "station_furnace") { // a heat-treating furnace: a brick-lined box on legs, its door, a quench tank
+        box(-0.05f, 1.05f, -0.25f, 0.8f, 0.7f, 0.8f, Color{120, 124, 130, 255});
+        box(0.36f, 1.05f, -0.25f, 0.04f, 0.5f, 0.55f, dark);                    // the door
+        box(0.39f, 1.05f, -0.25f, 0.02f, 0.2f, 0.3f, Color{255, 140, 40, 255}); // its glowing window
+        for (float z : {-0.58f, 0.08f}) for (float x : {-0.38f, 0.28f}) box(x, 0.35f, z, 0.06f, 0.7f, 0.06f, dark);
+        box(0, 0.4f, 0.65f, 0.6f, 0.8f, 0.6f, Color{60, 66, 72, 255});          // the quench tank
+        box(0, 0.79f, 0.65f, 0.52f, 0.02f, 0.52f, Color{30, 28, 20, 255});      // its oil
+    } else if (type == "station_cnc") {     // a CNC mill: a big enclosure with a window, the control panel
+        box(-0.1f, 0.95f, 0, 1.1f, 1.9f, 1.6f, Color{210, 212, 214, 255});
+        drawBox(at(0.46f, 1.1f, 0), {0.02f, 0.7f, 0.9f}, Color{150, 190, 210, 255}, R, 0.6f);   // (window)
+        box(0.5f, 1.25f, 0.95f, 0.12f, 0.6f, 0.35f, dark);                      // the panel
+        box(0.57f, 1.35f, 0.95f, 0.01f, 0.25f, 0.25f, Color{80, 170, 120, 255});
+        box(-0.1f, 1.95f, -0.7f, 0.2f, 0.12f, 0.12f, Color{238, 122, 32, 255}); // the beacon
+    } else if (type == "station_autolathe") {   // an automatic lathe: a long enclosure, a bar feeder behind
+        box(-0.1f, 0.85f, 0, 0.9f, 1.7f, 1.9f, Color{205, 208, 210, 255});
+        drawBox(at(0.36f, 1.05f, 0), {0.02f, 0.5f, 1.2f}, Color{150, 190, 210, 255}, R, 0.6f);
+        box(-0.1f, 0.9f, 1.45f, 0.4f, 0.4f, 1.0f, Color{120, 124, 130, 255});  // the bar feeder
+        box(0.4f, 1.2f, -0.85f, 0.1f, 0.5f, 0.3f, dark);
+    } else if (type == "station_printer") {     // a 3D printer on a little table
+        box(0, 0.72f, 0, 0.6f, 0.04f, 0.8f, top);
+        for (float z : {-0.34f, 0.34f}) for (float x : {-0.25f, 0.25f}) box(x, 0.36f, z, 0.04f, 0.72f, 0.04f, wood);
+        box(0, 1.0f, 0, 0.45f, 0.5f, 0.45f, Color{40, 42, 46, 255});
+        drawBox(at(0.23f, 1.0f, 0), {0.01f, 0.4f, 0.38f}, Color{170, 200, 220, 255}, R, 0.5f);
+        box(0, 0.88f, 0, 0.12f, 0.08f, 0.12f, Color{238, 122, 32, 255});       // a print
+    } else if (type == "station_robotweld") {   // a welding robot: a table, the arm on its base, a safety screen
+        box(0, 0.8f, 0, 0.9f, 0.06f, 1.2f, Color{70, 74, 80, 255});
+        for (float z : {-0.52f, 0.52f}) for (float x : {-0.38f, 0.38f}) box(x, 0.4f, z, 0.06f, 0.8f, 0.06f, dark);
+        box(-0.75f, 0.45f, 0, 0.4f, 0.9f, 0.4f, Color{238, 122, 32, 255});     // the arm's base
+        box(-0.6f, 1.25f, 0, 0.16f, 0.8f, 0.16f, Color{238, 122, 32, 255});    // upper arm
+        box(-0.3f, 1.55f, 0, 0.7f, 0.14f, 0.14f, Color{238, 122, 32, 255});    // forearm
+        box(0.02f, 1.3f, 0, 0.06f, 0.4f, 0.06f, dark);                          // the torch
+        drawBox(at(0, 1.1f, 0.75f), {1.0f, 1.4f, 0.03f}, Color{200, 60, 40, 255}, R, 0.5f);   // (red screen)
     } else if (type == "shop_counter") {  // a shop counter: a glass case on a wooden base, a till
         box(0, 0.45f, 0, 0.6f, 0.9f, 2.4f, wood);
         box(0, 0.95f, 0, 0.62f, 0.08f, 2.42f, top);

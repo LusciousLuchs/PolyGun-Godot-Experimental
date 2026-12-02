@@ -80,7 +80,171 @@ GunSheet sheetOf(const Design& d) {
     // to make one: every part shaped and fitted, cuts and turned parts take longer, springs wound, a barrel rifled
     s.buildHours = 0.5 + shaping + 0.3 * carves + 0.3 * turned + 0.15 * springs + 0.5 * rifled;   // (shaping: 0.2 h a steel part)
     s.materialCost = 3 * cost + 2 * s.parts + 10;   // (stock bought in, with waste)
+    s.steps = stepsOf(d);
+    {   // the steps are most of the work; the rest (fitting it together) is the bench's
+        double sum = 0;
+        for (auto& n : s.steps) sum += n.hours;
+        if (sum > 0.85 * s.buildHours) for (auto& n : s.steps) n.hours *= 0.85 * s.buildHours / sum;
+    }
     return s;
+}
+
+// ---------------------------------------------------------------- manufacturing
+const char* stepName(const std::string& k) {
+    return k == "mill" ? "Milling" : k == "turn" ? "Turning" : k == "print" ? "Plastic parts" : k == "weld" ? "Welding"
+         : k == "fold" ? "Folding" : k == "heat" ? "Heat treating" : "Work";
+}
+const char* stepStation(const std::string& k) {
+    return k == "mill" || k == "print" ? "station_mill" : k == "turn" ? "station_lathe" : k == "weld" ? "station_weld"
+         : k == "fold" ? "station_press" : k == "heat" ? "station_furnace" : "station_bench";
+}
+static std::vector<V2> shapeOf(const BodyDef& b) {   // a part's outline about its middle, at most ~48 corners
+    std::vector<V2> o = outlineOf(b), out;
+    if (o.empty()) return out;
+    V2 c = centroidOf(b);
+    size_t step = std::max<size_t>(1, o.size() / 48);
+    for (size_t i = 0; i < o.size(); i += step) out.push_back({std::round((o[i].x - c.x) * 10) / 10, std::round((o[i].y - c.y) * 10) / 10});
+    return out;
+}
+std::vector<StepNeed> stepsOf(const Design& d) {
+    std::map<std::string, StepNeed> by;
+    std::map<std::string, double> biggest;
+    auto add = [&](const std::string& k, const BodyDef& b, double hours, double area) {
+        StepNeed& n = by[k];
+        n.kind = k; n.parts++; n.hours += hours;
+        if (area > biggest[k]) { biggest[k] = area; n.part = b.name.empty() ? b.id : b.name; n.shape = shapeOf(b); }
+    };
+    std::map<std::string, std::vector<const BodyDef*>> welds;
+    bool bolt = false;
+    for (auto& b : d.bodies) {
+        if (b.magazine && !b.magFixed) continue;   // (magazines come with it)
+        const MaterialInfo& mt = materialOf(b.material);
+        std::string m = b.material;
+        bool plastic = m == "polymer" || m == "rubber" || m == "clear";
+        bool metal = !plastic && m != "wood" && m != "glass";
+        double area = std::fabs(sim::polyArea(b.pts));
+        double h = 0.2 * mt.hoursK + 0.3 * b.carves.size();
+        std::string k = plastic ? "print" : (b.round || b.barrel.on) ? "turn" : (metal && b.thick <= 2.5) ? "fold" : "mill";
+        if (k == "turn") h += 0.3 + (b.barrel.on && b.barrel.rifled ? 0.5 : 0);
+        add(k, b, h, area);
+        if (!b.weld.empty()) welds[b.weld].push_back(&b);
+        if (b.bolt || b.rollOn || b.id == d.breech.breech) bolt = true;
+    }
+    for (auto& [tag, parts] : welds) {
+        if (parts.size() < 2) continue;
+        const BodyDef* big = parts[0];
+        for (auto* q : parts) if (std::fabs(sim::polyArea(q->pts)) > std::fabs(sim::polyArea(big->pts))) big = q;
+        add("weld", *big, 0.15 * (parts.size() - 1), std::fabs(sim::polyArea(big->pts)));
+        by["weld"].parts += 0;   // (one per welded piece)
+    }
+    int springs = 0;
+    for (auto& j : d.joints) if (j.type == "spring") springs++;
+    if (springs > 0 || bolt) {
+        StepNeed& n = by["heat"];
+        n.kind = "heat"; n.parts = springs + (bolt ? 1 : 0); n.hours = 0.15 * springs + 0.2;
+        n.part = bolt ? "the bolt and springs" : "the springs";
+    }
+    std::vector<StepNeed> out;
+    for (const char* k : {"mill", "turn", "print", "weld", "fold", "heat"}) if (by.count(k)) out.push_back(by[k]);
+    return out;
+}
+const std::vector<MachineKind>& machineKinds() {
+    static const std::vector<MachineKind> v = {
+        {"cnc", "CNC mill", "Mills every metal and wooden part by itself, overnight, at a steady quality.", "mill", 18000, 45, 6},
+        {"autolathe", "Automatic lathe", "Turns every round part and barrel by itself, overnight.", "turn", 14000, 35, 6},
+        {"printer", "3D printer", "Prints the plastic parts overnight. Cheap to run.", "print", 3500, 8, 4},
+        {"robotweld", "Welding robot", "Welds every welded piece by itself, overnight.", "weld", 22000, 50, 6},
+    };
+    return v;
+}
+const MachineKind* machineKind(const std::string& id) {
+    for (auto& m : machineKinds()) if (id == m.id) return &m;
+    return nullptr;
+}
+int machinesWorking(const Career& c, const std::string& id) {
+    auto o = c.machines.find(id);
+    auto p = c.stations.find(id);
+    return std::min(o == c.machines.end() ? 0 : o->second, p == c.stations.end() ? 0 : p->second);
+}
+bool buyMachine(Career& c, const std::string& id, std::string* why) {
+    const MachineKind* m = machineKind(id);
+    if (!m) { if (why) *why = "no such machine"; return false; }
+    if (c.money < m->price) { if (why) *why = "you need " + money(m->price); return false; }
+    c.money -= m->price; c.taxable -= m->price;
+    c.machines[id]++;
+    return true;
+}
+static const StepNeed* findStep(const GunSheet& s, const std::string& k) {
+    for (auto& n : s.steps) if (n.kind == k) return &n;
+    return nullptr;
+}
+// the current copy: is this step already done (by hand, or by a machine ahead of it)?
+static bool coveredNow(const Build& bd, const std::string& k) {
+    if (std::find(bd.doneSteps.begin(), bd.doneSteps.end(), k) != bd.doneSteps.end()) return true;
+    auto a = bd.ahead.find(k);
+    return a != bd.ahead.end() && a->second > 0;
+}
+bool stepPending(const Career& c, int bi, const std::string& k) {
+    if (bi < 0 || bi >= (int)c.builds.size() || c.builds[bi].qty <= 0) return false;
+    auto it = c.sheets.find(c.builds[bi].gun);
+    if (it == c.sheets.end() || !findStep(it->second, k)) return false;
+    return !coveredNow(c.builds[bi], k);
+}
+int buildNeeding(const Career& c, const std::string& k) {
+    for (int i = 0; i < (int)c.builds.size(); i++) if (stepPending(c, i, k)) return i;
+    return -1;
+}
+// the copy on the bench is finished: into stock (flawed by the chance its hand work left), the next one starts with
+// what the machines have already done for it
+static bool finishCopy(Career& c, Build& bd, const GunSheet& s) {
+    bool flawed = bd.risk > 0 && rnd(c) < std::min(0.9, bd.risk);   // (no roll without hand work: older careers run as before)
+    bd.qty--; c.stock[bd.gun]++;
+    if (flawed) c.flawed[bd.gun]++;
+    for (auto& [k, n] : bd.ahead)
+        if (n > 0 && std::find(bd.doneSteps.begin(), bd.doneSteps.end(), k) == bd.doneSteps.end()) n--;
+    bd.doneSteps.clear(); bd.risk = 0;
+    bd.hoursDone = 0;
+    for (auto& n : s.steps) if (coveredNow(bd, n.kind)) bd.hoursDone += n.hours;   // (the machines' share, already done)
+    return flawed;
+}
+static bool allCovered(const Build& bd, const GunSheet& s) {
+    if (s.steps.empty()) return false;
+    for (auto& n : s.steps) if (!coveredNow(bd, n.kind)) return false;
+    return true;
+}
+StepResult doStep(Career& c, int bi, const std::string& k, double score) {
+    StepResult r;
+    if (!stepPending(c, bi, k)) { r.msg = "Nothing needs that right now."; return r; }
+    Build& bd = c.builds[bi];
+    const GunSheet& s = c.sheets.at(bd.gun);
+    const StepNeed& n = *findStep(s, k);
+    char b[256];
+    score = std::clamp(score, 0.0, 1.0);
+    if (score < 0.15) {   // botched: the stock for it is wasted, and it's still to do
+        r.scrapped = true;
+        r.lost = std::max(5.0, s.materialCost * n.hours / std::max(0.5, s.buildHours));
+        c.money -= r.lost; c.taxable -= r.lost;
+        std::snprintf(b, sizeof b, "Scrapped: the %s for the %s is ruined (%s of material). Try again.", stepName(k), bd.gun.c_str(), money(r.lost).c_str());
+        r.msg = b;
+        return r;
+    }
+    r.done = true;
+    bd.doneSteps.push_back(k);
+    double per = std::max(0.5, s.buildHours);
+    bd.hoursDone = std::min(per, bd.hoursDone + n.hours);
+    bd.risk += score < 0.4 ? 0.35 : score < 0.7 ? 0.12 : 0.0;
+    const char* how = score >= 0.85 ? "Perfect work" : score >= 0.7 ? "Good work" : score >= 0.4 ? "Rough work" : "Poor work";
+    std::snprintf(b, sizeof b, "%s: %s done on the %s.", how, stepName(k), bd.gun.c_str());
+    r.msg = b;
+    if (allCovered(bd, s)) {   // every step done: assembled and off the bench now
+        std::string gun = bd.gun;
+        r.copyFinished = true;
+        r.flawed = finishCopy(c, bd, s);
+        std::snprintf(b, sizeof b, "%s Finished a %s.", r.msg.c_str(), gun.c_str());
+        r.msg = b;
+        c.builds.erase(std::remove_if(c.builds.begin(), c.builds.end(), [](const Build& x) { return x.qty <= 0; }), c.builds.end());
+    }
+    return r;
 }
 
 std::vector<std::string> shortfalls(const Contract& c, const GunSheet& s) {
@@ -549,6 +713,39 @@ void endDay(Career& c) {
         }
     }
     c.jobs.erase(std::remove_if(c.jobs.begin(), c.jobs.end(), [](const Job& x) { return x.done >= x.hours - 1e-9; }), c.jobs.end());
+    // the machines' night: each does its step for as many copies as it can, in order, at a steady quality
+    for (auto& mk : machineKinds()) {
+        int cap = machinesWorking(c, mk.id) * mk.perNight, did = 0;
+        if (cap <= 0) continue;
+        for (auto& bd : c.builds) {
+            auto it = c.sheets.find(bd.gun);
+            if (it == c.sheets.end()) continue;
+            const StepNeed* n = findStep(it->second, mk.step);
+            if (!n) continue;
+            bool hand = std::find(bd.doneSteps.begin(), bd.doneSteps.end(), std::string(mk.step)) != bd.doneSteps.end();
+            int have = bd.ahead[mk.step], room = bd.qty - (hand ? 1 : 0) - have;
+            int give = std::min(room, cap);
+            if (give <= 0) continue;
+            if (!hand && have == 0) bd.hoursDone = std::min(std::max(0.5, it->second.buildHours), bd.hoursDone + n->hours);   // (the copy on the bench)
+            bd.ahead[mk.step] = have + give;
+            cap -= give; did += give;
+        }
+        if (did) { std::snprintf(b, sizeof b, "Your %s did the %s for %d cop%s.", mk.name, stepName(mk.step), did, did == 1 ? "y" : "ies"); c.news.push_back(b); }
+    }
+    // copies the machines (and anything you did by hand) have done every step of come off the bench now
+    for (auto& bd : c.builds) {
+        auto it = c.sheets.find(bd.gun);
+        if (it == c.sheets.end()) continue;
+        while (bd.qty > 0 && allCovered(bd, it->second)) {
+            finishCopy(c, bd, it->second);
+            std::snprintf(b, sizeof b, "Finished a %s (machine made).", bd.gun.c_str()); c.news.push_back(b);
+        }
+    }
+    {
+        double up = 0;
+        for (auto& [id, n] : c.machines) if (const MachineKind* m = machineKind(id)) up += m->upkeep * n;
+        if (up > 0) { c.money -= up; c.taxable -= up; std::snprintf(b, sizeof b, "Power and upkeep for your machines: %s.", money(up).c_str()); c.news.push_back(b); }
+    }
     int caught = 0, slipped = 0;
     for (auto& bd : c.builds) {
         auto it = c.sheets.find(bd.gun);
@@ -557,7 +754,8 @@ void endDay(Career& c) {
             double need = per - bd.hoursDone, use = std::min(need, hours);
             bd.hoursDone += use; hours -= use;
             if (bd.hoursDone >= per - 1e-9) {
-                bd.qty--; bd.hoursDone = 0; c.stock[bd.gun]++;
+                if (it != c.sheets.end()) finishCopy(c, bd, it->second);   // (off the bench: its hand work's own chance of a flaw, then the crew's)
+                else { bd.qty--; bd.hoursDone = 0; c.stock[bd.gun]++; }
                 std::snprintf(b, sizeof b, "Finished a %s.", bd.gun.c_str()); c.news.push_back(b);
                 if (rnd(c) < crew.flaw) {
                     if (rnd(c) < crew.qc) caught++;            // (put right before it left the bench)
@@ -745,6 +943,16 @@ std::string careerToJson(const Career& c) {
         S[k] = {{"rated", s.rated}, {"jamRate", s.jamRate}, {"fired", s.fired}, {"manual", s.manual}, {"cheats", s.cheats}, {"caliber", s.caliber}, {"energy", s.energy},
                 {"velocity", s.velocity}, {"massKg", s.massKg}, {"recoil", s.recoil}, {"barrelMm", s.barrelMm}, {"moa", s.moa}, {"capacity", s.capacity},
                 {"twoHands", s.twoHands}, {"posed", s.posed}, {"parts", s.parts}, {"buildHours", s.buildHours}, {"materialCost", s.materialCost}};
+    for (auto& [k, s] : c.sheets) {
+        if (s.steps.empty()) continue;
+        json A = json::array();
+        for (auto& n : s.steps) {
+            json sh = json::array();
+            for (auto& q : n.shape) sh.push_back({q.x, q.y});
+            A.push_back({{"kind", n.kind}, {"parts", n.parts}, {"hours", n.hours}, {"part", n.part}, {"shape", sh}});
+        }
+        S[k]["steps"] = A;
+    }
     o["sheets"] = S;
     json st = json::object();
     for (auto& [k, n] : c.stock) if (n > 0) st[k] = n;
@@ -753,7 +961,13 @@ std::string careerToJson(const Career& c) {
     for (auto& l : c.listings) L.push_back({{"gun", l.gun}, {"price", l.price}, {"active", l.active}, {"sold", l.sold}});
     o["listings"] = L;
     json B = json::array();
-    for (auto& b : c.builds) B.push_back({{"gun", b.gun}, {"qty", b.qty}, {"hoursDone", b.hoursDone}});
+    for (auto& b : c.builds) {
+        json jb = {{"gun", b.gun}, {"qty", b.qty}, {"hoursDone", b.hoursDone}};
+        if (!b.doneSteps.empty()) jb["doneSteps"] = b.doneSteps;
+        if (b.risk > 0) jb["risk"] = b.risk;
+        if (!b.ahead.empty()) jb["ahead"] = b.ahead;
+        B.push_back(jb);
+    }
     o["builds"] = B;
     json R = json::array();
     for (auto& r : c.reviews) R.push_back({{"day", r.day}, {"gun", r.gun}, {"who", r.who}, {"text", r.text}, {"stars", r.stars}});
@@ -794,6 +1008,7 @@ std::string careerToJson(const Career& c) {
     }
     o["properties"] = P; o["here"] = c.here;
     o["badForms"] = c.badForms;
+    if (!c.machines.empty()) o["machines"] = c.machines;
     o["taxable"] = c.taxable; o["taxesPaid"] = c.taxesPaid; o["taxDay"] = c.taxDay; o["accessories"] = c.accessories; o["accPrice"] = c.accPrice;
     o["news"] = c.news;
     return o.dump(1);
@@ -813,11 +1028,23 @@ bool careerFromJson(const std::string& text, Career& out) {
             s.caliber = j.value("caliber", ""); s.energy = j.value("energy", 0.0); s.velocity = j.value("velocity", 0.0); s.massKg = j.value("massKg", 0.0);
             s.recoil = j.value("recoil", 0.0); s.barrelMm = j.value("barrelMm", 0.0); s.moa = j.value("moa", 0.0); s.capacity = j.value("capacity", 0);
             s.twoHands = j.value("twoHands", false); s.posed = j.value("posed", true); s.parts = j.value("parts", 0); s.buildHours = j.value("buildHours", 1.0); s.materialCost = j.value("materialCost", 0.0);
+            if (j.contains("steps") && j["steps"].is_array())
+                for (auto& x : j["steps"]) {
+                    StepNeed n; n.kind = x.value("kind", ""); n.parts = x.value("parts", 0); n.hours = x.value("hours", 0.0); n.part = x.value("part", "");
+                    if (x.contains("shape") && x["shape"].is_array()) for (auto& q : x["shape"]) if (q.is_array() && q.size() == 2) n.shape.push_back({q[0].get<double>(), q[1].get<double>()});
+                    if (!n.kind.empty()) s.steps.push_back(n);
+                }
             c.sheets[k] = s;
         }
     if (o.contains("stock") && o["stock"].is_object()) for (auto& [k, n] : o["stock"].items()) c.stock[k] = n.get<int>();
     for (auto& j : o.value("listings", json::array())) c.listings.push_back({j.value("gun", ""), j.value("price", 0.0), j.value("active", true), j.value("sold", 0)});
-    for (auto& j : o.value("builds", json::array())) c.builds.push_back({j.value("gun", ""), j.value("qty", 0), j.value("hoursDone", 0.0)});
+    for (auto& j : o.value("builds", json::array())) {
+        Build b; b.gun = j.value("gun", ""); b.qty = j.value("qty", 0); b.hoursDone = j.value("hoursDone", 0.0);
+        if (j.contains("doneSteps") && j["doneSteps"].is_array()) for (auto& x : j["doneSteps"]) if (x.is_string()) b.doneSteps.push_back(x.get<std::string>());
+        b.risk = j.value("risk", 0.0);
+        if (j.contains("ahead") && j["ahead"].is_object()) for (auto& [k, n] : j["ahead"].items()) if (n.is_number()) b.ahead[k] = n.get<int>();
+        c.builds.push_back(b);
+    }
     for (auto& j : o.value("reviews", json::array())) c.reviews.push_back({j.value("day", 0), j.value("gun", ""), j.value("who", ""), j.value("text", ""), j.value("stars", 3)});
     for (auto& j : o.value("contracts", json::array())) {
         Contract k;
@@ -869,6 +1096,7 @@ bool careerFromJson(const std::string& text, Career& out) {
     c.badForms = o.value("badForms", 0);
     c.taxable = o.value("taxable", 0.0); c.taxesPaid = o.value("taxesPaid", 0.0); c.taxDay = o.value("taxDay", c.day);
     c.accessories = o.value("accessories", 0); c.accPrice = o.value("accPrice", 45.0);
+    if (o.contains("machines") && o["machines"].is_object()) for (auto& [k, n] : o["machines"].items()) if (n.is_number()) c.machines[k] = n.get<int>();
     c.ammo = o.value("ammo", 0); c.ammoPrice = o.value("ammoPrice", 24.0);
     for (auto& j : o.value("jobs", json::array())) {
         Job jb; jb.id = j.value("id", 0); jb.who = j.value("who", ""); jb.what = j.value("what", "");

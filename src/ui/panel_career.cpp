@@ -239,7 +239,20 @@ static void gunsTab() {
             h += b.qty * per - b.hoursDone;
             ImGui::Text("%d x %s", b.qty, b.gun.c_str());
             ImGui::SameLine(); ImGui::TextDisabled("(%.1f h left)", b.qty * per - b.hoursDone);
+            if (it != C.sheets.end() && !it->second.steps.empty()) {   // the copy on the bench, step by step: do them yourself at the machines
+                int bi = (int)(&b - &C.builds[0]);
+                ImGui::Indent();
+                for (auto& n : it->second.steps) {
+                    bool todo = career::stepPending(C, bi, n.kind);
+                    const char* where = n.kind == "mill" || n.kind == "print" ? "milling machine" : n.kind == "turn" ? "lathe" : n.kind == "weld" ? "welding table"
+                                      : n.kind == "fold" ? "brake press" : n.kind == "heat" ? "furnace" : "bench";
+                    if (todo) ImGui::TextDisabled(ICON_FA_CIRCLE " %s: %d part%s, %.1f h (or do it yourself at the %s)", career::stepName(n.kind), n.parts, n.parts == 1 ? "" : "s", n.hours, where);
+                    else ImGui::TextColored({0.45f, 0.85f, 0.5f, 1}, ICON_FA_CIRCLE_CHECK " %s: done", career::stepName(n.kind));
+                }
+                ImGui::Unindent();
+            }
         }
+        ImGui::TextDisabled("Every step done by hand finishes a copy at once. Walk up to a machine in your shop and press F.");
         ImGui::TextDisabled("About %.0f day%s of work at %.0f hours a day. More hands come later (employees).", std::ceil(h / C.hoursPerDay), std::ceil(h / C.hoursPerDay) == 1 ? "" : "s", C.hoursPerDay);
     }
 }
@@ -926,6 +939,25 @@ static void suppliesTab() {
           C.ammo, C.ammoPrice, career::AMMO_COST, career::buyAmmo, 14, 60);
     block("##acc", ICON_FA_BAG_SHOPPING, "Accessories", "Holsters, slings, spare magazines, cleaning kits: sold to customers who ask, and to browsers each day. Better-rated stores sell more.",
           C.accessories, C.accPrice, career::ACC_COST, career::buyAccessories, 20, 120);
+    heading("Machines");
+    wrappedDim("They do a step of every copy for you, overnight, at a steady quality: no waiting on your own hours and no flawed work. "
+               "Bought here, then placed in a workshop with the Workstation tool (build mode). They cost power and upkeep every day.");
+    for (auto& m : career::machineKinds()) {
+        cardBegin(TextFormat("##mach%s", m.id));
+        ImGui::TextColored({0.6f, 0.78f, 1, 1}, "%s", ICON_FA_GEARS); ImGui::SameLine();
+        ImGui::PushFont(gFontBold, 16.0f); ImGui::Text("%s", m.name); ImGui::PopFont();
+        int own = C.machines.count(m.id) ? C.machines.at(m.id) : 0, work = career::machinesWorking(C, m.id);
+        ImGui::SameLine(); ImGui::TextDisabled("  you own %d, %d placed and working", own, work);
+        wrappedDim(TextFormat("%s Up to %d copies a night. %s a day to run.", m.blurb, m.perNight, usd(m.upkeep).c_str()));
+        if (ImGui::Button(TextFormat("Buy one (%s)##buy%s", usd(m.price).c_str(), m.id))) {
+            std::string why;
+            if (career::buyMachine(C, m.id, &why)) { careerSave(); toast(TextFormat("Bought a %s. Place it in your workshop: build mode, Workstation tool.", m.name)); }
+            else toast(why);
+        }
+        if (own > work) { ImGui::SameLine(); ImGui::TextColored(warnC(), "%d not placed yet", own - work); }
+        cardEnd();
+        ImGui::Dummy({0, 6 * CFG.uiScale});
+    }
     heading("Cleaning jobs");
     if (C.jobs.empty()) wrappedDim("None at your bench. Customers bring in their guns to clean at the counter: take them in, and they're done (and paid) at the end of the day.");
     for (auto& j : C.jobs) ImGui::Text(ICON_FA_SPRAY_CAN_SPARKLES "  %s's %s: %.2g of %.2g hours done, %s when finished.", j.who.c_str(), j.what.c_str(), j.done, j.hours, usd(j.pay).c_str());

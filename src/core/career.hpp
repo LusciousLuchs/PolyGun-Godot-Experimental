@@ -11,6 +11,26 @@
 
 namespace career {
 
+// Manufacturing (0.9.19, the owner's plan: do the steps yourself at the machines, or wait for the hours; machines that
+// automate them later). A copy is made in steps, worked out from the gun's parts; each kind of step is one job per copy.
+//   mill  solid metal or wood parts, cut on the milling machine      turn  round parts and barrels, on the lathe
+//   print polymer parts (milled by hand, or a 3D printer)            weld  welded pieces, at the welding table
+//   fold  thin flat metal parts, bent on the brake press              heat  hardening springs and the bolt, the furnace
+struct StepNeed {
+    std::string kind;            // mill, turn, print, weld, fold, heat
+    int parts = 0;               // how many parts (or welded pieces) it covers
+    double hours = 0;            // its share of the copy's build hours
+    std::string part;            // the biggest of them (named in the minigame)
+    std::vector<V2> shape;       // that part's outline (mill/print/fold/weld) or turned profile (turn), mm, about its middle
+};
+const char* stepName(const std::string& kind);      // "Milling", "Turning"...
+const char* stepStation(const std::string& kind);   // the station type you do it at by hand: "station_mill"...
+std::vector<StepNeed> stepsOf(const Design& d);
+// The machines that do a step on their own, overnight (bought on the store, placed in a workshop like any station)
+struct MachineKind { const char* id; const char* name; const char* blurb; const char* step; double price, upkeep; int perNight; };
+const std::vector<MachineKind>& machineKinds();      // cnc, autolathe, printer, robotweld
+const MachineKind* machineKind(const std::string& id);
+
 // A gun's rating sheet, worked out from the gun and a bench test
 struct GunSheet {
     std::string name;            // the blueprint's name (its file in Blueprints)
@@ -31,6 +51,7 @@ struct GunSheet {
     int parts = 0;               // parts to make (not counting magazines' rounds)
     double buildHours = 0;       // to make one copy
     double materialCost = 0;     // $ of material in one copy
+    std::vector<StepNeed> steps; // how a copy is made (stepsOf)
     double value() const;        // what a buyer thinks it's worth, $
     double quality() const;      // 0 .. 1: reliability, accuracy, handling together
 };
@@ -39,7 +60,15 @@ GunSheet sheetOf(const Design& d);
 
 struct Review { int day = 0; std::string gun, who, text; int stars = 3; };
 struct Listing { std::string gun; double price = 0; bool active = true; int sold = 0; };
-struct Build { std::string gun; int qty = 0; double hoursDone = 0; };   // copies being made, in order
+struct Build {                          // copies being made, in order
+    std::string gun; int qty = 0; double hoursDone = 0;
+    // the copy on the bench now: steps you've done by hand, and the chance it comes out flawed from how you did them
+    std::vector<std::string> doneSteps;
+    double risk = 0;
+    // machines' work ahead: for each step kind, how many copies (from this one on; the next one if you did this one by
+    // hand) it's already done for
+    std::map<std::string, int> ahead;
+};
 
 // A customer's order to a brief. Paid on delivery, once the delivered gun passes the bench test.
 struct Contract {
@@ -175,6 +204,8 @@ struct Career {
     int ammo = 0;                           // boxes in stock
     double ammoPrice = 24;                  // what you sell a box for
     std::vector<Job> jobs;
+    // (0.9.19) automation bought on the store: how many of each machine you own (they work once placed in a workshop)
+    std::map<std::string, int> machines;
 };
 Property* propertyById(Career& c, int id);
 const Property* propertyById(const Career& c, int id);
@@ -233,6 +264,19 @@ bool careerFromJson(const std::string& text, Career& c);
 
 // Start making copies: pays for their material now. False (and why) if you can't.
 bool startBuild(Career& c, const std::string& gun, int qty, std::string* why = nullptr);
+// Manufacturing by hand: the next build that still needs this kind of step on its current copy (-1: none)
+int buildNeeding(const Career& c, const std::string& kind);
+// Whether the build's current copy still needs this step
+bool stepPending(const Career& c, int buildIndex, const std::string& kind);
+// A step done by hand at its machine, scored 0 (botched) .. 1 (perfect). Under 0.15 the work is scrapped (its share of the
+// material lost, the step still to do); otherwise it's done, its hours count, and a rough job raises the copy's chance
+// of coming out flawed. The copy is finished as soon as every step is done. Reported in `msg`.
+struct StepResult { bool done = false, scrapped = false, copyFinished = false, flawed = false; double lost = 0; std::string msg; };
+StepResult doStep(Career& c, int buildIndex, const std::string& kind, double score);
+bool buyMachine(Career& c, const std::string& id, std::string* why = nullptr);
+// how many of a machine are working (owned, and placed in a workshop)
+int machinesWorking(const Career& c, const std::string& id);
+
 // The end of the day: the day's hours go into the builds in order; online buyers order (from stock) and some leave
 // reviews; new contracts come in, overdue ones lapse. Reported in c.news.
 void endDay(Career& c);
