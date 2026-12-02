@@ -446,14 +446,29 @@ static void drawOutline(int i, Matrix M, Color c) {
     if (realEdges && !(depthShaped(d) && !meshShaped(d)) && i < (int)A.meshes.size() && A.meshes[i].ok) {
         // shaped freely in 3D, rounded, leaned, cut, hollow or smooth: the edges of the solid as built (where it has real
         // corners), not the flat outline it started from (that showed as a ghost line round a sculpted or rounded part)
-        struct Cached { unsigned vao = 0; int vc = -1; double deg = 0; std::vector<Vector3> segs; };
+        // (0.9.25, the owner's floating rings off a scope's ends: kept by the mesh's shape key, not its buffer number:
+        // a rebuilt mesh can get the old one's number back with the same count of corners, and the old part's edges
+        // were drawn where it used to be)
+        struct Cached { std::string key; bool rough = false; unsigned vao = 0; int vc = -1; double deg = 0; std::vector<Vector3> segs; };
         static std::map<int, Cached> cache;
-        const Mesh& m = A.meshes[i].mesh;
+        const BodyMesh& bm = A.meshes[i];
+        const Mesh& m = bm.mesh;
         // (lines only where faces really meet at a corner: a round surface is drawn as narrow facets a few degrees
         // apart, and with a low smooth-shading angle every facet got a line: stripes down barrels and through bores)
         double deg = std::max(35.0, d.shade);
         Cached& ce = cache[i];
-        if (ce.vao != m.vaoId || ce.vc != m.vertexCount || ce.deg != deg) { ce.vao = m.vaoId; ce.vc = m.vertexCount; ce.deg = deg; ce.segs = featureEdges(m, deg); }
+        static const bool oldKey = std::getenv("GUNSMITH_OLDEDGECACHE") != nullptr;   // (to show the bug this fixed)
+        if ((!oldKey && (ce.key != bm.key || ce.rough != bm.rough)) || ce.vao != m.vaoId || ce.vc != m.vertexCount || ce.deg != deg) {
+            ce.key = bm.key; ce.rough = bm.rough; ce.vao = m.vaoId; ce.vc = m.vertexCount; ce.deg = deg; ce.segs = featureEdges(m, deg);
+        }
+        if (std::getenv("GUNSMITH_EDGECHECK") && m.vertices) {   // (tests) outline lines outside the part they belong to
+            Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+            for (int v = 0; v < m.vertexCount; v++) { Vector3 p{m.vertices[3 * v], m.vertices[3 * v + 1], m.vertices[3 * v + 2]}; lo = Vector3Min(lo, p); hi = Vector3Max(hi, p); }
+            int out = 0;
+            for (auto& p : ce.segs) if (p.x < lo.x - 0.01f || p.y < lo.y - 0.01f || p.z < lo.z - 0.01f || p.x > hi.x + 0.01f || p.y > hi.y + 0.01f || p.z > hi.z + 0.01f) out++;
+            static std::map<int, int> said;
+            if (said[i] != out * 100000 + (int)ce.segs.size() + 1) { said[i] = out * 100000 + (int)ce.segs.size() + 1; std::printf("EDGECHECK part %d (%s): %zu edge points, %d outside the part\n", i, d.name.c_str(), ce.segs.size(), out); }
+        }
         for (size_t k = 0; k + 1 < ce.segs.size(); k += 2) DrawLine3D(Vector3Transform(ce.segs[k], M), Vector3Transform(ce.segs[k + 1], M), c);
         return;
     }
