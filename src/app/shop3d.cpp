@@ -1,5 +1,6 @@
 // Gunsmith3D - career mode on foot (see shop3d.hpp).
 #include "app/shop3d.hpp"
+#include "app/minigame.hpp"
 #include "app/mapgfx.hpp"
 #include "app/radio.hpp"
 #include "app/app.hpp"
@@ -359,7 +360,8 @@ void shopEnter() {
 }
 
 bool shopWalkUpdate(float dt) {
-    (void)dt;
+    miniDebugStart();
+    if (miniActive()) { miniUpdate(dt); return true; }   // (a job at a machine: the mouse works it)
     if (gOpen >= 0) {
         if (IsKeyPressed(KEY_ESCAPE) || (actPressed(Act::Use) && !ImGui::GetIO().WantCaptureKeyboard)) shopCloseThing();
         return true;
@@ -371,6 +373,7 @@ bool shopWalkUpdate(float dt) {
         int r = radioFacing(ME.map, gmap::playerEye(ME.pl, ME.map), gmap::playerForward(ME.pl));
         if (r >= 0) { radioOpen(&ME.map, r); return true; }
         int i = facing();
+        if (i >= 0 && miniWants(ME.map.ents[i], nullptr) && miniStart(i)) return true;   // (a machine with work waiting)
         if (i >= 0) { openThing(thingOf(ME.map.ents[i].type)); return true; }
         int d = doors::facing(ME.map, gmap::playerEye(ME.pl, ME.map), gmap::playerForward(ME.pl));
         if (d >= 0) { doors::toggle(ME.map, d, ME.pl.feet); return true; }
@@ -502,6 +505,7 @@ void shopHud() {
     float w = viewTextWidth(top, 15);
     DrawRectangleRounded({12 * s, 12 * s, w + 24 * s, 30 * s}, 0.4f, 6, Color{20, 23, 28, 170});
     viewText(top, 24 * s, 19 * s, 15, Color{235, 238, 242, 240});
+    if (miniActive()) { miniHud(); return; }
     if (gOpen >= 0) return;
     float cx = GetScreenWidth() / 2.0f, cy = GetScreenHeight() / 2.0f;
     DrawCircleV({cx, cy}, 2.5f * s, Color{240, 240, 240, 200});   // where you're looking
@@ -514,7 +518,8 @@ void shopHud() {
         viewText(p, cx - pw / 2, cy + 47 * s, 15, Color{255, 214, 120, 255});
     }
     if (i >= 0) {
-        const char* p = promptFor(ME.map.ents[i]);
+        std::string mp;
+        const char* p = miniWants(ME.map.ents[i], &mp) ? mp.c_str() : promptFor(ME.map.ents[i]);
         float pw = viewTextWidth(p, 15);
         DrawRectangleRounded({cx - pw / 2 - 14 * s, cy + 40 * s, pw + 28 * s, 30 * s}, 0.4f, 6, Color{20, 23, 28, 190});
         viewText(p, cx - pw / 2, cy + 47 * s, 15, Color{255, 214, 120, 255});
@@ -595,7 +600,7 @@ void cursorGuard() {
     if (A.screen == Screen::Range) return;   // (the range keeps its own: Alt frees it)
     bool want = walkingMap;
     if (walkingMap && radioWindowOpen()) want = false;
-    else if (walkingMap && shopActive()) want = gOpen < 0 && !gAskMissing && !A.showPause && !A.showSettings && !A.showTutorials;
+    else if (walkingMap && shopActive()) want = gOpen < 0 && !miniActive() && !gAskMissing && !A.showPause && !A.showSettings && !A.showTutorials;
     else if (walkingMap) want = !A.showPause && !A.showSettings && !A.showTutorials;
     if (want != IsCursorHidden()) { if (want) DisableCursor(); else EnableCursor(); }
 }

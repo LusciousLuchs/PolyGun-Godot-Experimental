@@ -7,6 +7,7 @@
 #include "app/doors.hpp"
 #include "app/furnish.hpp"
 #include "app/shop3d.hpp"
+#include "app/minigame.hpp"
 #include "app/app.hpp"
 #include "app/audio.hpp"
 #include "app/fonts.hpp"
@@ -1822,6 +1823,7 @@ void mapEditorRender() {
         cam = Camera3D{};
         cam.position = rv(eye); cam.target = rv(eye + f); cam.up = rv(up); cam.fovy = CFG.fov; cam.projection = CAMERA_PERSPECTIVE;
         pitch = (float)ME.pl.pitch; fov = CFG.fov;
+        if (shopActive() && miniCamera(cam)) { fov = cam.fovy; Vector3 d = Vector3Normalize(Vector3Subtract(cam.target, cam.position)); pitch = std::asin(d.y); }   // (a job at a machine: the camera on the work)
     } else {
         cam = toCamera(camBasis());
         pitch = (float)ME.pitch;
@@ -1845,7 +1847,7 @@ void mapEditorRender() {
             mapDrawWorld();
             if (ME.walking) drawMapThings(ME.map, -1);
             doors::draw(ME.map, ME.walking ? -1 : ME.ent);
-            if (shopActive()) shopDrawPeople();
+            if (shopActive()) { shopDrawPeople(); miniDraw3D(); }
         });
     else aoOff();
     mapBeginViewport(cam, v.x, v.y, v.w, v.h);
@@ -1867,6 +1869,7 @@ void mapEditorRender() {
     }
     if (ME.walking) drawMapThings(ME.map, -1);
     doors::draw(ME.map, ME.walking ? -1 : ME.ent);
+    if (shopActive()) miniDraw3D();
     if (shopActive()) shopDrawPeople();   // (career: customers at the counter, staff at their workstations)
     EndMode3D();
     mapEndViewport();

@@ -8,6 +8,15 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.19-alpha
+
+- **Make your guns yourself**: a copy on your workbench is now made in steps worked out from its parts: milling, turning (round parts and barrels), plastic parts, welding, bending thin parts and heat treating. Walk up to the machine in your shop and press F to do a step by hand, in real time: much faster than waiting for the day's hours, and free.
+  - Mill: run the cutter round the part's outline. Lathe: cut the spinning bar down to the drawing. Welding table: run the bead along the seam at an even speed. Brake press: bend to the angle, allowing for springback. Furnace: hold it in the band to soak, then quench.
+  - How well you do it is the copy's quality: good work comes out clean, rough work may leave a flaw, botched work is scrapped (you lose that bit of material and do it again).
+- New workstations to place: welding table, brake press, heat-treating furnace.
+- **Machines** (Computer > Supplies > Machines): a CNC mill, an automatic lathe, a 3D printer and a welding robot. Buy one, place it in a workshop, and it does its step for several copies every night. They cost power and upkeep each day.
+- Your workbench list shows each copy's steps: which are done and where to do the rest.
+
 ## 0.9.18-alpha
 
 - **Side magazines for any magazine**: build a magazine below the gun as usual (fitted, curved, drawn by hand, with your own round path), then set it to stick out of the left or right side, like a Sten's or a Sterling's. On the bench it swings out across the gun about its top round and feeds from the side; released, it slides out sideways.
