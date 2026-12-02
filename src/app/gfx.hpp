@@ -31,6 +31,7 @@ void setLamps(const std::vector<Lamp>& lamps);   // (the nearest MAX_LAMPS; empt
 // sun shadows: the depth picture seen from the sun (a depth texture) and its view-projection; off: no shadows
 void setShadow(bool on, const Matrix& lightVP = Matrix{}, unsigned depthTex = 0, float texel = 0);
 void setSpecular(float s);          // 0 matte .. 1 polished, for the following draws (a non-metal)
+void setGlow(Vector3 at, float radius, float heat);   // heat 0..1 glowing from `at` (world), fading out over `radius`; 0: off
 void setSurface(float metal, float rough);   // physically based: 0..1 metalness, 0..1 roughness, for the following draws
 void setSurfaceFor(const std::string& material);   // a part's material (materials() ids, "" = steel)
 void setExposure(float e);

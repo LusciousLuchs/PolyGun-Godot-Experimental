@@ -1289,10 +1289,14 @@ static void drawSceneImpl(bool gunOnly) {
     for (auto& r : list) {
         if (isGhost(r)) continue;
         Color c = hexColor(D.bodies[r.tmpl].color);
-        if (double g = glowOf(r.tmpl); g > 0) {
-            Color hot{255, (unsigned char)(60 + 150 * g * g), (unsigned char)(25 + 80 * g * g * g), 255};
-            float k = (float)(0.25 + 0.7 * g);
-            c = Color{(unsigned char)(c.r + (hot.r - c.r) * k), (unsigned char)(c.g + (hot.g - c.g) * k), (unsigned char)(c.b + (hot.b - c.b) * k), c.a};
+        double g = glowOf(r.tmpl);
+        if (g > 0) {   // (0.9.27, the owner's "make the heat radiate from the muzzle"): it glows hottest at the muzzle,
+            // fading back along the gun, reaching further the hotter it is; its own light, so it shows in the dark too
+            const auto& br = D.breech;
+            float zc = glowChamber >= 0 ? (float)(D.bodies[glowChamber].z * U) : 0.f;
+            Vector3 at = Vector3Transform(W3(br.muzzle, zc), rlGetMatrixTransform());
+            double L = std::max(60.0, std::hypot(br.muzzle.x - br.face.x, br.muzzle.y - br.face.y));
+            setGlow(at, (float)((0.3 + 0.9 * g) * L * U), (float)std::pow(g, 0.7));
         }
         if (building && A.sel.kind == 1 && A.sel.idx == r.tmpl) c = shade(c, 1.12f);
         else if (building && A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && !D.bodies[r.tmpl].weld.empty() &&
@@ -1301,6 +1305,7 @@ static void drawSceneImpl(bool gunOnly) {
         setSurfaceFor(D.bodies[r.tmpl].material);
         if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, c, userTexture(D.bodies[r.tmpl].texture));
         else drawMesh(A.meshes[r.tmpl].mesh, r.M, c);
+        if (g > 0) setGlow({0, 0, 0}, 1, 0);
     }
     setSpecular(0.3f);
     if (A.mode == Mode::Test) drawAttachments(list);   // attachments on the gun (never in the designer: they aren't part of it)

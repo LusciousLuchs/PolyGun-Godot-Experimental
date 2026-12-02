@@ -8,6 +8,10 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.27-alpha
+
+- **Heat glows from the muzzle**: a hot barrel now glows from the muzzle back. At first only the tip is dull red; as it gets hotter the glow turns orange and then yellow-white, and creeps back toward the chamber. It gives off its own light, so it shows in the dark too. Energy weapons glow from their muzzle the same way.
+
 ## 0.9.26-alpha
 
 - **Parts welded to a barrel share its heat**: anything welded to the barrel (fins, a shroud, a heavy block) warms up with it, soaks up heat and sheds it. Tick *Heat sink* on welded fins to shed three times as much. Small parts welded to a light pistol barrel used to make no difference; now every part counts.

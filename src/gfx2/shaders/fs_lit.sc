@@ -14,6 +14,7 @@ uniform vec4 exposure;
 uniform vec4 depthOnly;
 uniform vec4 aoOn; uniform vec4 aoRect;
 uniform vec4 camFwd;
+uniform vec4 glowPt; uniform vec4 glowCol;   // heat (0.9.27): a glow from glowPt.xyz fading out over glowPt.w; glowCol.w how hot
 #define PI 3.14159265
 vec3 lin(vec3 c) { return pow(max(c, vec3_splat(0.0)), vec3_splat(2.2)); }
 float D_GGX(float NoH, float a) { float a2 = a*a; float d = NoH*NoH*(a2-1.0)+1.0; return a2/(PI*d*d); }
@@ -72,6 +73,8 @@ void main()
   acc += lightOne(l,n,V,lin(lc)*att*2.2,dif,f0,max(a,0.02));
  }
  if (aoOn.x > 1.5) { gl_FragColor = vec4(ao,ao,ao,1.0); return; }
+ if (glowCol.w > 0.0) { float q = clamp(1.0-length(v_pos-glowPt.xyz)/max(glowPt.w,1e-4),0.0,1.0); float h = glowCol.w*q*q;
+  acc += vec3(1.0, 0.08+0.5*h*h, 0.02+0.25*h*h*h)*h*2.6; }
  vec3 c = aces(acc*exposure.x);
  c = pow(c, vec3_splat(1.0/2.2));
  float dist = length(viewPos.xyz-v_pos); float f = clamp((dist-fogParam.x)/fogParam.y,0.0,fogParam.z); c = mix(c,fogColor.xyz,f);

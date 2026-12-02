@@ -31,6 +31,7 @@ uniform vec3 ambSky; uniform vec3 ambGround; uniform vec3 fogColor; uniform vec3
 uniform int nLamps; uniform vec4 lampPos[16]; uniform vec4 lampCol[16]; uniform vec4 lampDir[16];
 uniform int shadowOn; uniform mat4 lightVP; uniform sampler2D shadowMap; uniform float shadowTexel;
 uniform float exposure;
+uniform vec4 glowPt; uniform vec4 glowCol;   // heat (0.9.27): a glow from glowPt.xyz fading out over glowPt.w; glowCol.w how hot
 uniform int depthOnly;   // (the occlusion's depth picture: nothing worked out)
 uniform int aoOn; uniform sampler2D aoMap; uniform vec4 aoRect;   // shading in corners and crevices (ao.cpp)
 out vec4 finalColor;
@@ -93,6 +94,8 @@ void main(){ if(depthOnly==1){ finalColor=vec4(max(dot(fragPos-viewPos,camFwd),1
   light(l,n,V,lin(lc)*att*2.2,dif,f0,max(a,0.02),acc);
  }
  if(aoOn==2){ finalColor=vec4(vec3(ao),1.0); return; }   // (GUNSMITH_AOVIEW: the shading on its own)
+ if(glowCol.w>0.0){ float q=clamp(1.0-length(fragPos-glowPt.xyz)/max(glowPt.w,1e-4),0.0,1.0); float h=glowCol.w*q*q;
+  acc+=vec3(1.0,0.08+0.5*h*h,0.02+0.25*h*h*h)*h*2.6; }
  vec3 c=aces(acc*exposure);
  c=pow(c,vec3(1.0/2.2));
  float dist=length(viewPos-fragPos); float f=clamp((dist-fogParam.x)/fogParam.y,0.0,fogParam.z); c=mix(c,fogColor,f);
@@ -127,6 +130,12 @@ void setDepthOnly(bool on, Vector3 camFwd) {
     SetShaderValue(G.lit, loc, &v, SHADER_UNIFORM_INT);
     float f[3] = {camFwd.x, camFwd.y, camFwd.z};
     SetShaderValue(G.lit, locF, f, SHADER_UNIFORM_VEC3);
+}
+void setGlow(Vector3 at, float radius, float heat) {   // heat 0: none
+    static int lp = GetShaderLocation(G.lit, "glowPt"), lc = GetShaderLocation(G.lit, "glowCol");
+    float p[4] = {at.x, at.y, at.z, radius}, c[4] = {1, 1, 1, heat};
+    SetShaderValue(G.lit, lp, p, SHADER_UNIFORM_VEC4);
+    SetShaderValue(G.lit, lc, c, SHADER_UNIFORM_VEC4);
 }
 void setExposure(float e) { SetShaderValue(G.lit, G.locExposure, &e, SHADER_UNIFORM_FLOAT); }
 void setSurfaceFor(const std::string& material) {   // a part's material: how metallic and how rough it looks
