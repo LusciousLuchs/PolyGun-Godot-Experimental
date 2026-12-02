@@ -1831,7 +1831,7 @@ void mapEditorRender() {
     A.cam = cam;  // the grid shader reads the camera from here
     gmap::Look look = ME.map.look;
     if (!ME.walking) gWalkHour = -1;
-    if (shopActive() && ME.walking) { if (look.time < 0) look.time = 12; look = gmap::lookAtHour(look, shopHour()); }   // (career: the shop's clock)
+    if (shopActive() && ME.walking) { if (look.time < 0) look.time = 12; look = gmap::lookAtHour(look, shopLightHour()); }   // (career: the shop's clock)
     else if (look.time >= 0) look = gmap::lookAtHour(look, ME.walking && gWalkHour >= 0 ? gWalkHour : look.time);
     mapWorkLight(ME.walking ? 0 : ME.lightMode);
     if (!(ME.top && !ME.walking)) {   // sun shadows round the camera (none in the top view or under the work light)

@@ -12,16 +12,16 @@
 extern career::Career CAREER;
 bool careerExists();                 // a career saved in the user folder
 // several careers, each a folder in the user folder's Career/ (its career.json, its workshop, its saved workshop copies)
-struct CareerSlot { std::string name; int day = 1; double money = 0, reputation = 0; long long when = 0; };
+struct CareerSlot { std::string name; int day = 1; double money = 0, reputation = 0; long long when = 0; std::string kind; };   // kind: "" gunsmith, "neon"
 std::vector<CareerSlot> careerSlots();   // the newest played first
 std::string careerName();                // the one being played
 void careerContinue(const std::string& name);   // load it and go to your shop
-void careerBegin(const std::string& name, int city = 0);      // a new career under this name (made unique) and go to your shop
+void careerBegin(const std::string& name, int city = 0, const std::string& kind = "");      // a new career under this name (made unique) and go to your shop
 bool careerDelete(const std::string& name);
 // your workshop's saved copies (Career/<name>/Workshops/<copy>.gsmap)
 std::vector<std::string> careerWorkshopCopies();
 std::string careerWorkshopCopyFile(const std::string& copy);
-void careerStartNew();
+void careerStartNew(const std::string& kind = "");
 bool careerLoad();
 void careerSave();
 void enterCareer();                  // the office (Screen::Career), loading or starting the career

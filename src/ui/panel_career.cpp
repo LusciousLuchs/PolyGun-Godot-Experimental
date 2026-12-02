@@ -61,9 +61,10 @@ std::string wantLine(const career::Walkin& w) {
     if (w.state == 1) return w.want == "cleaning" ? "taken in" : "bought";
     if (w.state == 2) return "sent away";
     if (w.state == 3) return "taken away by police";
-    if (w.want == "ammo") return std::to_string(w.qty) + (w.qty == 1 ? " box" : " boxes") + " of ammunition";
+    if (w.want == "ammo") return CAREER.neon() ? std::to_string(w.qty) + (w.qty == 1 ? " pack" : " packs") + " of power cells" : std::to_string(w.qty) + (w.qty == 1 ? " box" : " boxes") + " of ammunition";
     if (w.want == "accessory") return "accessories";
-    if (w.want == "cleaning") return "a gun to clean";
+    if (w.want == "cleaning") return CAREER.neon() ? "a blaster to recalibrate" : "a gun to clean";
+    if (CAREER.neon()) return w.who == "stranger" ? "a plasma rifle, 40 watts" : w.ekind.empty() ? "wants an energy weapon" : std::string("wants ") + energyKindName(w.ekind);
     return w.checked ? "check: " + w.result : "wants a gun";
 }
 ImVec4 good() { return ImVec4(0.5f, 0.9f, 0.55f, 1); }
@@ -692,9 +693,10 @@ static void counterTab() {
         ImGui::SameLine(0, 18 * CFG.uiScale);
     }
     (void)waiting;
-    ImGui::TextDisabled(ICON_FA_BOX " %d ammo   " ICON_FA_BAG_SHOPPING " %d accessories   " ICON_FA_SPRAY_CAN_SPARKLES " %d to clean", C.ammo, C.accessories, (int)C.jobs.size());
+    ImGui::TextDisabled(C.neon() ? ICON_FA_BOX " %d cells   " ICON_FA_BAG_SHOPPING " %d accessories   " ICON_FA_SPRAY_CAN_SPARKLES " %d to recalibrate"
+                                 : ICON_FA_BOX " %d ammo   " ICON_FA_BAG_SHOPPING " %d accessories   " ICON_FA_SPRAY_CAN_SPARKLES " %d to clean", C.ammo, C.accessories, (int)C.jobs.size());
     if (tipHover()) ImGui::SetTooltip("Boxes in stock, and guns waiting at your bench to be cleaned (done at the end of the day, before building).\nOrder more on the computer, Supplies.");
-    {   // paperwork help, right here as well as in Settings
+    if (!C.neon()) {   // paperwork help, right here as well as in Settings (the neon career has none)
         float w = 170 * CFG.uiScale;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 10, ImGui::GetWindowContentRegionMax().x - w - 110 * CFG.uiScale));
         ImGui::TextDisabled("Paperwork"); ImGui::SameLine();
@@ -759,7 +761,7 @@ static void counterTab() {
     auto sendAway = [&]() {
         ImGui::Dummy({0, 6 * CFG.uiScale});
         if (ImGui::Button(ICON_FA_XMARK "  Send them away")) { career::refuseWalkin(C, w.id, false); careerSave(); }
-        if (w.want == "gun") {
+        if (w.want == "gun" && !C.neon()) {
             ImGui::SameLine();
             if (dangerButton(ICON_FA_PHONE "  Refuse and call the police")) { career::refuseWalkin(C, w.id, true); careerSave(); toast(C.news.empty() ? "" : C.news.back()); }
             if (tipHover()) ImGui::SetTooltip("For someone who mustn't have a gun: a failed check, a fake or a mismatched ID, a Yes they shouldn't have given.\nCalling on an honest customer costs you reputation.");
@@ -771,7 +773,8 @@ static void counterTab() {
         int have = ammo ? C.ammo : C.accessories;
         double price = ammo ? C.ammoPrice : C.accPrice;
         cardBegin("##supplies");
-        ImGui::Text("They want %d box%s. You have %d in stock, at %s a box.", w.qty, w.qty == 1 ? "" : "es", have, usd(price).c_str());
+        if (C.neon() && ammo) ImGui::Text("They want %d pack%s of power cells. You have %d in stock, at %s a pack.", w.qty, w.qty == 1 ? "" : "s", have, usd(price).c_str());
+        else ImGui::Text("They want %d box%s. You have %d in stock, at %s a box.", w.qty, w.qty == 1 ? "" : "es", have, usd(price).c_str());
         int n = std::min(w.qty, have);
         if (n > 0) { if (accentButton(TextFormat(ICON_FA_CASH_REGISTER "  Sell %d for %s", n, usd(n * price).c_str()), true)) { std::string why; if (career::sellSupplies(C, w.id, n, &why)) { careerSave(); toast("Sold."); } else toast(why); } }
         else ImGui::TextColored(warnC(), "None in stock: order some on the computer (Supplies).");
@@ -791,11 +794,20 @@ static void counterTab() {
         return;
     }
     // a gun: the paperwork, step by step (where you'd got to is kept on the customer, so walking away loses nothing)
+    // (the neon career has none: straight to the sale)
+    bool neonSale = C.neon();
+    if (neonSale && w.who == "stranger") {
+        cardBegin("##stranger");
+        ImGui::PushFont(gFontBold, 17.0f); ImGui::TextUnformatted("\"A plasma rifle in the 40-watt range.\""); ImGui::PopFont();
+        ImGui::TextDisabled("He doesn't blink. He doesn't say anything else. A two-handed plasma weapon, 30 to 50 watts.");
+        cardEnd();
+    }
     static bool helpEnv = false;
     if (!helpEnv) { helpEnv = true; if (const char* e = std::getenv("GUNSMITH_PAPERHELP")) CFG.paperHelp = std::clamp(std::atoi(e), 0, 2); }   // (screenshots)
     static int autoDo = -1;
     if (autoDo < 0) autoDo = std::getenv("GUNSMITH_PAPERDO") ? 1 : 0;
     if (autoDo == 1 && CFG.paperHelp == 2 && !w.checked) { career::doPaperwork(C, w.id); autoDo = 0; }   // (screenshots) the button pressed
+    if (neonSale) goto neonSkip;
     if (CFG.paperHelp >= 1 && w.typed[0].empty() && w.typed[3].empty() && !w.checked) {
         std::string nm = w.idName;
         w.typed[0] = nm.substr(nm.rfind(' ') + 1); w.typed[1] = nm.substr(0, nm.find(' ')); w.typed[2] = w.idDob; w.typed[3] = w.idNumber;
@@ -813,6 +825,7 @@ static void counterTab() {
         problemsCard(w);
         ImGui::Dummy({0, 4 * CFG.uiScale});
     } else if (CFG.paperHelp == 1) { problemsCard(w); ImGui::Dummy({0, 4 * CFG.uiScale}); }
+    neonSkip:
     static int stepForced = -2;
     if (stepForced == -2) { const char* e = std::getenv("GUNSMITH_COUNTERSTEP"); stepForced = e ? std::atoi(e) : -1; }   // (screenshots) which step
     // reopened (or another customer picked): back to the step they were at
@@ -821,13 +834,14 @@ static void counterTab() {
     shownId = w.id; shownFrame = ImGui::GetFrameCount();
     int want = stepForced >= 0 ? stepForced : reopen ? w.step : -1;
     if (CFG.paperHelp == 2 && w.checked && reopen) want = 3;
+    if (neonSale) want = 3;
     if (ImGui::BeginTabBar("##steps")) {
         auto tab = [&](int i, const char* name) {
             bool open = ImGui::BeginTabItem(name, nullptr, want == i ? ImGuiTabItemFlags_SetSelected : 0);
             if (open && want != i && w.step != i) { w.step = i; careerSave(); }
             return open;
         };
-        if (tab(0, ICON_FA_FILE_SIGNATURE "  Form")) {
+        if (!neonSale && tab(0, ICON_FA_FILE_SIGNATURE "  Form")) {
             ImGui::BeginChild("##formpaper", {0, -84 * CFG.uiScale}, 0);
             ImGui::Dummy({0, 2}); ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 4);
             paper::form(w, C.day);
@@ -841,7 +855,7 @@ static void counterTab() {
             ImGui::TextDisabled("Question 9 must be Yes, the rest No.");
             ImGui::EndTabItem();
         }
-        if (tab(1, ICON_FA_ID_CARD "  ID")) {
+        if (!neonSale && tab(1, ICON_FA_ID_CARD "  ID")) {
             ImGui::Dummy({0, 6 * CFG.uiScale}); ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6);
             paper::idCard(w, face);
             if (!w.scanned) { if (accentButton(ICON_FA_BARCODE "  Scan it", true)) { career::scanId(C, w.id); careerSave(); } }
@@ -849,7 +863,7 @@ static void counterTab() {
             ImGui::TextDisabled("Does the name on the ID match the form? The date of birth, the address? Has it run out?");
             ImGui::EndTabItem();
         }
-        if (tab(2, ICON_FA_SHIELD_HALVED "  Check")) {
+        if (!neonSale && tab(2, ICON_FA_SHIELD_HALVED "  Check")) {
             ImGui::PushFont(gFontBold, 15.0f); ImGui::TextColored({0.6f, 0.85f, 0.65f, 1}, "NIRC  National Instant Records Check"); ImGui::PopFont();
             static const char* labels[4] = {"Last name", "First name", "Date of birth (MM/DD/YYYY)", "ID number"};
             ImGui::BeginDisabled(w.checked);
@@ -879,7 +893,7 @@ static void counterTab() {
             std::string& pg = pick[w.id];
             if (pg.empty() && !w.interest.empty() && C.stock[w.interest] > 0) pg = w.interest;
             int inStock = 0; for (auto& [g, n] : C.stock) inStock += n;
-            if (inStock == 0) ImGui::TextColored(warnC(), "No guns in stock yet: build some at your workbench. Sell them ammunition or take a cleaning job meanwhile.");
+            if (inStock == 0) ImGui::TextColored(warnC(), C.neon() ? "Nothing in stock yet: build some at your workbench. Sell power cells or take a recalibration job meanwhile." : "No guns in stock yet: build some at your workbench. Sell them ammunition or take a cleaning job meanwhile.");
             ImGui::SetNextItemWidth(220 * CFG.uiScale);
             if (ImGui::BeginCombo("##sellgun", pg.empty() ? "Show them..." : pg.c_str())) {
                 for (auto& [g, n] : C.stock) if (n > 0 && ImGui::Selectable((g + "  (" + std::to_string(n) + ")").c_str(), pg == g)) {
@@ -986,7 +1000,7 @@ bool careerThingWindow(int thing) {
             ImGui::PopStyleColor(); ImGui::PopStyleVar(2);
             ImGui::SameLine();
         };
-        chip("##cday", ICON_FA_CALENDAR, "Day", std::to_string(C.day), ImVec4(0.92f, 0.9f, 0.85f, 1), 90);
+        chip("##cday", ICON_FA_CALENDAR, C.neon() ? "Night" : "Day", std::to_string(C.day), ImVec4(0.92f, 0.9f, 0.85f, 1), 90);
         chip("##cmoney", ICON_FA_SACK_DOLLAR, "Money", usd(C.money), C.money < 0 ? ImVec4(1, 0.45f, 0.4f, 1) : ImVec4(0.55f, 0.92f, 0.6f, 1), 150);
         chip("##crep", ICON_FA_STAR, "Reputation", TextFormat("%.0f  %s", C.reputation, career::tierName(C.reputation)), ImVec4(0.95f, 0.8f, 0.45f, 1), 230);
         if (tipHover()) ImGui::SetTooltip("Good reviews and contracts done well raise it: more buyers online, more at your counter, and bigger orders\n(police from 35, the military from 60).");

@@ -344,6 +344,9 @@ void stepWalkers(float dt) {
 // stops at midnight until you close up (the owner's choice). A day takes the map's own day length, else 20 minutes.
 static double gShopHour = 8;
 double shopHour() { return gShopHour; }
+// the hour the shop's light (and its clock) shows: the neon career's shop opens at eight in the evening and runs through
+// the night (its day of 8:00-24:00 shown as 20:00-06:00)
+double shopLightHour() { return CAREER.neon() ? std::fmod(20 + (gShopHour - 8) * 10.0 / 16.0, 24.0) : gShopHour; }
 void shopClockTick(float dt) {
     double mins = ME.map.look.dayMinutes > 0 ? ME.map.look.dayMinutes : 20;
     gShopHour = std::min(24.0, gShopHour + dt * 24.0 / (mins * 60));
@@ -359,6 +362,25 @@ void shopEnter() {
     ME.version++;
     gOpen = -1;
     careerNoteMap(ME.map, CAREER.here);
+    if (CAREER.neon()) {   // (the neon career) coloured neon lights in the shop, once
+        bool has = false;
+        for (auto& e : ME.map.ents) has = has || (e.type == "light" && e.label == "neon");
+        if (!has) {
+            gmap::V3 c{0, 0, 0}; int n = 0;
+            for (auto& e : ME.map.ents) if (e.type == "shop_counter" || e.type == "shop_computer" || e.type == "station_bench") { c = c + e.pos; n++; }
+            if (n) c = c * (1.0 / n);
+            const double cols[4][3] = {{1.0, 0.15, 0.75}, {0.1, 0.85, 1.0}, {0.6, 0.2, 1.0}, {0.1, 1.0, 0.6}};
+            for (int k = 0; k < 4; k++) {
+                gmap::Entity L; L.type = "light"; L.label = "neon";
+                double a = k * 1.5708 + 0.6;
+                L.pos = {c.x + std::cos(a) * 2.6, 2.4, c.z + std::sin(a) * 2.6};
+                for (int q = 0; q < 3; q++) L.color[q] = cols[k][q];
+                L.power = 4; L.range = 8;
+                ME.map.ents.push_back(L);
+            }
+            ME.version++;
+        }
+    }
     // (0.9.19) guns rated before manufacturing steps existed: their steps from their blueprints
     for (auto& [name, sh] : CAREER.sheets)
         if (sh.steps.empty()) if (const CareerGun* g = careerGun(name)) sh.steps = g->fresh.steps;
@@ -555,7 +577,7 @@ void shopHud() {
         where = hp->name.empty() ? career::propertyKind(hp->kind).name : hp->name;
         if (hp->sells()) where += TextFormat("   store %.1f / 5", hp->rating);
     }
-    const char* top = TextFormat("Day %d  %s%s    %s    %s    %s", C.day, gmap::clockText(gShopHour).c_str(), gShopHour >= 24 ? " (closed: end the day at the door)" : "", TextFormat("$%.0f", C.money), career::tierName(C.reputation), where.c_str());
+    const char* top = TextFormat("%s %d  %s%s    %s    %s    %s", C.neon() ? "Night" : "Day", C.day, gmap::clockText(shopLightHour()).c_str(), gShopHour >= 24 ? " (closed: end the day at the door)" : "", TextFormat("$%.0f", C.money), career::tierName(C.reputation), where.c_str());
     float w = viewTextWidth(top, 15);
     DrawRectangleRounded({12 * s, 12 * s, w + 24 * s, 30 * s}, 0.4f, 6, Color{20, 23, 28, 170});
     viewText(top, 24 * s, 19 * s, 15, Color{235, 238, 242, 240});

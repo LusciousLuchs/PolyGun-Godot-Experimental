@@ -8,6 +8,14 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.22-alpha
+
+- **A second career: Neon.** When you start a new career, pick *Gunsmith* or *Neon: energy weapons*. The neon shop opens at night in a neon-lit city and sells the energy weapons from the energy weapon designer.
+  - Energy weapons are rated in **watts** (from their damage and rate of fire: a stock plasma rifle is about 40 W). They never jam, so rating one is instant.
+  - **No paperwork**: customers walk in and ask for what they want ("a bolt pistol for the night shift", "something that'll stop a combat drone"), by kind and wattage. Sell power cells and accessories, and take in old blasters to recalibrate.
+  - No contracts yet. Money, reputation, taxes, staff, properties and the machines work as in the gunsmith career.
+  - Some nights, **a tall stranger** in a black leather jacket and dark glasses is waiting at your counter. He wants a plasma rifle in the 40-watt range, and nothing else will do. He keeps coming back until he gets one.
+
 ## 0.9.21-alpha
 
 - **Energy weapons**, for fun: New > A new energy weapon. Sci-fi, so none of a real gun's needs: no cartridge, breech, feeding or fire control. Shape it however you like; the Energy tab sets how it shoots.

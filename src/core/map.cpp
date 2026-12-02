@@ -569,6 +569,7 @@ static json entJ(const Entity& e) {
     if (e.type == "target_paper" && e.ref == "moving") { je["travel"] = e.width; je["speed"] = e.range; }
     if (e.type == "light") je["light"] = {{"color", c3j(e.color)}, {"power", e.power}, {"range", e.range}, {"cone", e.cone}, {"pitch", e.pitch}};
     if (e.type == "display_pedestal" && !e.playing) je["turns"] = false;
+    if (e.type == "light" && !e.label.empty()) je["label"] = e.label;   // (the neon career's own lights)
     if (e.type == "radio") je["radio"] = {{"label", e.label}, {"volume", e.power}, {"reach", e.range}, {"on", e.playing}};
     if (!e.parts.empty()) { json ps = json::array(); for (auto& b : e.parts) ps.push_back(brushJ(b)); je["parts"] = ps; }
     if (!e.items.empty()) { json is = json::array(); for (auto& k : e.items) is.push_back(entJ(k)); je["items"] = is; }
@@ -595,6 +596,7 @@ static Entity entFromJ(const json& je) {
         e.cone = std::clamp(jl.value("cone", 0.0), 0.0, 179.0);
         e.pitch = std::clamp(jl.value("pitch", -90.0), -90.0, 90.0);
     }
+    if (e.type == "light") e.label = je.value("label", "");
     if (je.contains("radio") && je["radio"].is_object()) {
         auto& jr = je["radio"];
         e.label = jr.value("label", "");

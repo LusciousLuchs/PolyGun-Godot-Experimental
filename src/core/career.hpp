@@ -52,6 +52,8 @@ struct GunSheet {
     double buildHours = 0;       // to make one copy
     double materialCost = 0;     // $ of material in one copy
     std::vector<StepNeed> steps; // how a copy is made (stepsOf)
+    bool energyGun = false;      // an energy weapon (the neon career): `energy` is its power in watts, it never jams
+    std::string ekind;           // ...and its kind: plasma, bolt, beam, scatter
     double value() const;        // what a buyer thinks it's worth, $
     double quality() const;      // 0 .. 1: reliability, accuracy, handling together
 };
@@ -133,6 +135,9 @@ struct Walkin {
     // what you'd got to at the counter, kept when you walk away from it: the check system's fields and the step open
     std::string typed[4];
     int step = 0;
+    // (0.9.22) the neon career: the kind of energy weapon they're after ("" any), and who they are if they're someone
+    // special ("stranger": the tall man in the leather jacket who wants a plasma rifle in the 40-watt range)
+    std::string ekind, who;
 };
 // A job taken in at the counter (a gun to clean): done at your bench before the day's builds, paid when it's done
 struct Job { int id = 0; std::string who, what; double hours = 0, done = 0, pay = 0; };
@@ -206,7 +211,15 @@ struct Career {
     std::vector<Job> jobs;
     // (0.9.19) automation bought on the store: how many of each machine you own (they work once placed in a workshop)
     std::map<std::string, int> machines;
+    // (0.9.22) which career: "" the gunsmith's (real guns, paperwork, contracts), "neon" an energy-weapon shop in a neon
+    // city (energy weapons rated in watts, no paperwork, no contracts yet)
+    std::string kind;
+    bool strangerServed = false;            // neon: the tall stranger got his plasma rifle
+    int strangerVisits = 0;
+    bool neon() const { return kind == "neon"; }
 };
+void addStranger(Career& c);   // (neon) the tall stranger walks in now, first in the queue (tests, screenshots)
+double energyWatts(const Design& d);    // an energy weapon's power: its damage a second / 3.75 (a stock plasma rifle ~40 W)
 Property* propertyById(Career& c, int id);
 const Property* propertyById(const Career& c, int id);
 void ensureProperties(Career& c);
@@ -258,7 +271,7 @@ void refuseWalkin(Career& c, int walkinId, bool police);
 // Stage 4: a big order's range demonstration: hits on paper out of the rounds fired. Paid if it passes.
 bool demoResult(Career& c, int contractId, const std::string& gun, int hits, int shots);
 constexpr int DEMO_SHOTS = 20, DEMO_HITS = 12;
-Career newCareer(unsigned seed);
+Career newCareer(unsigned seed, const std::string& kind = "");
 std::string careerToJson(const Career& c);
 bool careerFromJson(const std::string& text, Career& c);
 

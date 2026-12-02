@@ -2,7 +2,7 @@
 
 Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the top of each list.
 
-## A futuristic / cyberpunk career (the owner's idea, 0.9.21: notes, not started)
+## A futuristic / cyberpunk career (the owner's idea; the Neon career, started 0.9.22: separate careers, the owner's choice)
 
 A second career next to the gunsmith's: a back-alley energy-weapon shop in a neon city, selling the guns made in the energy weapon designer.
 
@@ -11,7 +11,8 @@ A second career next to the gunsmith's: a back-alley energy-weapon shop in a neo
 - **The shop**: a neon-lit unit (a property shell made with the Level editor's tools: rain on the street outside, signs, shutters), displays with the guns' own glow, an ammo-counter display wall.
 - **Making them**: the manufacturing minigames suit it too (machining a heat sink, winding a coil, charging cells); batteries as stock you buy and sell; internal-power guns cost more to make.
 - **Paperwork**: there may be none, or a made-up licence system; the same choices the gunsmith career's counter makes (who you sell to) with sci-fi stakes.
-- Open questions for the owner: one career with both shops, or a separate career picked at the start? How much of the gunsmith career's rules carry over (taxes, staff, reputation)?
+- Done (0.9.22): a separate career picked at the start; energy weapons rated in watts; walk-ins by kind and wattage with no paperwork; power cells and recalibration jobs; the shop at night with neon lights; the tall stranger (he comes back until he gets his plasma rifle). Taxes, staff, reputation, properties and machines carry over unchanged (not answered by the owner yet: kept as the gunsmith career's).
+- Still to do: neon contracts (corporations, gangs, private security), a neon property shell and street outside (rain, signs), batteries and cells as their own stock, the stranger's own look beyond the character maker's clothes (a leather jacket), a sci-fi manufacturing twist on the minigames.
 
 ## Bugs (from playtesting, 0.2.1-alpha)
 

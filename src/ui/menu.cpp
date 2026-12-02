@@ -482,7 +482,13 @@ void careerPicker() {
     ImGui::InputTextWithHint("##cname", "Your shop's name", name, sizeof name);
     ImGui::SameLine();
     static int city = 0;
-    if (accentButton("Start", true, {-1, 0})) { uiTick(); A.showCareerPicker = false; init = false; careerBegin(name, city); ImGui::End(); return; }
+    static int kind = 0;   // 0 the gunsmith, 1 the neon city's energy-weapon shop
+    if (accentButton("Start", true, {-1, 0})) { uiTick(); A.showCareerPicker = false; init = false; careerBegin(name, city, kind ? "neon" : ""); ImGui::End(); return; }
+    ImGui::RadioButton("Gunsmith", &kind, 0);
+    if (tipHover()) ImGui::SetTooltip("Real guns: design them, build them, sell them at your counter (with the paperwork) and to contracts.");
+    ImGui::SameLine();
+    ImGui::RadioButton("Neon: energy weapons", &kind, 1);
+    if (tipHover()) ImGui::SetTooltip("A night-time shop in a neon city selling energy weapons from the energy weapon designer.\nNo paperwork: customers ask for what they want in watts. Some strange people come in after dark.");
     ImGui::TextDisabled("Where's your home garage? Click a city.");
     usMapPicker("##newcity", city, ImGui::GetContentRegionAvail().x);
     ImGui::SeparatorText("Your careers");
@@ -494,7 +500,7 @@ void careerPicker() {
         ImGui::PushFont(gFontBold, 0.0f);
         ImGui::TextUnformatted(c.name.c_str());
         ImGui::PopFont();
-        ImGui::TextDisabled("Day %d    $%.0f    %s", c.day, c.money, career::tierName(c.reputation));
+        ImGui::TextDisabled("%s%s %d    $%.0f    %s", c.kind == "neon" ? "Neon    " : "", c.kind == "neon" ? "Night" : "Day", c.day, c.money, career::tierName(c.reputation));
         ImGui::EndGroup();
         float bw = 80 * S();
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 2 * bw - ImGui::GetStyle().ItemSpacing.x);

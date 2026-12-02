@@ -21,6 +21,7 @@ int rndInt(Career& c, int lo, int hi) { return lo + (int)(rnd(c) * (hi - lo + 1)
 template <class T> const T& pick(Career& c, const std::vector<T>& v) { return v[std::min(v.size() - 1, (size_t)(rnd(c) * v.size()))]; }
 std::string money(double v) { char b[32]; std::snprintf(b, sizeof b, "$%.0f", v); return b; }
 // what a gun of a round this strong sells for, before its quality (pistols a few hundred, rifles about a thousand)
+std::string TextLine(const char* fmt, double v) { char b[64]; std::snprintf(b, sizeof b, fmt, v); return b; }
 double baseValue(double energy, bool twoHands, int capacity) {
     return 250 + 120 * std::log2(1 + std::max(0.0, energy) / 100) + (twoHands ? 250 : 0) + 4 * std::min(capacity, 30);
 }
@@ -34,7 +35,12 @@ double GunSheet::quality() const {
     double heft = twoHands ? clamp01(1 - (massKg - 7) / 5) : clamp01(1 - (massKg - 1.1) / 1.2);
     return 0.55 * rel + 0.2 * acc + 0.15 * kick + 0.1 * heft;
 }
-double GunSheet::value() const { return baseValue(energy, twoHands, capacity) * (0.35 + 0.9 * quality()); }
+double GunSheet::value() const { return baseValue(energyGun ? energy * 25 : energy, twoHands, capacity) * (0.35 + 0.9 * quality()); }   // (an energy weapon: its watts as if joules x 25)
+double energyWatts(const Design& d) {
+    const EnergyDef& e = d.energy;
+    double dps = e.kind == "beam" ? e.damage : e.damage * e.rate * (e.kind == "scatter" ? std::max(1, e.pellets) : 1);
+    return std::round(dps / 3.75 * 10) / 10;
+}
 
 GunSheet sheetOf(const Design& d) {
     GunSheet s;
@@ -76,6 +82,18 @@ GunSheet sheetOf(const Design& d) {
                 if (sg < 1.0) s.moa *= 5; else if (sg < 1.4) s.moa *= 1.6;
                 break;
             }
+    }
+    if (d.energy.on) {   // an energy weapon: rated in watts, never jams (nothing to jam), its spread as its accuracy
+        const EnergyDef& e = d.energy;
+        s.energyGun = true; s.ekind = e.kind;
+        s.energy = energyWatts(d);
+        s.caliber = std::string(energyKindName(e.kind)) + TextLine(" %.0f W", s.energy);
+        s.velocity = e.kind == "beam" ? 0 : e.speed;
+        s.capacity = e.shots;
+        s.recoil = 0.5;
+        s.moa = 1 + e.spread * 60 / 2;
+        s.rated = true; s.jamRate = 0; s.fired = 100; s.manual = false;
+        cost += 40 + 25 * (e.power == "internal");   // (cells and a coil; a power source inside costs more)
     }
     // to make one: every part shaped and fitted, cuts and turned parts take longer, springs wound, a barrel rifled
     s.buildHours = 0.5 + shaping + 0.3 * carves + 0.3 * turned + 0.15 * springs + 0.5 * rifled;   // (shaping: 0.2 h a steel part)
@@ -582,11 +600,12 @@ void letGo(Career& c, int i) { if (i >= 0 && i < (int)c.staff.size()) c.staff.er
 
 namespace { Walkin walkin(Career& c); Walkin errand(Career& c); }
 void addWalkins(Career& c, int n, int prop) { for (int i = 0; i < n; i++) { Walkin w = walkin(c); w.prop = prop; c.walkins.push_back(w); } }
-Career newCareer(unsigned seed) {
+Career newCareer(unsigned seed, const std::string& kind) {
     Career c;
     c.on = true;
+    c.kind = kind;
     c.rng = seed ? seed : 12345;
-    for (int k = 0; k < 2; k++) c.contracts.push_back(offer(c));   // (a couple of customers waiting on day 1)
+    if (!c.neon()) for (int k = 0; k < 2; k++) c.contracts.push_back(offer(c));   // (a couple of customers waiting on day 1)
     c.stations = {{"bench", 1}, {"counter", 1}};   // (your workshop: a bench and a counter, until you build it up)
     { Property p; p.id = 1; p.kind = "garage"; p.role = "both"; p.stations = c.stations; c.props.push_back(p); c.here = 1; }
     refreshCandidates(c);
@@ -604,6 +623,9 @@ Career newCareer(unsigned seed) {
     c.news = {"Day 1. You've opened your shop. Design a gun, rate it on the bench, build some copies and list them in your online store.",
               "Until then: sell ammunition and accessories at the counter, and take in guns to clean.",
               "Customers' orders are under Contracts."};
+    if (c.neon()) c.news = {"Night 1. Your energy-weapon shop is open. Design one in the energy weapon designer, build copies at your bench and list them online.",
+                            "Until then: sell power cells and accessories at the counter, and take in blasters to recalibrate.",
+                            "No paperwork here. Customers ask for what they want in watts."};
     return c;
 }
 
@@ -626,6 +648,18 @@ Walkin walkin(Career& c) {
     w.request = want.text; w.hands = want.hands; w.minEnergy = want.minE; w.maxEnergy = want.maxE;
     double e = want.maxE > 0 ? (want.minE + want.maxE) / 2 : std::max(want.minE, 500.0);
     w.budget = std::round(baseValue(e, want.hands == 2, 10) * (1.0 + 0.6 * rnd(c)) / 10) * 10;
+    if (c.neon()) {   // the neon city: what they want in watts and kinds, and no paperwork at all
+        struct NW { const char* text; int hands; double minW, maxW; const char* kind; };
+        static const std::vector<NW> N = {
+            {"A bolt pistol for the night shift. Nothing too loud.", 1, 15, 45, "bolt"}, {"Something that'll stop a combat drone. Plasma.", 0, 45, 0, "plasma"},
+            {"A cutting beam. I do salvage.", 0, 15, 0, "beam"}, {"A scatter gun for the apartment. Close range.", 0, 20, 0, "scatter"},
+            {"My first blaster. Easy on the battery.", 1, 0, 35, ""}, {"The heaviest thing you've got.", 2, 60, 0, ""},
+            {"A rifle for the rooftops. Bolts, long range.", 2, 25, 0, "bolt"}, {"Show me what's glowing.", 0, 0, 0, ""}};
+        const NW& n = pick(c, N);
+        w.request = n.text; w.hands = n.hands; w.minEnergy = n.minW; w.maxEnergy = n.maxW; w.ekind = n.kind;
+        double we = n.maxW > 0 ? (n.minW + n.maxW) / 2 : std::max(n.minW, 40.0);
+        w.budget = std::round(baseValue(we * 25, n.hands == 2, 30) * (1.0 + 0.6 * rnd(c)) / 10) * 10;
+    }
     int y = 1950 + rndInt(c, 0, 55), m = rndInt(c, 1, 12), d = rndInt(c, 1, 28);
     char b[64]; std::snprintf(b, sizeof b, "%02d/%02d/%d", m, d, y);
     w.dob = w.idDob = b;
@@ -652,6 +686,10 @@ Walkin walkin(Career& c) {
     std::snprintf(b, sizeof b, "%d lb", w.sex == "F" ? rndInt(c, 110, 210) : rndInt(c, 140, 260)); w.weight = b;
     w.answers = std::string(formQuestions().size(), 'N');
     w.answers[0] = 'Y';
+    if (c.neon()) {   // (no forms, no checks: whoever walks in can buy)
+        w.checked = true; w.result = "PROCEED"; w.scanned = true; w.scan = "VALID";
+        return w;
+    }
     if (rnd(c) < 0.02) {   // the one or two in a hundred who can't buy
         int kind = rndInt(c, 0, 6);
         if (kind <= 1) w.trouble = "denied";
@@ -691,7 +729,28 @@ Walkin errand(Career& c) {
         w.jobHours = std::round((0.75 + 1.75 * rnd(c)) * 4) / 4;
         w.jobPay = std::round((w.jobHours * 35 + 15) / 5) * 5;
     }
+    if (c.neon()) {   // the same errands, in the neon city: power cells, accessories, an old blaster recalibrated
+        if (w.want == "ammo") { static const std::vector<std::string> T = {"Power cells. A couple of packs.", "Just cells, please.", "My blaster's flat. Got cells?"}; w.request = pick(c, T); }
+        else if (w.want == "accessory") { static const std::vector<std::string> T = {"A holster that fits a bolt pistol?", "Need a sling and a spare battery clip.", "Got a heat-sink cover?"}; w.request = pick(c, T); }
+        else {
+            static const std::vector<std::string> G = {"old bolt pistol", "salvage cutter", "plasma carbine", "scatter gun", "police blaster"};
+            w.theirGun = pick(c, G);
+            char b[200]; std::snprintf(b, sizeof b, "My %s pulls to the left. Can you recalibrate it?", w.theirGun.c_str()); w.request = b;
+        }
+    }
     w.budget = 0;
+    return w;
+}
+// (neon) the tall stranger: a big man in a black leather jacket and dark glasses who comes in late and asks, word for
+// word, for "a plasma rifle in the 40-watt range". He keeps coming back until he gets one.
+Walkin stranger(Career& c) {
+    Walkin w = walkin(c);
+    w.who = "stranger";
+    w.name = w.idName = "The tall stranger";
+    w.request = "A plasma rifle in the 40-watt range.";
+    w.hands = 2; w.minEnergy = 30; w.maxEnergy = 50; w.ekind = "plasma";
+    w.budget = 9000;
+    w.interest.clear();
     return w;
 }
 }  // namespace
@@ -815,7 +874,7 @@ void endDay(Career& c) {
     c.contracts.erase(std::remove_if(c.contracts.begin(), c.contracts.end(), [&](const Contract& k) { return k.state == 0 && c.day >= k.dueDay - 4; }), c.contracts.end());
     int offered = 0;
     for (auto& k : c.contracts) if (k.state == 0) offered++;
-    if (offered < 4 && (offered < 2 || rnd(c) < 0.5)) {
+    if (!c.neon() && offered < 4 && (offered < 2 || rnd(c) < 0.5)) {
         Contract k = offer(c);
         std::snprintf(b, sizeof b, "New contract offered: %s (%s, %s).", k.title.c_str(), k.client.c_str(), money(k.pay).c_str()); c.news.push_back(b);
         c.contracts.push_back(k);
@@ -840,6 +899,15 @@ void endDay(Career& c) {
             c.walkins.push_back(w);
         }
         for (int i = 0, m = 1 + (rnd(c) < 0.6 ? 1 : 0) + (int)(c.reputation / 40); i < m; i++) { Walkin w = errand(c); w.prop = p.id; c.walkins.push_back(w); }   // (ammo, accessories, cleaning)
+    }
+    if (c.neon() && !c.strangerServed && c.day >= 2 && rnd(c) < (c.strangerVisits ? 0.4 : 0.6)) {   // he comes in late, some nights
+        int prop = 1;
+        for (auto& p : c.props) if (p.sells()) { prop = p.id; break; }
+        Walkin w = stranger(c); w.prop = prop;
+        c.walkins.push_back(w);
+        c.strangerVisits++;
+        c.news.push_back(c.strangerVisits == 1 ? "A tall man in a leather jacket and dark glasses is waiting at your counter. He doesn't blink."
+                                               : "The tall stranger is back.");
     }
     if (!c.props.empty() && c.accessories > 0) {   // accessories: the day's customers (and people who only came in for ammo)
         int sold = 0;
@@ -936,6 +1004,7 @@ void soldToProhibited(Career& c) {
 std::string careerToJson(const Career& c) {
     json o;
     o["gunsmithCareer"] = 1;
+    if (c.neon()) { o["kind"] = c.kind; o["strangerServed"] = c.strangerServed; o["strangerVisits"] = c.strangerVisits; }
     o["money"] = c.money; o["day"] = c.day; o["reputation"] = c.reputation; o["hoursPerDay"] = c.hoursPerDay;
     o["rng"] = c.rng; o["nextId"] = c.nextId;
     json S = json::object();
@@ -943,6 +1012,7 @@ std::string careerToJson(const Career& c) {
         S[k] = {{"rated", s.rated}, {"jamRate", s.jamRate}, {"fired", s.fired}, {"manual", s.manual}, {"cheats", s.cheats}, {"caliber", s.caliber}, {"energy", s.energy},
                 {"velocity", s.velocity}, {"massKg", s.massKg}, {"recoil", s.recoil}, {"barrelMm", s.barrelMm}, {"moa", s.moa}, {"capacity", s.capacity},
                 {"twoHands", s.twoHands}, {"posed", s.posed}, {"parts", s.parts}, {"buildHours", s.buildHours}, {"materialCost", s.materialCost}};
+    for (auto& [k, s] : c.sheets) if (s.energyGun) { S[k]["energyGun"] = true; S[k]["ekind"] = s.ekind; }
     for (auto& [k, s] : c.sheets) {
         if (s.steps.empty()) continue;
         json A = json::array();
@@ -996,6 +1066,8 @@ std::string careerToJson(const Career& c) {
         if (w.want == "cleaning") { j["theirGun"] = w.theirGun; j["jobHours"] = w.jobHours; j["jobPay"] = w.jobPay; }
         if (!w.typed[0].empty() || !w.typed[1].empty() || !w.typed[2].empty() || !w.typed[3].empty()) j["typed"] = {w.typed[0], w.typed[1], w.typed[2], w.typed[3]};
         if (w.step) j["step"] = w.step;
+        if (!w.ekind.empty()) j["ekind"] = w.ekind;
+        if (!w.who.empty()) j["who"] = w.who;
     }
     o["walkins"] = W;
     json Jb = json::array();
@@ -1021,6 +1093,7 @@ bool careerFromJson(const std::string& text, Career& out) {
     c.on = true;
     c.money = o.value("money", 6000.0); c.day = o.value("day", 1); c.reputation = o.value("reputation", 0.0); c.hoursPerDay = o.value("hoursPerDay", 8.0);
     c.rng = o.value("rng", 12345u); c.nextId = o.value("nextId", 1);
+    c.kind = o.value("kind", ""); c.strangerServed = o.value("strangerServed", false); c.strangerVisits = o.value("strangerVisits", 0);
     if (o.contains("sheets") && o["sheets"].is_object())
         for (auto& [k, j] : o["sheets"].items()) {
             GunSheet s; s.name = k;
@@ -1028,6 +1101,7 @@ bool careerFromJson(const std::string& text, Career& out) {
             s.caliber = j.value("caliber", ""); s.energy = j.value("energy", 0.0); s.velocity = j.value("velocity", 0.0); s.massKg = j.value("massKg", 0.0);
             s.recoil = j.value("recoil", 0.0); s.barrelMm = j.value("barrelMm", 0.0); s.moa = j.value("moa", 0.0); s.capacity = j.value("capacity", 0);
             s.twoHands = j.value("twoHands", false); s.posed = j.value("posed", true); s.parts = j.value("parts", 0); s.buildHours = j.value("buildHours", 1.0); s.materialCost = j.value("materialCost", 0.0);
+            s.energyGun = j.value("energyGun", false); s.ekind = j.value("ekind", "");
             if (j.contains("steps") && j["steps"].is_array())
                 for (auto& x : j["steps"]) {
                     StepNeed n; n.kind = x.value("kind", ""); n.parts = x.value("parts", 0); n.hours = x.value("hours", 0.0); n.part = x.value("part", "");
@@ -1069,7 +1143,7 @@ bool careerFromJson(const std::string& text, Career& out) {
         w.id = j.value("id", 0); w.name = j.value("name", ""); w.idName = j.value("idName", ""); w.request = j.value("request", ""); w.hands = j.value("hands", 0);
         w.minEnergy = j.value("minEnergy", 0.0); w.maxEnergy = j.value("maxEnergy", 0.0); w.budget = j.value("budget", 0.0); w.dob = j.value("dob", ""); w.idDob = j.value("idDob", "");
         w.idExpires = j.value("idExpires", ""); w.trouble = j.value("trouble", ""); w.checked = j.value("checked", false); w.result = j.value("result", ""); w.state = j.value("state", 0);
-        w.prop = j.value("prop", 1); w.interest = j.value("interest", "");
+        w.prop = j.value("prop", 1); w.interest = j.value("interest", ""); w.ekind = j.value("ekind", ""); w.who = j.value("who", "");
         w.address = j.value("address", ""); w.idAddress = j.value("idAddress", w.address); w.idNumber = j.value("idNumber", ""); w.idState = j.value("idState", "");
         w.sex = j.value("sex", ""); w.height = j.value("height", ""); w.weight = j.value("weight", ""); w.birthPlace = j.value("birthPlace", "");
         w.answers = j.value("answers", std::string(formQuestions().size(), 'N')); if (!w.answers.empty() && !j.contains("answers")) w.answers[0] = 'Y';
@@ -1194,6 +1268,7 @@ bool sellToWalkin(Career& c, int id, const std::string& gun, double price, std::
     if (w->hands == 2 && (!s.posed || !s.twoHands)) return no("\"I wanted a long gun.\"");
     if (w->minEnergy > 0 && s.energy < w->minEnergy) return no("\"Bit light for what I need.\"");
     if (w->maxEnergy > 0 && s.energy > w->maxEnergy) return no("\"That's more gun than I want.\"");
+    if (!w->ekind.empty() && s.ekind != w->ekind) return no(w->who == "stranger" ? "He looks at it, then at you. \"Plasma.\"" : "\"Not the kind I asked for.\"");
     bool wanted = !w->interest.empty() && w->interest == gun;   // the one they saw on display
     if (price > w->budget * (wanted ? 1.15 : 1.0)) return no("\"That's more than I can spend.\"");
     bool bad = c.flawed[gun] > 0 && rnd(c) * c.stock[gun] < c.flawed[gun];
@@ -1207,11 +1282,17 @@ bool sellToWalkin(Career& c, int id, const std::string& gun, double price, std::
     std::snprintf(b, sizeof b, "Sold a %s over the counter to %s for %s.", gun.c_str(), w->name.c_str(), money(price).c_str());
     c.news.push_back(b);
     if (!w->trouble.empty()) soldToProhibited(c);   // (they shouldn't have had it)
+    if (w->who == "stranger") {
+        c.strangerServed = true;
+        c.reputation = std::min(100.0, c.reputation + 5);
+        c.news.push_back("The tall stranger paid in cash and left without a word. Word gets round: people have heard about your shop.");
+    }
     return true;
 }
 void refuseWalkin(Career& c, int id, bool police) {
     Walkin* w = findWalkin(c, id);
     if (!w || w->state != 0) return;
+    if (w->who == "stranger") { w->state = 2; c.news.push_back("The tall stranger looks round the shop once and says he'll be back."); return; }
     w->state = police ? 3 : 2;
     if (!w->trouble.empty() && police) { c.reputation = std::min(100.0, c.reputation + 2); c.news.push_back("The deputies came for " + w->name + ". The sheriff thanks you for the call."); }
     else if (w->trouble.empty() && police) { c.reputation = std::max(0.0, c.reputation - 2); c.news.push_back("You called the police on " + w->name + ", who'd done nothing wrong. Awkward."); }
@@ -1302,5 +1383,11 @@ bool demoResult(Career& c, int id, const std::string& gun, int hits, int shots) 
         return false;
     }
     return false;
+}
+void addStranger(Career& c) {
+    Walkin w = stranger(c);
+    w.prop = c.here;
+    c.walkins.insert(c.walkins.begin(), w);
+    c.strangerVisits++;
 }
 }  // namespace career
