@@ -301,25 +301,48 @@ Mesh buildPartMesh(const BodyDef& dIn, bool rough) {
 // Cutting a part on a worker thread: its uncut solid and its cutters go in, the cut solid's triangles come out; the
 // part shows uncut until then (cutting a part with many cuts can take a good part of a second)
 namespace {
-struct CutJob { std::string key, id; std::future<CarvedTris> fut; };
+struct CutJob { std::string key, id, base; std::vector<std::string> cuts; std::future<CarvedTris> fut; };
 std::map<int, std::unique_ptr<CutJob>> gCutJobs;
+// (0.9.25, the owner's "cutting holes causes immense lag"): a job whose part changed again is left to finish on its own
+// and dropped then; waiting for it here froze the editor for as long as the whole old cut took
+std::vector<std::unique_ptr<CutJob>> gStaleJobs;
+void dropFinishedStale() {
+    gStaleJobs.erase(std::remove_if(gStaleJobs.begin(), gStaleJobs.end(), [](const std::unique_ptr<CutJob>& j) {
+        return j->fut.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }), gStaleJobs.end());
 }
-static bool cutJob(int i, const BodyDef& dIn, const std::string& key) {   // true once the cut solid is in place
+// Each part's solid as last cut (before its finish: smoothing, picture, lean), with what it was cut from: the uncut
+// shape's key and each cut's. A hole added to it is then cut from this alone, instead of every hole again from the start.
+struct CutCache { std::string base; std::vector<std::string> cuts; CarvedTris tris; };
+std::map<std::string, CutCache> gCutCache;   // by part id
+}
+static double trisVolume(const CarvedTris& t) {   // (GUNSMITH_CARVEPERF) the solid's volume, mm^3
+    double v = 0;
+    for (size_t k = 0; k + 8 < t.v.size(); k += 9) {
+        const float* a = &t.v[k]; const float* b = a + 3; const float* c = a + 6;
+        v += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+    }
+    return v / (U * U * U);
+}
+static void rememberCut(const std::string& id, const std::string& base, const std::vector<std::string>& cuts, const CarvedTris& t) {
+    CutCache& c = gCutCache[id];
+    c.base = base; c.cuts = cuts; c.tris = t;
+}
+static bool cutJob(int i, const BodyDef& dIn, const std::string& key, const std::string& base, const std::vector<std::string>& cuts) {   // true once the cut solid is in place
     auto it = gCutJobs.find(i);
     if (it != gCutJobs.end() && (it->second->key != key || it->second->id != dIn.id)) {   // (changed again: that one's stale)
-        it->second->fut.wait();
+        gStaleJobs.push_back(std::move(it->second));
         gCutJobs.erase(it);
         it = gCutJobs.end();
     }
     if (it == gCutJobs.end()) {
         BodyDef d = dIn;
         V2 c = centroidOf(d);
-        Mesh base = partBase(d, c);
-        std::vector<float> v(base.vertices, base.vertices + base.vertexCount * 3), n(base.normals, base.normals + base.vertexCount * 3);
-        UnloadMesh(base);
+        Mesh solid = partBase(d, c);
+        std::vector<float> v(solid.vertices, solid.vertices + solid.vertexCount * 3), n(solid.normals, solid.normals + solid.vertexCount * 3);
+        UnloadMesh(solid);
         auto cut = partCutters(d, c);
         auto job = std::make_unique<CutJob>();
-        job->key = key; job->id = dIn.id;
+        job->key = key; job->id = dIn.id; job->base = base; job->cuts = cuts;
         if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %d sent to the worker thread\n", i);
         job->fut = std::async(std::launch::async, [v = std::move(v), n = std::move(n), cut = std::move(cut)]() { return carveTris(v, n, cut); });
         gCutJobs[i] = std::move(job);
@@ -327,8 +350,9 @@ static bool cutJob(int i, const BodyDef& dIn, const std::string& key) {   // tru
     }
     if (it->second->fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
     CarvedTris t = it->second->fut.get();
+    rememberCut(it->second->id, it->second->base, it->second->cuts, t);
     gCutJobs.erase(it);
-    if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %d cut on the worker thread: %d triangles\n", i, (int)(t.v.size() / 9));
+    if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %d cut on the worker thread: %d triangles, %.2f mm3\n", i, (int)(t.v.size() / 9), trisVolume(t));
     Mesh m = uploadTris(t);
     BodyDef d = dIn;
     partFinish(m, d);
@@ -340,6 +364,7 @@ static bool cutJob(int i, const BodyDef& dIn, const std::string& key) {   // tru
 static bool gSyncCuts = std::getenv("GUNSMITH_SYNCCUTS") != nullptr;   // (screenshots and tests: cut at once)
 static void ensureMeshes() {
     auto& D = A.design;
+    dropFinishedStale();
     A.meshes.resize(D.bodies.size());
     for (size_t i = 0; i < D.bodies.size(); i++) {
         auto& d = D.bodies[i];
@@ -353,8 +378,12 @@ static void ensureMeshes() {
         if (depthShaped(d)) for (size_t q = 0; q < d.pts.size(); q++) k << 'D' << d.depthOff[q].x << ' ' << d.depthOff[q].y << ' ' << d.depthZn[q] << ' ' << d.depthZf[q];
         if (d.barrel.on) k << 'B' << d.barrel.cart.caseLen << ' ' << d.barrel.cart.headDia() << ' ' << d.barrel.cart.bulletDia << ' ' << d.barrel.rifled << d.barrel.grooves << d.barrel.muzzleEnd;
         if (d.hollow.on) { k << 'H' << d.hollow.wall << ' ' << d.hollow.sides; for (double e : d.hollow.edges) k << 'e' << e; }
-        for (auto& c : d.carves) k << 'c' << c.shape << c.at.x << ' ' << c.at.y << ' ' << c.atZ << ' ' << c.dx << ' ' << c.dy << ' ' << c.dz << ' ' << c.spin << ' ' << c.w << ' ' << c.h << ' ' << c.depth;
-        std::string key = k.str();
+        if (D.breech.cylinder.on && d.id == D.breech.chamber) { CylGeo g = cylGeo(); k << 'C' << g.n << ' ' << g.r << ' ' << g.len << ' ' << D.breech.cart.headDia(); }
+        std::string base = k.str();
+        std::vector<std::string> cutKeys;
+        for (auto& c : d.carves) { std::ostringstream ck; ck << 'c' << c.shape << c.at.x << ' ' << c.at.y << ' ' << c.atZ << ' ' << c.dx << ' ' << c.dy << ' ' << c.dz << ' ' << c.spin << ' ' << c.w << ' ' << c.h << ' ' << c.depth; cutKeys.push_back(ck.str()); }
+        std::string key = base;
+        for (auto& ck : cutKeys) key += ck;
         // while a part is being changed (dragged, typed) its cuts (carves, a barrel's bore and chamber) are left out, and
         // made once it has been still for a moment: cutting the solid every frame is what makes dragging slow
         const double SETTLE = 0.6;
@@ -362,13 +391,56 @@ static void ensureMeshes() {
         bool hasCuts = !d.carves.empty() || carve::hollowOn(d) || d.barrel.on || (D.breech.cylinder.on && d.id == D.breech.chamber);
         if (A.meshes[i].ok && A.meshes[i].key == key) {
             if (!(A.meshes[i].rough && now - A.meshes[i].changedAt >= SETTLE)) continue;   // (rough and settled: cut it now)
-            if (A.mode == Mode::Build && !gSyncCuts) { cutJob((int)i, d, key); continue; }   // (on a worker thread: the editor doesn't stall)
-        } else if (A.meshes[i].ok) A.meshes[i].changedAt = now;
+            if (A.mode == Mode::Build && !gSyncCuts) { cutJob((int)i, d, key, base, cutKeys); continue; }   // (on a worker thread: the editor doesn't stall)
+        } else if (A.meshes[i].ok) {
+            A.meshes[i].changedAt = now;
+            // only holes added (the part and its earlier holes as they were): cut just the new ones from the solid as it
+            // was last cut, at once; the part's other holes stay where they are instead of vanishing and coming back
+            auto cc = gCutCache.find(d.id);
+            if (cc != gCutCache.end() && cc->second.base == base && cc->second.cuts.size() < cutKeys.size()
+                && cutKeys.size() - cc->second.cuts.size() <= 4 && cc->second.tris.v.size() < 9 * 60000
+                && std::equal(cc->second.cuts.begin(), cc->second.cuts.end(), cutKeys.begin())) {
+                double tb = GetTime();
+                BodyDef only = d;   // (just the new holes: no bore, chamber, cylinder or hollow, they're cut already)
+                only.carves.assign(d.carves.begin() + cc->second.cuts.size(), d.carves.end());
+                only.barrel.on = false; only.hollow.on = false; only.id = "\x01";
+                if (only.round) carve::syncRound(only);
+                CarvedTris t = carveTris(cc->second.tris.v, cc->second.tris.n, partCutters(only, centroidOf(only)));
+                rememberCut(d.id, base, cutKeys, t);
+                Mesh m = uploadTris(t);
+                partFinish(m, d);
+                UnloadMesh(A.meshes[i].mesh);
+                // shown at once; a clean cut of the whole part follows on the worker thread (cutting a solid that was cut
+                // before splits it into ever more pieces: measured 1775 triangles against 906 after six holes)
+                A.meshes[i].mesh = m; A.meshes[i].key = key; A.meshes[i].rough = true; A.meshes[i].changedAt = now - SETTLE;
+                if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %zu: %zu new cut(s) only, %.1f ms, %d triangles, %.2f mm3\n", i, only.carves.size(), (GetTime() - tb) * 1000, m.triangleCount, trisVolume(t));
+                continue;
+            }
+        }
         bool rough = hasCuts && A.meshes[i].ok && now - A.meshes[i].changedAt < SETTLE && A.mode == Mode::Build;
         if (A.meshes[i].ok) UnloadMesh(A.meshes[i].mesh);
         if (d.round) carve::syncRound(d);   // (a round part's thickness is its width across)
         double tb = GetTime();
-        A.meshes[i].mesh = buildPartMesh(d, rough);
+        if (!rough && !hasCuts) {   // uncut: kept too, so the first hole on it is cut at once
+            V2 c = centroidOf(d);
+            Mesh mb = partBase(d, c);
+            CarvedTris t;
+            t.v.assign(mb.vertices, mb.vertices + mb.vertexCount * 3);
+            if (mb.normals) t.n.assign(mb.normals, mb.normals + mb.vertexCount * 3); else t.n.assign(t.v.size(), 0.f);
+            UnloadMesh(mb);
+            rememberCut(d.id, base, cutKeys, t);
+            A.meshes[i].mesh = uploadTris(t);
+            partFinish(A.meshes[i].mesh, d);
+        } else if (!rough && hasCuts) {   // cut in line: kept for adding holes later
+            V2 c = centroidOf(d);
+            Mesh mb = partBase(d, c);
+            std::vector<float> v(mb.vertices, mb.vertices + mb.vertexCount * 3), n(mb.normals, mb.normals + mb.vertexCount * 3);
+            UnloadMesh(mb);
+            CarvedTris t = carveTris(v, n, partCutters(d, c));
+            rememberCut(d.id, base, cutKeys, t);
+            A.meshes[i].mesh = uploadTris(t);
+            partFinish(A.meshes[i].mesh, d);
+        } else A.meshes[i].mesh = buildPartMesh(d, rough);
         if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %zu (%d cuts, %s): %.1f ms, %d triangles\n", i, (int)d.carves.size(), rough ? "rough" : "cut", (GetTime() - tb) * 1000, A.meshes[i].mesh.triangleCount);
         A.meshes[i].key = key;
         A.meshes[i].ok = true;

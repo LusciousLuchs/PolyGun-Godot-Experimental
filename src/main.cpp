@@ -636,6 +636,22 @@ int main(int argc, char** argv) {
             } else b.carves[0].w += 0.3;
         }
 
+        if (const char* e = std::getenv("GUNSMITH_CUTSTEPS"); e && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()) {
+            // (tests) a cut added every 15 frames from frame 10, as a player would, and every slow frame printed
+            static double last = GetTime();
+            double now = GetTime();
+            if (frame > 10 && now - last > 0.03) std::printf("CUTSTEPS frame %d: %.0f ms (%zu cuts)\n", frame, (now - last) * 1000, A.design.bodies[A.sel.idx].carves.size());
+            last = now;
+            static int added = 0;
+            if (frame >= 10 && (frame - 10) % 15 == 0 && added < std::atoi(e)) {
+                BodyDef& b = A.design.bodies[A.sel.idx];
+                V2 c = centroidOf(b);
+                CarveDef cv; cv.shape = "circle"; cv.at = {c.x - 40 + (added % 10) * 8, c.y - 4 + (added / 10) * 5}; cv.atZ = b.thick / 2; cv.dx = 0; cv.dy = 0; cv.dz = -1; cv.w = cv.h = 3; cv.depth = 2;
+                b.carves.push_back(cv); added++;
+                std::printf("CUTSTEPS frame %d: cut %d added\n", frame, added);
+                commit();
+            }
+        }
         handleKeys();
         if (!demo.empty() && A.S && demo == "reload") A.S->magRelease = frame >= 5 && frame < 40;
         hintOverlay();

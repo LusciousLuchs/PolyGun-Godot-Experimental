@@ -11,6 +11,7 @@ The version is set in one place, at the top of `CMakeLists.txt`.
 ## 0.9.25-alpha
 
 - **Size labels switch**: a new ruler button on the designer's top bar hides or shows the Length, Height, Thick and Across labels beside a selected part, for when they get in the way of the arrows or a face. They're still there when you switch them back on, and the game remembers your choice.
+- **Cutting holes is much faster**: a new hole is cut into the part straight away, about 1 to 10 ms, without the part's other holes vanishing and being worked out again. The game also no longer freezes when you change a part while it's still finishing an earlier cut.
 - Fixed: after you resized or moved a part, its old edge lines could stay drawn where it used to be.
 
 ## 0.9.24-alpha
