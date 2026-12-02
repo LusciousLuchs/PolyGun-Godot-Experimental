@@ -2,6 +2,7 @@
 #include "app/radio.hpp"
 #include "app/pose.hpp"
 #include "app/app.hpp"
+#include "app/energy.hpp"
 #include "npcai.hpp"
 #include "app/pieces.hpp"
 #include "app/fitbench.hpp"
@@ -184,6 +185,15 @@ int main(int argc, char** argv) {
     bool loaded = false;
     if (in && presetArg.empty()) { std::stringstream ss; ss << in.rdbuf(); loaded = designFromJson(ss.str(), A.design); }
     if (!loaded) A.design = loadPreset(presetArg.empty() ? "blank" : presetArg);   // (0.9.11: no example gun to start with)
+    if (const char* c = std::getenv("GUNSMITH_COUNTER")) {   // (screenshots) part ids made ammo counters: "slide,frame"
+        std::string ids = c, id;
+        for (size_t i = 0; i <= ids.size(); i++) {
+            if (i < ids.size() && ids[i] != ',') { id += ids[i]; continue; }
+            int bi = A.design.bodyIndex(id);
+            if (bi >= 0) A.design.bodies[bi].counter = true;
+            id.clear();
+        }
+    }
     A.lastSnap = designToJson(A.design);
     A.vw = GetScreenWidth() - (int)PANEL_W;
     A.vh = GetScreenHeight() - (int)TOOLBAR_H;
@@ -573,7 +583,7 @@ int main(int argc, char** argv) {
         if (A.posing || (A.S && sim::animPlaying(*A.S))) {  // the gun at this hold's tilt, and the mannequin holding it
             rlPushMatrix(); rlMultMatrixf(MatrixToFloat(poseGunMatrix())); drawScene(); rlPopMatrix();
             drawPoseBody();
-        } else drawScene();
+        } else { drawScene(); if (A.design.energy.on && A.mode == Mode::Test) energy::benchDraw(A.design); }
         endViewport3D();
         setShadow(false);
         aoOff();

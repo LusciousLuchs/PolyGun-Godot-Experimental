@@ -2112,6 +2112,23 @@ static void garageStreet() {
     std::printf("  garage street: %zu blocks, path-finding grid %.0f ms, a walking step %.1f us\n", m.brushes.size(), navMs, sweepUs);
     CHECK(navMs < 4000 && sweepUs < 500, "the street is quick enough to walk and plan routes on");
 }
+static void energyWeapons() {
+    std::printf("energyWeapons\n");
+    Design d = newEnergyWeapon();
+    CHECK(d.energy.on && !d.fcgRequired && d.bodyIndex(d.energy.battery) >= 0, "a new energy weapon: no fire control needed, a battery part");
+    Design back;
+    CHECK(designFromJson(designToJson(d), back) && back.energy.on && back.energy.kind == d.energy.kind && back.energy.shots == d.energy.shots
+          && back.energy.battery == "battery" && back.bodies[back.bodyIndex("counter")].counter, "it saves and loads, with its ammo counter");
+    for (auto& k : energyKinds()) { EnergyDef e; energyKindDefaults(e, k); CHECK(e.kind == k && e.damage > 0 && e.rate > 0 && e.shots > 0, (std::string("the ") + energyKindName(k) + " kind has its numbers").c_str()); }
+    auto S = sim::build(d);
+    S->trigger = true; S->pressed = true;
+    for (int i = 0; i < 120; i++) sim::run(*S, 1 / 60.0);
+    bool held = true;
+    for (auto& b : S->bodies) if (!b.gone && !b.isRound) held = held && std::fabs(b.x - b.x0) < 1e-6 && std::fabs(b.y - b.y0) < 1e-6;
+    CHECK(S->shots == 0 && held, "the physics fires no cartridge from it, and its parts (the battery too) stay where they're drawn");
+    Design old = loadPreset("blowback");
+    CHECK(!old.energy.on, "a real gun is not an energy weapon");
+}
 static void gunDisplays() {
     std::printf("gunDisplays\n");
     using namespace gmap;
@@ -4022,6 +4039,7 @@ int main() {
         else if (o == "cove") roundOverCut();
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
+        else if (o == "energy") energyWeapons();
         else if (o == "maprot") mapRotateGlass();
         else if (o == "garage") garageStreet();
         else if (o == "autoanim") autoAnimTest();
@@ -4094,6 +4112,7 @@ int main() {
     careerEarlyIncome();
     careerManufacturing();
     gunDisplays();
+    energyWeapons();
     mapRotateGlass();
     garageStreet();
     autoAnimTest();

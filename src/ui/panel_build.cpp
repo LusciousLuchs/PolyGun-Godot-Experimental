@@ -1029,6 +1029,14 @@ static void inspectPart(BodyDef& b) {
                 }
                 if (ImGui::Button(ICON_FA_KEY "  More in the Bolt tab: lugs, handle, straight pulls", {-1, 0})) gPanelTab = 5;
             }
+            if (pCheck("Ammo counter display", b.counter, "This part is a display showing the rounds left (an energy weapon's shots left), in glowing digits on its sides.\n"
+                                                         "Make it a flat, dark part where you want the numbers.")) editedAny = true;
+            if (b.counter) {
+                prop("Digits' colour");
+                float col[3] = {((b.counterColor >> 24) & 255) / 255.f, ((b.counterColor >> 16) & 255) / 255.f, ((b.counterColor >> 8) & 255) / 255.f};
+                if (ImGui::ColorEdit3("##ctrcol", col, ImGuiColorEditFlags_NoInputs)) { b.counterColor = ((unsigned)(col[0] * 255) << 24) | ((unsigned)(col[1] * 255) << 16) | ((unsigned)(col[2] * 255) << 8) | 255u; editedAny = true; }
+            }
+            if (!D.energy.on) {   // (an energy weapon needs no fire control)
             // the fire control group: the built-in trigger, sear and hammer or striker live in this part (new guns need
             // one, or drawn fire control), and its selector's positions
             bool wasFcg = b.fcg;
@@ -1072,8 +1080,9 @@ static void inspectPart(BodyDef& b) {
                 }
                 muted((std::string("On the bench and range, ") + keyName(keyOf(Act::Selector)) + " turns the selector. To draw a real selector lever instead, make it a control pressed by Selector.").c_str());
             }
+            }
         }
-        {
+        if (!D.energy.on) {
             std::string why;
             if (!hasFireControl(D, &why)) ImGui::TextColored(colWarn(), "%s", why.c_str());
         }
@@ -2496,6 +2505,22 @@ static void blueprintWindow() {
             if (ImGui::IsMouseDoubleClicked(0)) openFile(p);
         }
     }
+    std::vector<fs::path> ens;
+    if (fs::exists(ENERGY_DIR))
+        for (auto& e : fs::directory_iterator(ENERGY_DIR)) if (e.path().extension() == ".json") ens.push_back(e.path());
+    std::sort(ens.begin(), ens.end());
+    ImGui::SeparatorText("Your energy weapons");
+    if (ens.empty()) muted("None yet: New > A new energy weapon.");
+    for (auto& p : ens) {
+        std::string n = p.stem().string(), low = n;
+        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+        if (!f.empty() && low.find(f) == std::string::npos) continue;
+        bool sel = picked == p.string();
+        if (ImGui::Selectable((n + "##energy").c_str(), sel, ImGuiSelectableFlags_AllowDoubleClick)) {
+            if (!sel) { picked = p.string(); info = readBlueprint(p); renaming = false; }
+            if (ImGui::IsMouseDoubleClicked(0)) openFile(p);
+        }
+    }
     std::vector<fs::path> atts;
     if (fs::exists(ATTACH_DIR))
         for (auto& e : fs::directory_iterator(ATTACH_DIR)) if (e.path().extension() == ".json") atts.push_back(e.path());
@@ -2628,6 +2653,11 @@ void fileButtons() {
             loadDesign(loadPreset("blank"), "A new design. Undo brings back what you had (and your last one is still in Open if you saved it).");
             A.saveName[0] = 0;
         }
+        if (ImGui::Selectable("A new energy weapon")) {
+            loadDesign(newEnergyWeapon(), "A new energy weapon: sci-fi, so it needs no cartridge, breech or feeding. Shape it however you like; how it shoots is in the Energy tab.");
+            A.saveName[0] = 0;
+        }
+        if (tipHover()) ImGui::SetTooltip("Plasma, laser bolts, laser beams, scatter guns. Powered by a battery that plugs into its socket,\nor by a power source inside it. Kept in its own Energy weapons folder.");
         if (ImGui::Selectable("A new attachment")) {
             Design d; d.name = "New attachment"; d.attach.on = true; d.attach.job = "optic";
             loadDesign(d, "A new attachment: draw it with the same tools as a gun. What it is and how it mounts are in the Attachment tab.");
@@ -2745,6 +2775,77 @@ static void colourRow(const char* label, std::string& hex, const char* usual, co
     if (!hex.empty()) { ImGui::SameLine(); if (ImGui::SmallButton("Usual")) { hex.clear(); editedAny = true; } }
     ImGui::PopID();
 }
+// An energy weapon: what it shoots, how much a battery holds, where its power comes from. None of a real gun's needs.
+static void energyTab() {
+    auto& D = A.design;
+    auto& e = D.energy;
+    ImGui::Dummy({0, 4 * S()});
+    muted("Sci-fi: no cartridge, breech, feeding or fire control. Shape it however you like; this is how it shoots. "
+          "Shots leave from the muzzle point, along the line from the breech face point behind it (drag both in the view).");
+    ImGui::SeparatorText("What it shoots");
+    for (auto& k : energyKinds()) {
+        if (ImGui::RadioButton(energyKindName(k), e.kind == k)) {   // (the kind's usual numbers, keeping your battery's size)
+            int keep = e.shots;
+            energyKindDefaults(e, k);
+            e.shots = keep;
+            editedAny = true;
+        }
+        if (tipHover()) ImGui::SetTooltip("%s", energyKindBlurb(k));
+        if (k == "plasma" || k == "beam") ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.5f + ImGui::GetCursorPosX() * 0);   // (two to a row)
+    }
+    muted(energyKindBlurb(e.kind));
+    bool beam = e.kind == "beam";
+    double v = e.shots;
+    if (pNum(beam ? "Charge" : "Shots per battery", v, 1, "%.0f", beam ? "How much charge a battery holds: the beam drains its rate of it every second."
+                                                                     : "How many shots a battery (or its own power) holds when full. Whatever you like.")) { e.shots = std::clamp((int)std::lround(v), 1, 9999); editedAny = true; }
+    if (pNum(beam ? "Drain a second" : "Shots a second", e.rate, 0.2, "%.1f", beam ? "How much charge the beam uses each second it's on." : "How fast it fires.")) { e.rate = std::clamp(e.rate, 0.2, 60.0); editedAny = true; }
+    if (!beam && pCheck("Full auto", e.autoFire, "Hold the trigger to keep firing. Off: one shot each pull.")) editedAny = true;
+    if (pNum(beam ? "Damage a second" : "Damage a shot", e.damage, 1, "%.0f", "Against NPCs (a weak spot takes more).")) { e.damage = std::clamp(e.damage, 0.0, 10000.0); editedAny = true; }
+    if (!beam && pNumU("Speed", e.speed, 5, Q::Velocity, -1, "How fast its shots fly. Plasma is slow enough to watch; bolts are fast.")) { e.speed = std::clamp(e.speed, 5.0, 3000.0); editedAny = true; }
+    if (!beam && pNum("Spread", e.spread, 0.1, "%.1f\xc2\xb0", "How wide its shots wander (degrees).")) { e.spread = std::clamp(e.spread, 0.0, 45.0); editedAny = true; }
+    if (e.kind == "scatter") { double p = e.pellets; if (pNum("Bolts a shot", p, 1, "%.0f")) { e.pellets = std::clamp((int)std::lround(p), 1, 40); editedAny = true; } }
+    {
+        prop("Colour", "The colour of its shots and the light they give off.");
+        float col[3] = {((e.color >> 24) & 255) / 255.f, ((e.color >> 16) & 255) / 255.f, ((e.color >> 8) & 255) / 255.f};
+        if (ImGui::ColorEdit3("##ecol", col, ImGuiColorEditFlags_NoInputs)) {
+            e.color = ((unsigned)(col[0] * 255) << 24) | ((unsigned)(col[1] * 255) << 16) | ((unsigned)(col[2] * 255) << 8) | 255u;
+            editedAny = true;
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) editedAny = true;
+    }
+    if (ImGui::Button("Use this kind's usual numbers", {-1, 0})) { energyKindDefaults(e, e.kind); editedAny = true; }
+    ImGui::SeparatorText("Power");
+    if (ImGui::RadioButton("A battery", e.power == "battery")) { e.power = "battery"; editedAny = true; }
+    if (tipHover()) ImGui::SetTooltip("A battery plugs into its socket. R changes it for a full one (you carry as many as you like).");
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Its own power", e.power == "internal")) { e.power = "internal"; editedAny = true; }
+    if (tipHover()) ImGui::SetTooltip("A power source inside it: no battery to change. It recharges by itself when you stop firing.");
+    if (e.power == "battery") {
+        prop("The battery", "The part that's the battery: it slides out of its socket and a fresh one goes in when you change it.");
+        int bi = D.bodyIndex(e.battery);
+        const char* cur = bi >= 0 ? (D.bodies[bi].name.empty() ? D.bodies[bi].id.c_str() : D.bodies[bi].name.c_str()) : "None (no battery drawn)";
+        if (ImGui::BeginCombo("##ebat", cur)) {
+            if (ImGui::Selectable("None (no battery drawn)", bi < 0)) { e.battery.clear(); editedAny = true; }
+            for (auto& b : D.bodies) if (ImGui::Selectable((b.name.empty() ? b.id : b.name).c_str(), b.id == e.battery)) { e.battery = b.id; editedAny = true; }
+            ImGui::EndCombo();
+        }
+        if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size() && D.bodies[A.sel.idx].id != e.battery)
+            if (ImGui::Button(TextFormat("Make %s the battery", D.bodies[A.sel.idx].name.empty() ? "the selected part" : D.bodies[A.sel.idx].name.c_str()), {-1, 0})) { e.battery = D.bodies[A.sel.idx].id; editedAny = true; }
+        prop("It comes out", "Which way the battery slides out of its socket.");
+        const char* ways[] = {"Down", "Back", "Up", "Forward"};
+        const double degs[] = {270, 180, 90, 0};
+        int w = 0; for (int i = 0; i < 4; i++) if (std::fabs(e.socketDeg - degs[i]) < 1) w = i;
+        if (ImGui::Combo("##eway", &w, ways, 4)) { e.socketDeg = degs[w]; editedAny = true; }
+        if (pNum("Time to change it", e.swapTime, 0.1, "%.1f s")) { e.swapTime = std::clamp(e.swapTime, 0.1, 10.0); editedAny = true; }
+    } else if (pNum(beam ? "Recharges a second" : "Shots back a second", e.recharge, 0.5, "%.1f", "How fast it refills once you stop firing (after a moment's rest).")) { e.recharge = std::clamp(e.recharge, 0.0, 500.0); editedAny = true; }
+    ImGui::SeparatorText("Ammo counter");
+    muted("Any part can be a display showing the shots left: tick Ammo counter display on a part (Inspect tab), or:");
+    if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size()) {
+        BodyDef& b = D.bodies[A.sel.idx];
+        if (pCheck(TextFormat("%s shows the shots left##ectr", b.name.empty() ? "The selected part" : b.name.c_str()), b.counter)) editedAny = true;
+    } else muted("(select a part first)");
+}
+
 static void boltTab() {
     auto& D = A.design;
     std::vector<int> bolts;
@@ -3047,9 +3148,12 @@ void buildPanel() {
         bool outOpen = ImGui::BeginTabItem("Outline", nullptr, tabFlag(1)); tutAnchor("tab:Outline");
         if (outOpen) { outlineTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-        if (!D.attach.on && ImGui::BeginTabItem("Magazine", nullptr, tabFlag(4))) { ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-        if (!D.attach.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-        if (D.attach.on) {   // an attachment: what it is and how it mounts, instead of a firing system
+        if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Magazine", nullptr, tabFlag(4))) { ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        if (D.energy.on) {   // an energy weapon: how it shoots, instead of a firing system
+            bool enOpen = ImGui::BeginTabItem("Energy", nullptr, tabFlag(2));
+            if (enOpen) { ImGui::BeginChild("##energy", {0, 0}); energyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        } else if (D.attach.on) {   // an attachment: what it is and how it mounts, instead of a firing system
             bool attOpen = ImGui::BeginTabItem("Attachment", nullptr, tabFlag(2));
             if (attOpen) { ImGui::BeginChild("##attach", {0, 0}); attachmentTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         } else {

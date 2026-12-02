@@ -2,6 +2,17 @@
 
 Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the top of each list.
 
+## A futuristic / cyberpunk career (the owner's idea, 0.9.21: notes, not started)
+
+A second career next to the gunsmith's: a back-alley energy-weapon shop in a neon city, selling the guns made in the energy weapon designer.
+
+- **Customers ask in sci-fi terms**: a plasma rifle "in the 40-watt range", a beam that cuts through a door, a bolt pistol that fits in a coat pocket. Rate each energy weapon in watts (from its damage and rate of fire) so a request can be checked like the gunsmith career's contracts check calibre and energy.
+- **A special walk-in (the owner's note)**: a towering, stone-faced man in a black leather jacket and dark glasses who walks in at night and asks, word for word, for "a plasma rifle in the 40-watt range". An original character of our own as a nod to the film scene, not a likeness of any real actor. Ideas: he only comes after dark; if you have nothing in range he says he'll be back, and does; if you sell him one he pays in cash and leaves without a word.
+- **The shop**: a neon-lit unit (a property shell made with the Level editor's tools: rain on the street outside, signs, shutters), displays with the guns' own glow, an ammo-counter display wall.
+- **Making them**: the manufacturing minigames suit it too (machining a heat sink, winding a coil, charging cells); batteries as stock you buy and sell; internal-power guns cost more to make.
+- **Paperwork**: there may be none, or a made-up licence system; the same choices the gunsmith career's counter makes (who you sell to) with sci-fi stakes.
+- Open questions for the owner: one career with both shops, or a separate career picked at the start? How much of the gunsmith career's rules carry over (taxes, staff, reputation)?
+
 ## Bugs (from playtesting, 0.2.1-alpha)
 
 - [~] **Crash: dragging a polygon corner too far.** Dragging a corner far enough to make the part very large crashes the game. (Smiffy) Couldn't reproduce (dragged far in side and 3D views, loaded parts kilometres wide, on the designer and the bench). Made safer: a drag can't throw a corner more than 5 m out or to nowhere when the view looks along the drawing plane. Windows crashes now leave a report in user/crashes to send in.

@@ -442,8 +442,9 @@ void rangePicker() {
     ImGui::SeparatorText("Your sandbox design");
     if (ImGui::Selectable((A.design.name + "##cur").c_str())) go(A.design);
     std::vector<fs::path> files;
-    if (fs::exists(GUNS_DIR))
-        for (auto& e : fs::directory_iterator(GUNS_DIR)) if (e.path().extension() == ".json") files.push_back(e.path());
+    for (const char* dir : {GUNS_DIR, ENERGY_DIR})   // (energy weapons too: they fire on the range and the bench)
+        if (fs::exists(dir))
+            for (auto& e : fs::directory_iterator(dir)) if (e.path().extension() == ".json") files.push_back(e.path());
     std::sort(files.begin(), files.end());
     ImGui::SeparatorText("Your blueprints");
     if (files.empty()) ImGui::TextDisabled("None saved yet. Save one from the Sandbox.");
@@ -530,8 +531,9 @@ void benchPicker() {
     ImGui::SeparatorText("Your sandbox design");
     if (ImGui::Selectable((A.design.name + "##cur").c_str())) { uiTick(); enterWorkshop(true); }
     std::vector<fs::path> files;
-    if (fs::exists(GUNS_DIR))
-        for (auto& e : fs::directory_iterator(GUNS_DIR)) if (e.path().extension() == ".json") files.push_back(e.path());
+    for (const char* dir : {GUNS_DIR, ENERGY_DIR})   // (energy weapons too: they fire on the range and the bench)
+        if (fs::exists(dir))
+            for (auto& e : fs::directory_iterator(dir)) if (e.path().extension() == ".json") files.push_back(e.path());
     std::sort(files.begin(), files.end());
     ImGui::SeparatorText("Your blueprints");
     if (files.empty()) ImGui::TextDisabled("None saved yet. Save one from the Sandbox.");

@@ -8,6 +8,15 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.21-alpha
+
+- **Energy weapons**, for fun: New > A new energy weapon. Sci-fi, so none of a real gun's needs: no cartridge, breech, feeding or fire control. Shape it however you like; the Energy tab sets how it shoots.
+  - Four kinds: **Plasma** (slow, glowing balls that hit hard), **Laser bolts** (fast streaks), **Laser beam** (a steady beam that burns whatever it's on for as long as you hold the trigger) and **Scatter** (a spread of bolts at once).
+  - You set the shots per battery, rate of fire, full auto, damage, speed, spread and colour.
+  - **Power**: a battery that plugs into its socket (pick the part; R slides it out and a fresh one in, and you carry as many as you like), or a power source inside it that recharges by itself when you stop firing.
+  - They fire on the test bench and on the range, light up what's around them, and hurt NPCs. Saved in their own Energy weapons folder; not part of career mode.
+- **Ammo counter displays** on any gun: tick *Ammo counter display* on a part and it shows the rounds left (an energy weapon's shots left) in glowing digits on its sides. Red when an energy weapon is running low.
+
 ## 0.9.20-alpha
 
 - **New gun displays for your shop** (Workstation tool in build mode):

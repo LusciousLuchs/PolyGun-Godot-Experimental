@@ -6,6 +6,8 @@
 #include "app/view.hpp"
 #include "app/gfx.hpp"
 #include "app/render.hpp"
+#include "app/energy.hpp"
+#include "solver.hpp"
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
@@ -132,4 +134,47 @@ void drawEngravePreview() {   // Text: the words, faint, where a click would put
     MarkDef m = textMark(p, n);
     Color col = hexColor(m.color); col.a = 140;
     for (auto& l : markLines(m)) strip(l, d, c, M, (float)m.width, col);
+}
+
+// Ammo counters: a part marked as one shows the rounds left (an energy weapon's charge) in glowing digits on both its
+// faces, as big as fits. In the designer (no gun running) it shows what it holds full.
+int counterValue() {
+    const Design& D = A.design;
+    if (D.energy.on) return A.S || A.screen != Screen::Workshop || A.mode == Mode::Test ? energy::shown(D) : D.energy.shots;
+    if (!A.S) {
+        int n = 0;
+        for (auto& b : D.bodies) if (b.magazine) n = std::max(n, b.magCap > 0 ? b.magCap : 0);
+        return n + (D.breech.on ? 1 : 0);
+    }
+    const sim::Body* m = sim::seatedMag(*A.S);
+    return (m ? m->rounds : 0) + sim::chamberedCount(*A.S);
+}
+void drawCounters(const std::vector<RB>& list) {
+    int value = -1;
+    for (auto& r : list) {
+        if (r.tmpl < 0 || r.tmpl >= (int)A.design.bodies.size()) continue;
+        const BodyDef& d = A.design.bodies[r.tmpl];
+        if (!d.counter || d.pts.size() < 3) continue;
+        if (value < 0) value = std::max(0, counterValue());
+        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (auto& q : d.pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); }
+        std::string txt = std::to_string(value);
+        double h = (y1 - y0) * 0.62, w = 0;
+        strokeText(txt, h, &w);
+        if (w > (x1 - x0) * 0.85) h *= (x1 - x0) * 0.85 / std::max(1e-6, w);
+        V2 c = centroidOf(d);
+        unsigned cc = d.counterColor;
+        Color col{(unsigned char)(cc >> 24), (unsigned char)(cc >> 16), (unsigned char)(cc >> 8), 255};
+        if (A.design.energy.on && value * 4 <= A.design.energy.shots) col = Color{255, 70, 50, 255};   // (running low: red)
+        double width = std::max(0.25, h * 0.14);
+        for (int side = 0; side < 2; side++) {
+            MarkDef m;
+            m.text = txt; m.size = h; m.width = width;
+            double z = side ? d.z + d.thick / 2 : d.z - d.thick / 2;
+            m.pts = {{(x0 + x1) / 2, (y0 + y1) / 2, z}};
+            m.n = {{0, 0, side ? 1.0 : -1.0}};
+            m.right = {side ? 1.0 : -1.0, 0, 0};
+            for (auto& l : markLines(m)) strip(l, d, c, r.M, (float)width, col);
+        }
+    }
 }

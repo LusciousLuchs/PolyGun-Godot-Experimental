@@ -174,6 +174,8 @@ struct BodyDef {
     bool bolt = false;                   // marked as a bolt (the panel's Bolt section): it closes the breech
     int edLayer = -1;                    // the editor layer it's in (Design::layers id; 0 = Main). -1: new, not placed yet
                                          // (the designer puts it in the layer you're working on). Editing only: no physics
+    bool counter = false;                // an ammo counter display: the rounds (or charge) left shown on its faces (looks only)
+    unsigned counterColor = 0x40E0FFFF;  // RGBA of its digits
     bool fcg = false;                    // marked as the fire control group: the built-in trigger, sear and hammer/striker
                                          // live here (with the selector's positions in the breech's settings)
     bool rollOn = false;                 // rotates about the bore (rotating bolt)
@@ -522,6 +524,34 @@ void autoAttach(Design& d);        // fills in what isn't set by hand: the mount
 const std::vector<std::string>& attachJobs();
 const char* attachJobName(const std::string& job);
 
+// An energy weapon (0.9.21, the owner's: "sci-fi magic weapons for people who just want to have fun"): none of a real
+// gun's requirements (no cartridge, breech, feeding or fire control); the parts are its looks. It shoots out of the
+// muzzle point along the line from the breech face point, from a battery that plugs into its socket (swapped with R) or
+// a power source inside it that recharges by itself. Kept in its own folder; fired on the range and the bench.
+struct EnergyDef {
+    bool on = false;
+    std::string kind = "bolt";     // plasma (slow glowing balls), bolt (fast laser bolts), beam (a held laser), scatter (a
+                                   // spread of bolts)
+    int shots = 30;                // shots a battery holds (a beam: seconds of firing x 10)
+    double rate = 6;               // shots a second
+    bool autoFire = true;          // held trigger keeps firing (else one per pull)
+    double damage = 25;            // per shot (a beam: per second)
+    double speed = 120;            // m/s
+    double spread = 0.4;           // degrees
+    int pellets = 6;               // scatter: bolts a shot
+    unsigned color = 0x30C0FFFF;   // RGBA of the shot
+    std::string power = "battery"; // battery: one plugs into the socket; internal: recharges by itself
+    std::string battery;           // the part that's the battery (slides out of its socket on a swap)
+    double socketDeg = 270;        // which way the battery comes out (degrees in the side view: 270 down, 180 back)
+    double swapTime = 1.2;         // seconds to change the battery
+    double recharge = 4;           // internal: shots a second back once it rests (0.6 s after the last shot)
+};
+const std::vector<std::string>& energyKinds();
+const char* energyKindName(const std::string& kind);
+const char* energyKindBlurb(const std::string& kind);
+void energyKindDefaults(EnergyDef& e, const std::string& kind);   // the kind's usual speed, rate, damage, colour
+Design newEnergyWeapon();   // a starting energy weapon: a receiver, an emitter, a grip, a battery and an ammo counter
+
 struct NpcGunDef {
     bool on = false;
     double rpm = 300;      // shots a minute while the NPC holds the trigger
@@ -561,6 +591,7 @@ struct Design {
     bool fcgRequired = false;            // built-in fire control needs a part marked as the fire control group (new guns
                                          // since 0.8.39; older blueprints fire as they always did)
     AttachDef attach;                    // this is an attachment, not a gun (the attachment designer)
+    EnergyDef energy;                    // an energy weapon (off in older blueprints)
     std::vector<std::pair<std::string, double>> addMass;   // (not saved) attachments fitted on: grams on the part they ride on
     std::map<std::string, Animation> anims;   // by slot: "work_action", "inspect", "reload", "reload_empty", "clear_jam", "control:<part id>"
     // where the blueprint came from (filled in when loading; saving always writes the current version)

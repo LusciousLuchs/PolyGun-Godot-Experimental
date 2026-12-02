@@ -2,6 +2,8 @@
 #include "app/app.hpp"
 #include "app/gfx.hpp"
 #include "app/render.hpp"
+#include "app/energy.hpp"
+#include "app/engrave.hpp"
 #include "app/fitbench.hpp"
 #include "app/settings.hpp"
 #include "carve.hpp"
@@ -91,13 +93,27 @@ Matrix swungMatrix(int t) {   // where a swung-out magazine sits on the gun as d
     V2 c = centroidOf(A.design.bodies[t]);
     return MatrixMultiply(poseMatrix(t, c.x, c.y, 0, 0), sideSwing(t));
 }
+// an energy weapon's battery: out of its socket while it's changed (looks only)
+static void batteryOffset(int t, Matrix& M) {
+    const Design& D = A.design;
+    if (!D.energy.on || D.energy.battery.empty() || D.bodyIndex(D.energy.battery) != t) return;
+    float deg = 0, u = energy::batteryOut(D, &deg);
+    if (u <= 0) return;
+    const BodyDef& b = D.bodies[t];
+    double dx = std::cos(deg * DEG2RAD), dy = -std::sin(deg * DEG2RAD), lo = 1e9, hi = -1e9;
+    for (auto& q : b.pts) { double s = q.x * dx + q.y * dy; lo = std::min(lo, s); hi = std::max(hi, s); }
+    double dist = (hi - lo + 25) * u;
+    M = MatrixMultiply(M, MatrixTranslate((float)(dx * dist) * U, -(float)(dy * dist) * U, 0));
+}
 std::vector<RB> renderList() {
     std::vector<RB> out;
     if (!A.S) {
         for (size_t i = 0; i < A.design.bodies.size(); i++) {
             if (A.screen == Screen::Workshop && !partShown(A.design, A.design.bodies[i])) continue;   // (a hidden editor layer)
             V2 c = centroidOf(A.design.bodies[i]);
-            out.push_back({(int)i, poseMatrix((int)i, c.x, c.y, 0, 0), 0, nullptr});
+            Matrix M = poseMatrix((int)i, c.x, c.y, 0, 0);
+            batteryOffset((int)i, M);
+            out.push_back({(int)i, M, 0, nullptr});
         }
         return out;
     }
@@ -126,6 +142,7 @@ std::vector<RB> renderList() {
             Matrix R = MatrixMultiply(MatrixMultiply(MatrixTranslate(0, -ay, -az), MatrixRotateX(-(float)b.rollParent->roll)), MatrixTranslate(0, ay, az));
             M = MatrixMultiply(R, M);
         }
+        batteryOffset(t, M);
         out.push_back({t, M, (float)(b.rollParent ? b.rollParent->roll : b.roll), &b});
     }
     return out;
@@ -1167,6 +1184,7 @@ static void drawSceneImpl(bool gunOnly) {
     setSpecular(0.3f);
     if (A.mode == Mode::Test) drawAttachments(list);   // attachments on the gun (never in the designer: they aren't part of it)
     for (auto& r : list) if (!isGhost(r)) drawMarks(r.tmpl, r.M);   // engravings, on the parts they're cut into
+    drawCounters(list);   // ammo counter displays
     for (auto& r : list) drawRifling(r.tmpl, r.M);
     drawEngravePreview();
     // turning bolts' lugs, and bolt handles (a turning bolt's, or a straight pull's on its bolt body)
@@ -1372,9 +1390,15 @@ static void drawSceneImpl(bool gunOnly) {
         Vector3 m = W3(curMM(fc, fm), 0);
         Vector3 ax = Vector3Normalize(Vector3Subtract(W3(curMM(fc, {fm.x + 1, fm.y}), 0), m));
         float k = A.flash / 0.12f;
+        if (A.design.energy.on) {   // an energy weapon's muzzle glows its shots' colour
+            Color c = energy::colorOf(A.design);
+            DrawSphere(Vector3Add(m, Vector3Scale(ax, 1.0f)), 1.6f * k + 0.5f, Color{(unsigned char)(170 + c.r / 3), (unsigned char)(170 + c.g / 3), (unsigned char)(170 + c.b / 3), 220});
+            DrawSphere(Vector3Add(m, Vector3Scale(ax, 2.2f)), 2.4f * k + 0.4f, Color{c.r, c.g, c.b, 120});
+        } else {
         DrawSphere(Vector3Add(m, Vector3Scale(ax, 1.4f)), 1.4f * k + 0.4f, Color{255, 236, 170, 230});
         DrawSphere(Vector3Add(m, Vector3Scale(ax, 3.0f)), 1.0f * k + 0.3f, Color{255, 170, 60, 200});
         DrawSphere(Vector3Add(m, Vector3Scale(ax, 4.6f)), 0.6f * k + 0.2f, Color{255, 120, 40, 160});
+        }
     }
 }
 

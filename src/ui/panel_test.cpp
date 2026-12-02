@@ -3,6 +3,7 @@
 #include "autoanim.hpp"
 #include "app/pose.hpp"
 #include "app/app.hpp"
+#include "app/energy.hpp"
 #include "app/range.hpp"
 #include "mounts.hpp"
 #include "app/fitbench.hpp"
@@ -603,6 +604,23 @@ void testPanel() {
     if (A.posing) { posePanel(); ImGui::PopItemWidth(); ImGui::End(); return; }
     if (A.fitting) { fitPanel(); ImGui::PopItemWidth(); ImGui::End(); return; }
     auto& S = *A.S;
+    if (A.design.energy.on) {   // an energy weapon: its charge and battery, nothing of a real gun's
+        const EnergyDef& e = A.design.energy;
+        ImGui::PushFont(gFontBold, 18.0f);
+        if (energy::swapping()) ImGui::TextColored(colWarn(), "Changing the battery...");
+        else if (energy::charge() < 1) ImGui::TextColored(colWarn(), e.power == "battery" ? "Battery flat: change it (R)" : "Recharging...");
+        else ImGui::TextColored(colGood(), "Ready");
+        ImGui::PopFont();
+        ImGui::TextDisabled("%s   \xC2\xB7   %d / %d %s   \xC2\xB7   %s", energyKindName(e.kind), energy::shown(A.design), e.shots, e.kind == "beam" ? "charge" : "shots",
+                            e.power == "battery" ? "battery" : "its own power");
+        ImGui::Dummy({0, 4 * CFG.uiScale});
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s fires it down the range. %s%s", keyName(keyOf(Act::Fire)), e.power == "battery" ? keyName(keyOf(Act::Reload)) : "",
+                            e.power == "battery" ? " changes the battery." : "It recharges itself when you stop firing.");
+        ImGui::TextDisabled("Take it to the firing range to shoot at targets and NPCs.");
+        ImGui::PopTextWrapPos();
+        ImGui::PopItemWidth(); ImGui::End(); return;
+    }
     bool batt = sim::inBattery(S);
     sim::Body* mag = sim::seatedMag(S);   // removable (latched) or built in
 
