@@ -1045,6 +1045,7 @@ static void inspectPart(BodyDef& b) {
         if (tipHover()) ImGui::SetTooltip("The part's name: shown when you point at it, in the Outline, and in joint and firing settings.");
     }
 
+    motionSection(b);   // (0.9.32, the owner's: how it moves at the top)
     {   // welded: one solid piece with other parts
         auto piece = weldedWith(D, A.sel.idx);
         if (piece.size() > 1) {
@@ -1057,7 +1058,6 @@ static void inspectPart(BodyDef& b) {
             if (tipHover()) ImGui::SetTooltip("Makes this part separate again. The rest stay welded together.");
         }
     }
-    motionSection(b);
     if (section("Part", true)) {
         if (!D.layers.empty()) {   // which editor layer it's in
             prop("Layer", "The editor layer it's in (the Layers tab hides or locks whole layers).");
@@ -1102,7 +1102,7 @@ static void inspectPart(BodyDef& b) {
                 }
                 if (ImGui::Button(ICON_FA_KEY "  More in the Bolt tab: lugs, handle, straight pulls", {-1, 0})) gPanelTab = 5;
             }
-            if (pCheck("Ammo counter display", b.counter, "This part is a display showing the rounds left (an energy weapon's shots left), in glowing digits on its sides.\n"
+            if (pCheck("Ammo counter", b.counter, "This part is a display showing the rounds left (an energy weapon's shots left), in glowing digits on its sides.\n"
                                                          "Make it a flat, dark part where you want the numbers.")) editedAny = true;
             if (b.counter) counterSettings(b);
             if (pCheck("Glows", b.glows, "Tritium, glow paint: it shines by itself in its own colour, day or night: tritium sight dots, glow paint, lit strips.\n"
@@ -1298,11 +1298,13 @@ static void inspectPart(BodyDef& b) {
                 if (tipHover()) ImGui::SetTooltip("Make every part welded to this one %s too (%d parts): a slide is often several.", mt.name, (int)piece.size());
             }
             {   // its surface: a finish picture (wood grains, brushed metal, stippling...) tinted by its colour
-                prop("Finish", "A picture laid over the part: a wood grain, brushed metal, stippling, or your own picture.\nThe part's colour tints it (the grey grains take the colour you pick).");
+                ImGui::Spacing();
+                ImGui::SeparatorText("Finish");
+                if (tipHover()) ImGui::SetTooltip("A picture laid over the part: a wood grain, brushed metal, stippling, or your own picture.\nThe part's colour tints it (the grey grains take the colour you pick).");
                 tutAnchor("part:surface");
-                ImGui::SetNextItemWidth(-1);
                 std::string wasTex = b.texture;
-                if (texturePicker(b.texture)) {
+                Color pc = hexColor(b.color);
+                if (finishTiles(b.texture, IM_COL32(pc.r, pc.g, pc.b, 255))) {
                     editedAny = true;
                     for (auto& bt : builtinTextures()) if (bt.file == b.texture && bt.file != wasTex) {
                         b.texScale = bt.scale;
@@ -1321,7 +1323,9 @@ static void inspectPart(BodyDef& b) {
                                              "Plastics fade, scratch white, pit and craze with cracks.",
                                              "Glass gets grimy and scratched."};
                 float pct = (float)(b.wear * 100);
-                prop("Rust and grime", TextFormat("How worn and dirty the part is: 0 is clean, 100 the worst.\n%s\nCleaning a gun takes it back to 0.", HOW[wearKind(b.material)]));
+                ImGui::Spacing();
+                ImGui::SeparatorText("Rust and grime");
+                if (tipHover()) ImGui::SetTooltip("How worn and dirty the part is: 0 is clean, 100 the worst.\n%s\nCleaning a gun takes it back to 0.", HOW[wearKind(b.material)]);
                 ImGui::SetNextItemWidth(-1);
                 if (ImGui::SliderFloat("##wear", &pct, 0, 100, "%.0f%%")) { b.wear = std::clamp(std::round(pct / 5) * 0.05, 0.0, 1.0); editedAny = true; }
                 if (piece.size() > 1) {

@@ -136,7 +136,7 @@ struct RailTool { const char* icon; const char* label; const char* tip; Tool t; 
 // 0.9.0 (the building rework, the owner's "the editor is fighting me"): push and pull first, a short rail of the
 // everyday tools, and the rest under More tools (still all there, as they were)
 static const RailTool RAIL_SELECT = {ICON_FA_CUBE, "Push/pull", "Press on any face of any part and drag to push or pull it.\nCtrl-drag pulls out a new piece. Type a number while dragging (or just after)\nand press Enter to make it exact. Click a part's size numbers to type its real size.", Tool::Faces, -1};
-static const RailTool RAIL_MOVE = {ICON_FA_ARROW_POINTER, "Move", "Click parts and joints to select them, drag to move.\nSquares are corners, diamonds are edges. Rotate and Scale are on the top bar.", Tool::Select, -1};
+static const RailTool RAIL_MOVE = {ICON_FA_ARROW_POINTER, "Move", "Click a part to select it, drag it to move it (its whole welded piece).\nThis never pushes faces: use Push/pull to reshape.\nRotate and Scale are on the top bar.", Tool::Select, -1};
 static const RailTool RAIL_DRAW[] = {
     {ICON_FA_SQUARE, "Block", "Drag out a block. Then push and pull its faces into shape.", Tool::Rect, -1},
     {ICON_FA_DRAW_POLYGON, "Outline", "Click corners to draw any outline (trace a reference picture). Click the first\ncorner again, or press Enter, to close it.", Tool::Body, -1},
@@ -247,8 +247,8 @@ void toolRail() {
             ImGui::Dummy({w, 3 * s});
         }
     };
+    railButton(RAIL_MOVE, w, h, labels);     // (0.9.32, the owner's: moving first; Push/pull only reshapes)
     railButton(RAIL_SELECT, w, h, labels);
-    railButton(RAIL_MOVE, w, h, labels);
     caption("ADD");
     for (auto& t : RAIL_DRAW) railButton(t, w, h, labels);
     caption("SHAPE");

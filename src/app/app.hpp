@@ -58,7 +58,7 @@ struct App {
     int blockKind = 0;                   // the Block tool: 0 a plain block, 1 rounded corners, 2 a wedge, 3 with a slot through it
     bool circleTube = false;             // the Circle tool, lengthwise: a tube (a hole down its middle)
     bool circleLong = true;              // the Circle tool: a long round part lengthwise (a rod), or a round plate across the gun
-    Tool tool = Tool::Faces;             // (0.9.0: push and pull is where the designer starts)
+    Tool tool = Tool::Select;            // (0.9.32: Move is where the designer starts; Push/pull is picked to reshape)
     std::string gripKind = "firing", gripStyle;  // the Grip tool places this kind (and style) of grip
     int chamberEdit = -1;
     V2 measureA, measureB; bool measured = false;  // the Measure tool's last line (mm)

@@ -727,6 +727,11 @@ void facesInput(bool overUI) {
 // to push or pull it (Shift: extrude). The corners on its far face (circles) are picked and dragged the same way.
 bool selectFacesInput(bool overUI) {
     if (A.tool != Tool::Select || A.mode != Mode::Build) return false;
+    // (0.9.32, the owner's: "it keeps trying to drag faces when I just want to move a piece": Move only moves. A face
+    // push already under way, started by the E key, still finishes.)
+    if (A.cornerDragging || A.faceDragging) { facesInput(overUI); return true; }
+    A.faceHover = {}; A.facePicked = {}; A.cornerHover = {};
+    return false;
     bool selPart = A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size();
     if (!selPart || A.facePicked.body != A.sel.idx) A.facePicked = {};
     if (A.cornerDragging || A.faceDragging) { facesInput(overUI); return true; }

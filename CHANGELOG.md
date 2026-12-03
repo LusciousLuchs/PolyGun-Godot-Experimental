@@ -8,6 +8,13 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.32-alpha
+
+- **Moving parts doesn't grab faces any more:** Move only moves. Dragging a part moves the whole piece, wherever you grab it. Reshaping by faces is Push/pull's job.
+- **Move comes first:** it's at the top of the left toolbar and the tool you start with. Drawing a new block, circle or outline drops you back into Move.
+- **Finishes you can see:** the finishes are big swatches in the part's own colour, each with its name under it. The one in use is ringed in orange. Rust and grime has its own heading under them.
+- **How it moves is at the top** of a part's settings, above the list of parts it's welded to.
+
 ## 0.9.31-alpha
 
 - **Guns full of holes open fast:** the game now saves each part's finished shape with its holes cut, and reads it back the next time instead of cutting every hole again. A test pistol with 40 holes in each part took 12.6 seconds to open; it now opens in under 4 (most of that is drawing, not loading).

@@ -435,7 +435,7 @@ void finishBody() {
         A.sel = {1, (int)A.design.bodies.size() - 1, -1};
         commit();
     }
-    A.drafting = false; A.draft.clear(); A.tool = Tool::Faces;   // (then push and pull it into shape)
+    A.drafting = false; A.draft.clear(); A.tool = Tool::Select;   // (0.9.32: back to Move; Push/pull reshapes it)
 }
 void finishRoundPath() {
     auto& D = A.design;
@@ -1090,7 +1090,7 @@ void buildInput(bool overUI) {
             A.sel = {1, (int)A.design.bodies.size() - 1, -1};
             commit();
         }
-        A.tool = Tool::Faces;   // (then push and pull it into shape)
+        A.tool = Tool::Select;   // (0.9.32: back to Move; Push/pull reshapes it)
         return;
     }
     if (A.dragKind == 1 || A.dragKind == 2) {
