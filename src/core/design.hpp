@@ -751,6 +751,13 @@ int meshMergeVerts(MeshDef& m, const std::vector<int>& verts, P3d at);
 // A new edge between corners a and b across a face they share (it's split in two). False if no face has both, or
 // they're already neighbours.
 bool meshConnect(MeshDef& m, int a, int b);
+// A new corner part way (t) along the edge a-b, put into every face that has that edge. Returns it, or -1.
+int meshSplitEdge(MeshDef& m, int a, int b, double t = 0.5);
+// The side edge (across the thickness) at outline corner v of a flat part split in two: the part made a 3D mesh
+// first. Returns the new mesh corner, or -1 (turned/leaned parts, or no such edge).
+int splitSideEdge(BodyDef& b, int v, double t = 0.5);
+// Every side edge split at the middle of the thickness (a ring of corners round the part). Returns the new corners.
+std::vector<int> splitAllSideEdges(BodyDef& b);
 bool meshRemoveVerts(MeshDef& m, std::vector<int> verts);
 bool combineOutlines(const BodyDef& a, const BodyDef& b, int op, std::vector<V2>& out, std::string* why = nullptr,
                      std::vector<double>* rad = nullptr);   // given: rounded corners that survive keep their rounding

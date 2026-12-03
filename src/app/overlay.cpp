@@ -206,6 +206,26 @@ void drawOverlay() {
             DrawTriangle(q[0], q[2], q[1], Color{120, 230, 200, (unsigned char)(hot ? 255 : 170)});
             A.handles.push_back({s, 7, A.sel.idx, (int)v});
         }
+        // side edges (each corner's line across the thickness): a press splits it in the middle, making the part a 3D
+        // mesh with a new corner there to pull. Not looking straight at the side: there they sit on the corners.
+        Vector3 fwd = Vector3Normalize(Vector3Subtract(A.cam.target, A.cam.position));
+        if (A.tool == Tool::Select && !A.ortho && std::fabs(fwd.z) < 0.97f && !d.round && d.tiltX == 0 && d.tiltY == 0) {
+            std::vector<P3d> N, F;
+            depthRings(d, N, F);
+            for (size_t v = 0; v < N.size(); v++) {
+                P3d c{(N[v].x + F[v].x) / 2, (N[v].y + F[v].y) / 2, (N[v].z + F[v].z) / 2};
+                Vector2 s = toScreen(W3({c.x, c.y}, (float)(c.z * U) + bodyBias(A.sel.idx)));
+                if (Vector2Distance(s, toScreen(W3({N[v].x, N[v].y}, (float)(N[v].z * U)))) < 16) continue;   // (too short on screen)
+                bool hot = Vector2Distance(s, m) < 8;
+                float r = hot ? 5.5f : 3.5f;
+                Vector2 q[4] = {{s.x, s.y - r}, {s.x + r, s.y}, {s.x, s.y + r}, {s.x - r, s.y}};
+                Color col{120, 200, 255, (unsigned char)(hot ? 255 : 170)};
+                DrawTriangle(q[0], q[3], q[2], col);
+                DrawTriangle(q[0], q[2], q[1], col);
+                if (hot) viewText("Side edge: click to split it here", s.x + 12, s.y + 8, 12, col);
+                A.handles.push_back({s, 16, A.sel.idx, (int)v});
+            }
+        }
     }
     if (A.boxing) {
         Rectangle r{std::min(A.boxStart.x, m.x), std::min(A.boxStart.y, m.y), std::fabs(m.x - A.boxStart.x), std::fabs(m.y - A.boxStart.y)};

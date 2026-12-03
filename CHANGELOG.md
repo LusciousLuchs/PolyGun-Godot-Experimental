@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.33-alpha
+
+- **Split side edges:** the edges across a part's thickness (at each corner) can now be split, just like the edges along it. Turn the view a little and click a side edge's blue diamond, or pick corners and press *Split side edge* in the Shape settings. *Split all side edges* puts a ring of corners round the middle of the thickness. The part becomes a 3D mesh with the new corners picked: drag them out to bevel or point that side, in for a waist.
+- **Split any edge of a 3D mesh:** in 3D vertices, every edge has a small diamond in its middle. Click it to add a corner there, and drag straight away to pull it.
+
 ## 0.9.32-alpha
 
 - **Moving parts doesn't grab faces any more:** Move only moves. Dragging a part moves the whole piece, wherever you grab it. Reshaping by faces is Push/pull's job.

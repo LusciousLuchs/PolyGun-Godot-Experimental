@@ -3910,6 +3910,30 @@ static void meshEditing() {
     MeshDef m4 = box();
     std::vector<int> all; for (int v = 0; v < (int)m4.v.size(); v++) all.push_back(v);
     CHECK(meshMergeVerts(m4, all, {0, 0, 0}) < 0 && m4.v.size() == 8, "joining every corner is refused: the part is left as it was");
+    // side edges (across the thickness) split on a flat part: one at a corner, then pulled out; then a ring all round
+    {
+        BodyDef p; p.id = "s"; p.pts = {{0, 0}, {40, 0}, {40, 20}, {0, 20}}; p.thick = 10; p.z = 0; fixShape(p);
+        int nv = splitSideEdge(p, 1);   // the corner at (40, 0)
+        bool ok = nv >= 0 && meshShaped(p) && p.mesh.v.size() == 9 && closed(p.mesh);
+        P3d c = ok ? p.mesh.v[nv] : P3d{};
+        std::printf("  (side edge split: new corner at %.1f %.1f %.1f, volume %.0f)\n", c.x, c.y, c.z, ok ? volume(p.mesh) : 0.0);
+        CHECK(ok && std::fabs(c.x - 40) < 1e-6 && std::fabs(c.y) < 1e-6 && std::fabs(c.z) < 1e-6 && std::fabs(volume(p.mesh) - 8000) < 1,
+              "a side edge split: the part a 3D mesh, a corner half way through the thickness, the same solid");
+        int faces5 = 0; for (auto& f : p.mesh.f) if (std::find(f.begin(), f.end(), nv) != f.end()) faces5++;
+        CHECK(faces5 == 2, "the new corner is on both side faces that share the edge");
+        p.mesh.v[nv].x += 6; meshSync(p);
+        double vv = volume(p.mesh);
+        std::printf("  (pulled out 6 mm: volume %.0f, length %.1f)\n", vv, p.pts.empty() ? 0.0 : [&] { double a = 1e9, b = -1e9; for (auto& q : p.pts) { a = std::min(a, q.x); b = std::max(b, q.x); } return b - a; }());
+        CHECK(closed(p.mesh) && vv > 8000 + 1, "pulling it out points that corner's side: the part grows");
+        BodyDef r; r.id = "r"; r.pts = {{0, 0}, {40, 0}, {40, 20}, {0, 20}}; r.thick = 10; r.z = 2; fixShape(r);
+        auto ring = splitAllSideEdges(r);
+        bool mid = ring.size() == 4;
+        for (int v : ring) mid = mid && std::fabs(r.mesh.v[v].z - 2) < 1e-6;
+        CHECK(mid && closed(r.mesh) && r.mesh.f.size() == 10 && std::fabs(volume(r.mesh) - 8000) < 1,
+              "every side edge split: a ring of 4 corners at the middle of the thickness, each side face in two, the same solid");
+        BodyDef t = r; t.round = true; t.mesh = {};
+        CHECK(splitSideEdge(t, 0) < 0, "a turned part's side edges aren't split");
+    }
 }
 
 static void meshParts() {

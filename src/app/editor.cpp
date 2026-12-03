@@ -833,6 +833,21 @@ void buildInput(bool overUI) {
             }
         }
         bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        if (auto* h = handleAt(m); h && h->kind == 16 && h->i >= 0 && h->i < (int)A.design.bodies.size()) {   // a side edge: split it
+            if (!splitReady()) return;
+            int i = h->i, v = h->v;
+            BodyDef& d = A.design.bodies[i];
+            fixShape(d);
+            int nv = splitSideEdge(d, v);
+            if (nv < 0) { toast("This part's side edge can't be split (turned and leaned parts can't yet)."); return; }
+            A.sel = {1, i, -1}; A.selVs.clear();
+            A.tool = Tool::Mesh;
+            meshPickCorners({nv});
+            A.nextLabel = "Split a side edge";
+            commit();
+            toast("Split the side edge: the part is a 3D mesh now. Drag the new corner (or its arrows) to shape it; Move goes back.");
+            return;
+        }
         if (auto* h = handleAt(m)) {
             Handle hh = *h;
             // everything is picked with one press and moved with the next, so a point can be selected without moving it:

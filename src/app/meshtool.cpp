@@ -23,6 +23,7 @@ struct State {
     std::vector<int> sel;      // picked corners
     std::vector<int> faces;    // picked faces (Shift-click adds more)
     int hoverV = -1, hoverF = -1;
+    int hoverEa = -1, hoverEb = -1;   // an edge's middle under the mouse (press: split it there)
     bool dragging = false, live = false;
     Vector2 start{};
     int plane = 2;             // the plane the drag moves in: 0 faces x (y-z), 1 faces y (x-z), 2 faces z (x-y)
@@ -47,7 +48,7 @@ void keepValid(int i) {
     M.faces.erase(std::remove_if(M.faces.begin(), M.faces.end(), [nf](int f) { return f < 0 || f >= nf; }), M.faces.end());
 }
 void hover(int i, bool overUI) {
-    M.hoverV = M.hoverF = -1;
+    M.hoverV = M.hoverF = -1; M.hoverEa = M.hoverEb = -1;
     if (i < 0 || overUI) return;
     const MeshDef& m = A.design.bodies[i].mesh;
     Vector2 mp = GetMousePosition();
@@ -60,6 +61,21 @@ void hover(int i, bool overUI) {
         if (score < best) { best = score; M.hoverV = v; }
     }
     if (M.hoverV >= 0) return;
+    M.hoverEa = M.hoverEb = -1;
+    {   // an edge's middle within 7 px (the nearest to the camera of those on top of each other)
+        float bestE = 1e9f;
+        for (auto& f : m.f) for (size_t k = 0; k < f.size(); k++) {
+            int a = f[k], b = f[(k + 1) % f.size()];
+            if (a > b) continue;   // (each edge once: faces wind opposite ways along a shared edge)
+            P3d mid{(m.v[a].x + m.v[b].x) / 2, (m.v[a].y + m.v[b].y) / 2, (m.v[a].z + m.v[b].z) / 2};
+            Vector3 w = vw(i, mid);
+            float d = Vector2Distance(toScreen(w), mp);
+            if (d > 7) continue;
+            float score = std::floor(d / 3) * 1000 + Vector3Distance(A.cam.position, w) / U;
+            if (score < bestE) { bestE = score; M.hoverEa = a; M.hoverEb = b; }
+        }
+        if (M.hoverEa >= 0) return;
+    }
     std::vector<int> tri, faceOf;
     meshTriangles(m, tri, &faceOf);
     Ray r = mouseRay();
@@ -171,6 +187,11 @@ void meshMakeFromSelected() {
     commit();
     toast(TextFormat("%s is a 3D mesh now (%d corners): drag corners anywhere, Shift-click faces and press E to push them out. Back to a flat part in the panel undoes it.", b.name.c_str(), (int)b.mesh.v.size()));
 }
+void meshPickCorners(const std::vector<int>& vs) {
+    if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)A.design.bodies.size()) return;
+    M.part = A.design.bodies[A.sel.idx].id;
+    M.sel = vs; M.faces.clear();
+}
 void meshFlatten() {
     int i = selMesh();
     if (i < 0) return;
@@ -274,6 +295,16 @@ void meshInput(bool overUI) {
         beginDrag(i, A.design.bodies[i].mesh.v[M.hoverV]);
         return;
     }
+    if (i >= 0 && M.hoverEa >= 0) {   // an edge's middle: split it there, pick the new corner and hold it
+        MeshDef& m = A.design.bodies[i].mesh;
+        int nv = meshSplitEdge(m, M.hoverEa, M.hoverEb);
+        if (nv < 0) return;
+        M.sel = {nv}; M.faces.clear();
+        A.nextLabel = "Split an edge";
+        commit();
+        beginDrag(i, A.design.bodies[i].mesh.v[nv]);
+        return;
+    }
     if (i >= 0 && M.hoverF >= 0) {
         const MeshDef& m = A.design.bodies[i].mesh;
         auto fit = std::find(M.faces.begin(), M.faces.end(), M.hoverF);
@@ -326,6 +357,16 @@ void drawMeshTool() {
         bool hot = picked.count(a) && picked.count(b);
         DrawLineEx(s[a], s[b], hot ? 2.f : 1.f, hot ? Color{255, 205, 60, 255} : Color{120, 200, 255, 150});
     }
+    for (auto& [a, b] : edges) {   // each edge's middle: a press splits it there
+        Vector2 c{(s[a].x + s[b].x) / 2, (s[a].y + s[b].y) / 2};
+        if (Vector2Distance(s[a], s[b]) < 22) continue;   // (too short on screen: it would sit on the corners)
+        bool hot = (a == M.hoverEa && b == M.hoverEb) || (b == M.hoverEa && a == M.hoverEb);
+        float r = hot ? 5.f : 3.f;
+        Color col{120, 230, 200, (unsigned char)(hot ? 255 : 150)};
+        Vector2 q[4] = {{c.x, c.y - r}, {c.x + r, c.y}, {c.x, c.y + r}, {c.x - r, c.y}};
+        DrawTriangle(q[0], q[3], q[2], col);
+        DrawTriangle(q[0], q[2], q[1], col);
+    }
     for (size_t v = 0; v < m.v.size(); v++) {
         bool on = picked.count((int)v), hot = (int)v == M.hoverV;
         float r = hot ? 6.f : on ? 4.5f : 3.5f;
@@ -340,5 +381,6 @@ void drawMeshTool() {
         DrawRectangle((int)mp.x - tw - 12, (int)mp.y - 34, tw, 22, Color{20, 24, 32, 220});
         DrawText(t.c_str(), (int)mp.x - tw - 7, (int)mp.y - 31, 16, Color{255, 205, 60, 255});
     } else if (M.hoverV >= 0) DrawText("Corner: click to pick, drag to move (Shift adds)", (int)mp.x + 14, (int)mp.y + 14, 13, Color{255, 205, 60, 220});
+    else if (M.hoverEa >= 0) DrawText("Edge: click to split it here (a new corner), drag to pull it", (int)mp.x + 14, (int)mp.y + 14, 13, Color{120, 230, 200, 230});
     else if (M.hoverF >= 0) DrawText("Face: click to pick, Shift-click to pick more, drag to move; E pushes them out", (int)mp.x + 14, (int)mp.y + 14, 13, Color{255, 205, 60, 220});
 }

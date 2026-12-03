@@ -257,6 +257,11 @@ int main(int argc, char** argv) {
     }
     if (const char* c = std::getenv("GUNSMITH_PARTRING")) { int ax = 0; double dg = 0; A.rotateMode = true; if (std::sscanf(c, "%d,%lf", &ax, &dg) == 2) partRingTest(ax, dg); }   // (tests) the selected part's rings
     if (carveTool) A.tool = Tool::Carve;
+    if (const char* e = std::getenv("GUNSMITH_SIDESPLIT"); e && A.sel.kind == 1) {   // (screenshots) the selected part's side edges split all round, the ring scaled by this
+        auto ring = splitAllSideEdges(A.design.bodies[A.sel.idx]);
+        A.tool = Tool::Mesh; meshPickCorners(ring); commit();
+        double k = std::atof(e); if (k > 0 && k != 1) meshScalePicked(k, k, 1);
+    }
     if (meshDemo && A.sel.kind != 1) {   // a plain block beside the gun, to show the tool on
         BodyDef blk; blk.id = "block"; blk.name = "Grip block"; blk.pts = {{200, 0}, {236, 0}, {236, 90}, {200, 90}}; blk.thick = 30; blk.z = 0; blk.color = "#8a6a4a";
         fixShape(blk);

@@ -1519,6 +1519,45 @@ static void inspectPart(BodyDef& b) {
             else { A.selVs.clear(); A.sel.v = -1; editedAny = true; }
         }
         if (tipHover()) ImGui::SetTooltip("Adds a corner halfway along every edge, for finer shaping.");
+        {   // the side edges: the lines across the thickness at each corner
+            bool canSide = !b.round && b.tiltX == 0 && b.tiltY == 0;
+            ImGui::BeginDisabled(!canSide || A.selVs.empty());
+            bool sideHit = ImGui::Button(A.selVs.size() > 1 ? "Split side edges" : "Split side edge", {w2, 0});
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && CFG.tooltips)
+                ImGui::SetTooltip("%s", !canSide ? "Turned and leaned parts can't have their side edges split yet."
+                                       : A.selVs.empty() ? "Pick corners (squares), then split the edge across the thickness at each of them.\nOr turn the view and click a side edge's blue diamond."
+                                       : "Adds a corner half way through the thickness at each picked corner. The part becomes a 3D mesh,\nand the new corners are picked: drag them, or use the arrows, to bevel or point that side.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!canSide);
+            bool ringHit = ImGui::Button("Split all side edges", {w2, 0});
+            ImGui::EndDisabled();
+            if (tipHover()) ImGui::SetTooltip("A ring of corners half way through the thickness, all round the part (it becomes a 3D mesh).\nPull the ring out for a rounded or pointed side, in for a waist.");
+            if ((sideHit || ringHit) && canSide && splitReady()) {
+                std::vector<int> made;
+                if (ringHit) made = splitAllSideEdges(b);
+                else {
+                    fixShape(b);
+                    std::vector<V2> corners;
+                    for (int v : A.selVs) if (v >= 0 && v < (int)b.pts.size()) corners.push_back(b.pts[v]);
+                    for (V2 c : corners) {   // (the corner numbers change once it's a mesh: found again by place)
+                        int best = -1; double bd = 1e30;
+                        for (int k = 0; k < (int)b.pts.size(); k++) { double dd = std::hypot(b.pts[k].x - c.x, b.pts[k].y - c.y); if (dd < bd) { bd = dd; best = k; } }
+                        int nv = best >= 0 ? splitSideEdge(b, best) : -1;
+                        if (nv >= 0) made.push_back(nv);
+                    }
+                }
+                if (made.empty()) toast("Nothing to split there.");
+                else {
+                    A.selVs.clear(); A.sel.v = -1;
+                    A.tool = Tool::Mesh;
+                    meshPickCorners(made);
+                    A.nextLabel = ringHit ? "Split all side edges" : "Split side edges";
+                    editedAny = true;
+                    toast(TextFormat("%d new corner%s across the thickness, picked: drag them or use the arrows. The part is a 3D mesh now.", (int)made.size(), made.size() == 1 ? "" : "s"));
+                }
+            }
+        }
         {
             int nc = (int)b.pts.size();
             if (nc > MAX_CORNERS) {

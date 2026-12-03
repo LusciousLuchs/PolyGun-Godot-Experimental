@@ -443,6 +443,74 @@ bool meshConnect(MeshDef& m, int a, int b) {
     return false;
 }
 
+int meshSplitEdge(MeshDef& m, int a, int b, double t) {
+    if (a == b || a < 0 || b < 0 || a >= (int)m.v.size() || b >= (int)m.v.size()) return -1;
+    t = std::clamp(t, 0.01, 0.99);
+    int nv = -1;
+    for (auto& L : m.f) {
+        int n = (int)L.size();
+        for (int k = 0; k < n; k++) {
+            int p = L[k], q = L[(k + 1) % n];
+            if (!((p == a && q == b) || (p == b && q == a))) continue;
+            if (nv < 0) {
+                const P3d &A = m.v[a], &B = m.v[b];
+                m.v.push_back({A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t, A.z + (B.z - A.z) * t});
+                nv = (int)m.v.size() - 1;
+            }
+            L.insert(L.begin() + k + 1, nv);
+            break;
+        }
+    }
+    return nv;
+}
+
+// the mesh corners at the two ends of corner v's side edge (near, far), the part made a mesh first
+static bool sideEdgeEnds(BodyDef& b, int v, int& na, int& nb) {
+    if (b.round || carve::tilted(b) || v < 0 || v >= (int)b.pts.size()) return false;
+    if (!meshShaped(b)) {
+        std::vector<V2> o;
+        if (depthShaped(b)) o = b.pts; else o = outlineOf(b);
+        int n = (int)o.size(), k = -1;
+        double bd = 1e30;
+        for (int i = 0; i < n; i++) { double d = std::hypot(o[i].x - b.pts[v].x, o[i].y - b.pts[v].y); if (d < bd) { bd = d; k = i; } }
+        meshFromPart(b);
+        if (!meshShaped(b) || k < 0 || (int)b.mesh.v.size() != 2 * n) return false;
+        na = k; nb = n + k;
+        return true;
+    }
+    // already a mesh: the edge whose ends sit nearest the corner in the side view and are furthest apart in depth
+    const MeshDef& m = b.mesh;
+    double best = 1e30;
+    na = nb = -1;
+    for (auto& L : m.f) for (size_t k = 0; k < L.size(); k++) {
+        int p = L[k], q = L[(k + 1) % L.size()];
+        const P3d &P = m.v[p], &Q = m.v[q];
+        double dz = std::fabs(P.z - Q.z);
+        if (dz < 0.1) continue;
+        double side = std::hypot(P.x - b.pts[v].x, P.y - b.pts[v].y) + std::hypot(Q.x - b.pts[v].x, Q.y - b.pts[v].y);
+        double score = side - dz * 0.01;
+        if (score < best) { best = score; na = p; nb = q; }
+    }
+    return na >= 0 && best < 2.0;
+}
+int splitSideEdge(BodyDef& b, int v, double t) {
+    int na, nb;
+    if (!sideEdgeEnds(b, v, na, nb)) return -1;
+    int r = meshSplitEdge(b.mesh, na, nb, t);
+    if (r >= 0) meshSync(b);
+    return r;
+}
+std::vector<int> splitAllSideEdges(BodyDef& b) {
+    if (b.round || carve::tilted(b) || b.pts.size() < 3) return {};
+    if (!meshShaped(b)) meshFromPart(b);
+    if (!meshShaped(b)) return {};
+    double z0, z1;
+    meshSpan(b.mesh, z0, z1);
+    std::vector<int> r = meshCut(b.mesh, 2, (z0 + z1) / 2);
+    if (!r.empty()) meshSync(b);
+    return r;
+}
+
 bool meshRemoveVerts(MeshDef& m, std::vector<int> verts) {
     std::set<int> gone(verts.begin(), verts.end());
     if (gone.empty() || m.v.size() - gone.size() < 4) return false;
