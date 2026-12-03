@@ -198,6 +198,21 @@ int main(int argc, char** argv) {
     bool loaded = false;
     if (in && presetArg.empty()) { std::stringstream ss; ss << in.rdbuf(); loaded = designFromJson(ss.str(), A.design); }
     if (!loaded) A.design = loadPreset(presetArg.empty() ? "blank" : presetArg);   // (0.9.11: no example gun to start with)
+    if (const char* h = std::getenv("GUNSMITH_MANYHOLES")) {   // (tests) every part over 30 mm long gets this many small holes
+        int n = std::atoi(h);
+        for (auto& b : A.design.bodies) {
+            double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+            for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+            if (x1 - x0 < 30 || b.magazine || b.round) continue;
+            V2 c = centroidOf(b);
+            for (int k = 0; k < n; k++) {
+                CarveDef cv; cv.shape = (k % 3 == 2) ? "rect" : "circle";
+                cv.at = {x0 + 4 + std::fmod(k * 7.3, std::max(1.0, x1 - x0 - 8)), c.y + std::fmod(k * 2.9, std::max(1.0, (y1 - y0) * 0.5)) - (y1 - y0) * 0.25};
+                cv.atZ = b.thick / 2; cv.dz = -1; cv.w = cv.h = 2.5; cv.depth = (k % 2) ? 0 : 1.5;
+                b.carves.push_back(cv);
+            }
+        }
+    }
     if (const char* c = std::getenv("GUNSMITH_COUNTER")) {   // (screenshots) part ids made ammo counters: "slide,frame"
         std::string ids = c, id;
         for (size_t i = 0; i <= ids.size(); i++) {

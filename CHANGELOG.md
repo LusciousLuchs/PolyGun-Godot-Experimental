@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.31-alpha
+
+- **Guns full of holes open fast:** the game now saves each part's finished shape with its holes cut, and reads it back the next time instead of cutting every hole again. A test pistol with 40 holes in each part took 12.6 seconds to open; it now opens in under 4 (most of that is drawing, not loading).
+- **No more waiting the first time either:** a gun whose shapes aren't saved yet opens straight away and its holes appear a moment later, all parts cut at once in the background.
+
 ## 0.9.30-alpha
 
 - **Rust and grime:** a slider on every part (by Material), from clean to the worst. Steel gets rust blotches, pits and scratches down to bare metal; copper, brass and bronze darken and go green; aluminum goes dull and chalky; wood and plastics get scratched, pitted and cracked. *Whole gun* wears every part alike, *Clean the gun* takes it all off.

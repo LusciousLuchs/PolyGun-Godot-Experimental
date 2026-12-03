@@ -12,6 +12,7 @@
 #include "app/engrave.hpp"
 #include "app/refpics.hpp"
 #include "app/bunker.hpp"
+#include "app/paths.hpp"
 #include "rlgl.h"
 
 #include <algorithm>
@@ -21,6 +22,11 @@
 #include <cstdlib>
 #include <sstream>
 #include <future>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <atomic>
+#include <filesystem>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -287,13 +293,30 @@ static void partFinish(Mesh& mesh, const BodyDef& d) {   // smooth shading, its 
         if (m.normals) UpdateMeshBuffer(m, 2, m.normals, m.vertexCount * 3 * sizeof(float), 0);
     }
 }
+namespace meshdisk { bool get(const std::string& key, CarvedTris& t); void put(const std::string& key, const CarvedTris& t); }
+static void partKeys(const BodyDef& d, std::string& base, std::vector<std::string>& cutKeys);
+static std::string diskKey(const std::string& key);
 Mesh buildPartMesh(const BodyDef& dIn, bool rough) {
     BodyDef d = dIn;   // (a round part's shape is brought up to date on the copy)
     V2 c = centroidOf(d);
     Mesh mesh = partBase(d, c);
     if (!rough) {
         auto cut = partCutters(d, c);
-        if (!cut.empty()) { Mesh carved = carveMesh(mesh, cut); UnloadMesh(mesh); mesh = carved; }
+        if (!cut.empty()) {   // (read back from the mesh cache when it was cut before)
+            std::string base, key;
+            std::vector<std::string> cutKeys;
+            partKeys(d, base, cutKeys);
+            key = base;
+            for (auto& ck : cutKeys) key += ck;
+            CarvedTris t;
+            if (!meshdisk::get(diskKey(key), t)) {
+                std::vector<float> v(mesh.vertices, mesh.vertices + mesh.vertexCount * 3), n(mesh.normals, mesh.normals + mesh.vertexCount * 3);
+                t = carveTris(v, n, cut);
+                meshdisk::put(diskKey(key), t);
+            }
+            UnloadMesh(mesh);
+            mesh = uploadTris(t);
+        }
     }
     partFinish(mesh, d);
     return mesh;
@@ -327,6 +350,96 @@ static void rememberCut(const std::string& id, const std::string& base, const st
     CutCache& c = gCutCache[id];
     c.base = base; c.cuts = cuts; c.tris = t;
 }
+// Cut solids saved to disk (0.9.31, the owner's: "loading guns with a lot of holes takes way longer than it should; it
+// should just save the mesh"): each part's cut solid (before its finish) in the app folder's MeshCache, named by a hash of
+// everything it was made from; the file holds that whole description too, so a hash collision is never taken for it.
+// Opening a gun reads its parts back instead of cutting every hole again. Kept under 300 MB, oldest used first out.
+namespace meshdisk {
+static const char* VERSION = "cut1";   // (bump when cutting itself changes: older files are then never matched)
+std::string folder() { return appFolder() + "/MeshCache"; }
+std::string fileFor(const std::string& key) {
+    unsigned long long h = 1469598103934665603ULL;
+    for (unsigned char ch : key) { h ^= ch; h *= 1099511628211ULL; }
+    char name[32]; std::snprintf(name, sizeof name, "%016llx.bin", h);
+    return folder() + "/" + name;
+}
+bool off() { static bool o = std::getenv("GUNSMITH_NOMESHCACHE") != nullptr; return o; }
+bool get(const std::string& key, CarvedTris& t) {
+    if (off()) return false;
+    std::string path = fileFor(key);
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    bool ok = false;
+    char magic[4];
+    uint32_t kl = 0, nv = 0;
+    if (std::fread(magic, 1, 4, f) == 4 && std::memcmp(magic, "GSMC", 4) == 0 && std::fread(&kl, 4, 1, f) == 1 && kl == key.size()) {
+        std::string k(kl, '\0');
+        if (std::fread(&k[0], 1, kl, f) == kl && k == key && std::fread(&nv, 4, 1, f) == 1 && nv < 200000000u && nv % 9 == 0) {
+            t.v.resize(nv); t.n.resize(nv);
+            ok = std::fread(t.v.data(), sizeof(float), nv, f) == nv && std::fread(t.n.data(), sizeof(float), nv, f) == nv;
+        }
+    }
+    std::fclose(f);
+    if (ok) { std::error_code ec; std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ec); }   // (recently used)
+    else t = CarvedTris{};
+    return ok;
+}
+void trim() {   // the oldest used files out until the folder is under 300 MB (once a run, at the first save)
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::vector<std::pair<fs::file_time_type, std::pair<fs::path, uintmax_t>>> files;
+    uintmax_t total = 0;
+    for (auto it = fs::directory_iterator(folder(), ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        uintmax_t sz = it->file_size(ec);
+        files.push_back({it->last_write_time(ec), {it->path(), sz}});
+        total += sz;
+    }
+    const uintmax_t LIMIT = 300ull << 20;
+    if (total <= LIMIT) return;
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto& f : files) { if (total <= LIMIT * 8 / 10) break; fs::remove(f.second.first, ec); total -= f.second.second; }
+}
+void put(const std::string& key, const CarvedTris& t) {   // (safe from a worker thread: written to a temporary name, then renamed)
+    if (off() || t.v.empty()) return;
+    static std::once_flag trimmed;
+    std::error_code ec;
+    std::filesystem::create_directories(folder(), ec);
+    std::call_once(trimmed, trim);
+    std::string path = fileFor(key);
+    static std::atomic<unsigned> seq{0};
+    std::string tmp = path + "." + std::to_string(seq++) + ".tmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    uint32_t kl = (uint32_t)key.size(), nv = (uint32_t)t.v.size();
+    bool ok = std::fwrite("GSMC", 1, 4, f) == 4 && std::fwrite(&kl, 4, 1, f) == 1 && std::fwrite(key.data(), 1, kl, f) == kl
+        && std::fwrite(&nv, 4, 1, f) == 1 && std::fwrite(t.v.data(), sizeof(float), nv, f) == nv && std::fwrite(t.n.data(), sizeof(float), nv, f) == nv;
+    ok = (std::fclose(f) == 0) && ok;
+    if (!ok) { std::filesystem::remove(tmp, ec); return; }
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) std::filesystem::remove(tmp, ec);
+}
+}
+// What a part's mesh is made from, as text: `base` the uncut solid, `cuts` one per carve (the bore, chamber, cylinder and
+// hollow come from base). Precise to 10 figures, so parts a hair apart never share a saved solid.
+static void partKeys(const BodyDef& d, std::string& base, std::vector<std::string>& cutKeys) {
+    auto& D = A.design;
+    std::ostringstream k;
+    k.precision(10);
+    k << (d.round ? 'R' : 'F') << (d.round ? 0.0 : d.thick) << 's' << d.smooth << 'n' << d.roundSides << 't' << d.roundTurn << 'w' << d.roundSweep << 'a' << d.roundAxis << 'A' << d.roundAxisDeg << 'T' << d.texture << ' ' << d.texScale << 'X' << d.tiltX << 'Y' << d.tiltY << 'S' << d.shade << 'W' << (d.wear > 0);
+    for (auto& p : d.pts) k << ',' << p.x << ' ' << p.y;
+    for (double r : d.rad) k << 'r' << r;
+    for (double b : d.bulge) k << 'b' << b;
+    if (meshShaped(d)) { for (auto& v : d.mesh.v) k << 'M' << v.x << ' ' << v.y << ' ' << v.z; for (auto& f : d.mesh.f) { k << 'f'; for (int q : f) k << q << ' '; } }
+    if (depthShaped(d)) for (size_t q = 0; q < d.pts.size(); q++) k << 'D' << d.depthOff[q].x << ' ' << d.depthOff[q].y << ' ' << d.depthZn[q] << ' ' << d.depthZf[q];
+    if (d.barrel.on) k << 'B' << d.barrel.cart.caseLen << ' ' << d.barrel.cart.headDia() << ' ' << d.barrel.cart.baseDia << ' ' << d.barrel.cart.shoulderDia << ' ' << d.barrel.cart.bulletDia << ' ' << d.barrel.rifled << d.barrel.grooves << d.barrel.muzzleEnd;
+    if (d.hollow.on) { k << 'H' << d.hollow.wall << ' ' << d.hollow.sides; for (double e : d.hollow.edges) k << 'e' << e; }
+    if (D.breech.cylinder.on && d.id == D.breech.chamber) { CylGeo g = cylGeo(); k << 'C' << g.n << ' ' << g.r << ' ' << g.len << ' ' << D.breech.cart.headDia() << ' ' << D.breech.cart.baseDia << ' ' << D.breech.cart.shoulderDia; }
+    base = k.str();
+    cutKeys.clear();
+    for (auto& c : d.carves) { std::ostringstream ck; ck.precision(10); ck << 'c' << c.shape << c.at.x << ' ' << c.at.y << ' ' << c.atZ << ' ' << c.dx << ' ' << c.dy << ' ' << c.dz << ' ' << c.spin << ' ' << c.w << ' ' << c.h << ' ' << c.depth; cutKeys.push_back(ck.str()); }
+}
+static std::string diskKey(const std::string& key) { return std::string(meshdisk::VERSION) + "|" + key; }
 static bool cutJob(int i, const BodyDef& dIn, const std::string& key, const std::string& base, const std::vector<std::string>& cuts) {   // true once the cut solid is in place
     auto it = gCutJobs.find(i);
     if (it != gCutJobs.end() && (it->second->key != key || it->second->id != dIn.id)) {   // (changed again: that one's stale)
@@ -344,7 +457,11 @@ static bool cutJob(int i, const BodyDef& dIn, const std::string& key, const std:
         auto job = std::make_unique<CutJob>();
         job->key = key; job->id = dIn.id; job->base = base; job->cuts = cuts;
         if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %d sent to the worker thread\n", i);
-        job->fut = std::async(std::launch::async, [v = std::move(v), n = std::move(n), cut = std::move(cut)]() { return carveTris(v, n, cut); });
+        job->fut = std::async(std::launch::async, [v = std::move(v), n = std::move(n), cut = std::move(cut), dk = diskKey(key)]() {
+            CarvedTris t = carveTris(v, n, cut);
+            meshdisk::put(dk, t);
+            return t;
+        });
         gCutJobs[i] = std::move(job);
         return false;
     }
@@ -369,19 +486,9 @@ static void ensureMeshes() {
     for (size_t i = 0; i < D.bodies.size(); i++) {
         auto& d = D.bodies[i];
         if (!A.S) { followMarks(d); meshSync(d); }   // (a free 3D mesh goes with its part)   // engravings go with a part being moved, turned or flipped as a whole
-        std::ostringstream k;
-        k << (d.round ? 'R' : 'F') << (d.round ? 0.0 : d.thick) << 's' << d.smooth << 'n' << d.roundSides << 't' << d.roundTurn << 'w' << d.roundSweep << 'a' << d.roundAxis << 'T' << d.texture << ' ' << d.texScale << 'X' << d.tiltX << 'Y' << d.tiltY << 'S' << d.shade << 'W' << (d.wear > 0);
-        for (auto& p : d.pts) k << ',' << p.x << ' ' << p.y;
-        for (double r : d.rad) k << 'r' << r;
-        for (double b : d.bulge) k << 'b' << b;
-        if (meshShaped(d)) { for (auto& v : d.mesh.v) k << 'M' << v.x << ' ' << v.y << ' ' << v.z; for (auto& f : d.mesh.f) { k << 'f'; for (int q : f) k << q << ' '; } }
-        if (depthShaped(d)) for (size_t q = 0; q < d.pts.size(); q++) k << 'D' << d.depthOff[q].x << ' ' << d.depthOff[q].y << ' ' << d.depthZn[q] << ' ' << d.depthZf[q];
-        if (d.barrel.on) k << 'B' << d.barrel.cart.caseLen << ' ' << d.barrel.cart.headDia() << ' ' << d.barrel.cart.bulletDia << ' ' << d.barrel.rifled << d.barrel.grooves << d.barrel.muzzleEnd;
-        if (d.hollow.on) { k << 'H' << d.hollow.wall << ' ' << d.hollow.sides; for (double e : d.hollow.edges) k << 'e' << e; }
-        if (D.breech.cylinder.on && d.id == D.breech.chamber) { CylGeo g = cylGeo(); k << 'C' << g.n << ' ' << g.r << ' ' << g.len << ' ' << D.breech.cart.headDia(); }
-        std::string base = k.str();
+        std::string base;
         std::vector<std::string> cutKeys;
-        for (auto& c : d.carves) { std::ostringstream ck; ck << 'c' << c.shape << c.at.x << ' ' << c.at.y << ' ' << c.atZ << ' ' << c.dx << ' ' << c.dy << ' ' << c.dz << ' ' << c.spin << ' ' << c.w << ' ' << c.h << ' ' << c.depth; cutKeys.push_back(ck.str()); }
+        partKeys(d, base, cutKeys);
         std::string key = base;
         for (auto& ck : cutKeys) key += ck;
         // while a part is being changed (dragged, typed) its cuts (carves, a barrel's bore and chamber) are left out, and
@@ -391,7 +498,20 @@ static void ensureMeshes() {
         bool hasCuts = !d.carves.empty() || carve::hollowOn(d) || d.barrel.on || (D.breech.cylinder.on && d.id == D.breech.chamber);
         if (A.meshes[i].ok && A.meshes[i].key == key) {
             if (!(A.meshes[i].rough && now - A.meshes[i].changedAt >= SETTLE)) continue;   // (rough and settled: cut it now)
-            if (A.mode == Mode::Build && !gSyncCuts) { cutJob((int)i, d, key, base, cutKeys); continue; }   // (on a worker thread: the editor doesn't stall)
+            if (!gSyncCuts) {   // (on a worker thread: the editor doesn't stall), unless it was saved
+                CarvedTris t;
+                if (!gCutJobs.count((int)i) && meshdisk::get(diskKey(key), t)) {
+                    rememberCut(d.id, base, cutKeys, t);
+                    Mesh m = uploadTris(t);
+                    BodyDef dd = d;
+                    partFinish(m, dd);
+                    UnloadMesh(A.meshes[i].mesh);
+                    A.meshes[i].mesh = m; A.meshes[i].rough = false;
+                    continue;
+                }
+                cutJob((int)i, d, key, base, cutKeys);
+                continue;
+            }
         } else if (A.meshes[i].ok) {
             A.meshes[i].changedAt = now;
             // only holes added (the part and its earlier holes as they were): cut just the new ones from the solid as it
@@ -432,11 +552,24 @@ static void ensureMeshes() {
             A.meshes[i].mesh = uploadTris(t);
             partFinish(A.meshes[i].mesh, d);
         } else if (!rough && hasCuts) {   // cut in line: kept for adding holes later
-            V2 c = centroidOf(d);
-            Mesh mb = partBase(d, c);
-            std::vector<float> v(mb.vertices, mb.vertices + mb.vertexCount * 3), n(mb.normals, mb.normals + mb.vertexCount * 3);
-            UnloadMesh(mb);
-            CarvedTris t = carveTris(v, n, partCutters(d, c));
+            CarvedTris t;
+            if (meshdisk::get(diskKey(key), t)) {
+                if (std::getenv("GUNSMITH_CARVEPERF")) std::printf("CARVEPERF part %zu read from the mesh cache\n", i);
+            } else if (!gSyncCuts) {   // (not saved: shown uncut, every such part cut at once on its own worker thread)
+                rough = true;
+                A.meshes[i].mesh = buildPartMesh(d, true);
+                A.meshes[i].changedAt = now - SETTLE;
+                A.meshes[i].key = key; A.meshes[i].ok = true; A.meshes[i].rough = true;
+                cutJob((int)i, d, key, base, cutKeys);
+                continue;
+            } else {
+                V2 c = centroidOf(d);
+                Mesh mb = partBase(d, c);
+                std::vector<float> v(mb.vertices, mb.vertices + mb.vertexCount * 3), n(mb.normals, mb.normals + mb.vertexCount * 3);
+                UnloadMesh(mb);
+                t = carveTris(v, n, partCutters(d, c));
+                meshdisk::put(diskKey(key), t);
+            }
             rememberCut(d.id, base, cutKeys, t);
             A.meshes[i].mesh = uploadTris(t);
             partFinish(A.meshes[i].mesh, d);
