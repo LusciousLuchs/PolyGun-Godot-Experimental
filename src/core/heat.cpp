@@ -16,7 +16,8 @@ const Row ROWS[] = {
     {"polymer", {1500, 0.3, 0.25}},     {"rubber", {2000, 0.15, 0.15}},    {"glass", {840, 1, 0.6}},
     {"clear", {1200, 0.2, 0.2}},        {"titanium", {560, 7, 1.4}},       {"ceramic", {750, 120, 3.0}},
     {"graphene", {710, 1500, 1.2}},     {"tungsten", {134, 170, 3.5}},     {"phasechange", {6000, 40, 0.5}},
-    {"superconductor", {380, 400, 0.6}}, {"carbon", {800, 10, 0.4}},
+    {"superconductor", {380, 400, 0.6}}, {"carbon", {800, 10, 0.4}},   {"copper", {385, 400, 0.75}},
+    {"bronze", {380, 60, 0.68}},        {"gunmetal", {380, 75, 0.68}},
 };
 double surfaceM2(const BodyDef& b) {   // both faces and the sides
     double a = std::fabs(sim::polyArea(b.pts)), per = 0;

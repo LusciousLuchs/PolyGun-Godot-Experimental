@@ -138,12 +138,19 @@ void setGlow(Vector3 at, float radius, float heat) {   // heat 0: none
     SetShaderValue(G.lit, lc, c, SHADER_UNIFORM_VEC4);
 }
 void setExposure(float e) { SetShaderValue(G.lit, G.locExposure, &e, SHADER_UNIFORM_FLOAT); }
-void setSurfaceFor(const std::string& material) {   // a part's material: how metallic and how rough it looks
+void setSurfaceFor(const std::string& material, float wear) {   // a part's material: how metallic and how rough it looks
     static const struct { const char* id; float metal, rough; } T[] = {
         {"", 0.7f, 0.4f}, {"steel", 0.7f, 0.4f}, {"iron", 0.85f, 0.55f}, {"brass", 1.f, 0.28f}, {"aluminum", 0.95f, 0.42f},
-        {"alloy", 0.95f, 0.4f}, {"wood", 0.f, 0.62f}, {"polymer", 0.f, 0.5f}, {"rubber", 0.f, 0.9f}, {"glass", 0.f, 0.06f}, {"clear", 0.f, 0.1f}};
-    for (auto& t : T) if (material == t.id) { setSurface(t.metal, t.rough); return; }
-    setSurface(0.f, 0.55f);
+        {"alloy", 0.95f, 0.4f}, {"wood", 0.f, 0.62f}, {"polymer", 0.f, 0.5f}, {"rubber", 0.f, 0.9f}, {"glass", 0.f, 0.06f}, {"clear", 0.f, 0.1f},
+        {"copper", 1.f, 0.3f}, {"bronze", 1.f, 0.36f}, {"gunmetal", 0.9f, 0.42f}};
+    float metal = 0.f, rough = 0.55f;
+    for (auto& t : T) if (material == t.id) { metal = t.metal; rough = t.rough; break; }
+    if (wear > 0) {   // (0.9.30) rust and grime: rough and dull, the metal no longer shines through
+        static const float CUT[6] = {0.8f, 0.55f, 0.4f, 0.f, 0.f, 0.f};
+        metal *= 1 - CUT[wearKind(material)] * wear;
+        rough += (0.9f - rough) * 0.7f * wear;
+    }
+    setSurface(metal, rough);
 }
 void setLighting(const Lighting& L) {
     SetShaderValue(G.lit, G.locLight, L.dir, SHADER_UNIFORM_VEC3);

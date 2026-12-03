@@ -260,9 +260,9 @@ static std::vector<std::vector<csg::Poly>> partCutters(const BodyDef& d, V2 c) {
 }
 static void partFinish(Mesh& mesh, const BodyDef& d) {   // smooth shading, its picture laid on, and leaned if tilted
     if (d.shade > 0) smoothNormals(mesh, d.shade);
-    if (!d.texture.empty()) {  // lay the picture on every face from the side it faces (box mapping), in mm
+    if (!d.texture.empty() || d.wear > 0) {  // lay the picture on every face from the side it faces (box mapping), in mm
         Mesh& m = mesh;
-        double sc = std::max(1.0, d.texScale) * U;
+        double sc = (d.texture.empty() ? 60.0 : std::max(1.0, d.texScale)) * U;   // (rust and grime alone: a 60 mm tile)
         for (int v = 0; v < m.vertexCount; v++) {
             float x = m.vertices[v * 3], y = m.vertices[v * 3 + 1], z = m.vertices[v * 3 + 2];
             float nx = std::fabs(m.normals[v * 3]), ny = std::fabs(m.normals[v * 3 + 1]), nz = std::fabs(m.normals[v * 3 + 2]);
@@ -370,7 +370,7 @@ static void ensureMeshes() {
         auto& d = D.bodies[i];
         if (!A.S) { followMarks(d); meshSync(d); }   // (a free 3D mesh goes with its part)   // engravings go with a part being moved, turned or flipped as a whole
         std::ostringstream k;
-        k << (d.round ? 'R' : 'F') << (d.round ? 0.0 : d.thick) << 's' << d.smooth << 'n' << d.roundSides << 't' << d.roundTurn << 'w' << d.roundSweep << 'a' << d.roundAxis << 'T' << d.texture << ' ' << d.texScale << 'X' << d.tiltX << 'Y' << d.tiltY << 'S' << d.shade;
+        k << (d.round ? 'R' : 'F') << (d.round ? 0.0 : d.thick) << 's' << d.smooth << 'n' << d.roundSides << 't' << d.roundTurn << 'w' << d.roundSweep << 'a' << d.roundAxis << 'T' << d.texture << ' ' << d.texScale << 'X' << d.tiltX << 'Y' << d.tiltY << 'S' << d.shade << 'W' << (d.wear > 0);
         for (auto& p : d.pts) k << ',' << p.x << ' ' << p.y;
         for (double r : d.rad) k << 'r' << r;
         for (double b : d.bulge) k << 'b' << b;
@@ -1117,6 +1117,17 @@ static const std::vector<Mesh>& attMeshes(const std::string& file, const Design&
     }
     return e.m;
 }
+// A part with its picture, and with rust and grime (0.9.30) baked into one picture with its colour; c is the colour to draw
+// it in (its own, or brightened for a highlight)
+static void drawPartMesh(const Mesh& m, Matrix M, Color c, const BodyDef& b, float alpha = 1) {
+    if (b.wear > 0.001) {
+        Color base = hexColor(b.color);
+        float l0 = 0.3f * base.r + 0.59f * base.g + 0.11f * base.b + 1, l1 = 0.3f * c.r + 0.59f * c.g + 0.11f * c.b + 1;
+        unsigned char t = (unsigned char)std::clamp(WEAR_TINT.r * l1 / l0, 0.f, 255.f);
+        drawMeshTex(m, M, Color{t, t, t, c.a}, wornTexture(b.texture, base, wearKind(b.material), b.wear, b.id), alpha);
+    } else if (!b.texture.empty()) drawMeshTex(m, M, c, userTexture(b.texture), alpha);
+    else drawMesh(m, M, c, alpha);
+}
 static void drawAttachment(const std::string& file, const Design& att, Matrix Mfit, float alpha, Color tint) {
     const auto& ms = attMeshes(file, att);
     for (int pass = 0; pass < 2; pass++) {
@@ -1129,8 +1140,8 @@ static void drawAttachment(const std::string& file, const Design& att, Matrix Mf
         if (b.opacity < 0.99 && pass == 0) continue;   // (clear parts after the solid ones, so what's behind them shows)
         if (b.opacity >= 0.99 && pass == 1) continue;
         float a = alpha * (float)b.opacity;
-        setSurfaceFor(b.material);
-        if (!b.texture.empty() && !tint.a) drawMeshTex(ms[i], M, col, userTexture(b.texture), a);
+        setSurfaceFor(b.material, (float)b.wear);
+        if (!tint.a) drawPartMesh(ms[i], M, col, b, a);
         else drawMesh(ms[i], M, col, a);
     }
     if (pass == 1) rlEnableDepthMask();
@@ -1150,9 +1161,8 @@ void drawDesignModel(const std::string& key, const Design& d, Matrix M) {
             if ((b.opacity < 0.99) != (pass == 1)) continue;
             V2 c = centroidOf(b);
             Matrix Mb = MatrixMultiply(MatrixTranslate((float)c.x * U, -(float)c.y * U, (float)(b.z * U)), M);
-            setSurfaceFor(b.material);
-            if (!b.texture.empty()) drawMeshTex(ms[i], Mb, hexColor(b.color), userTexture(b.texture), (float)b.opacity);
-            else drawMesh(ms[i], Mb, hexColor(b.color), (float)b.opacity);
+            setSurfaceFor(b.material, (float)b.wear);
+            drawPartMesh(ms[i], Mb, hexColor(b.color), b, (float)b.opacity);
         }
         if (pass == 1) rlEnableDepthMask();
     }
@@ -1310,12 +1320,11 @@ static void drawSceneImpl(bool gunOnly) {
         else if (building && A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && !D.bodies[r.tmpl].weld.empty() &&
                  D.bodies[r.tmpl].weld == D.bodies[A.sel.idx].weld) c = shade(c, 1.07f);  // the rest of its welded piece
         if (!building && r.sb && r.sb == A.hover) c = shade(c, 1.18f);
-        setSurfaceFor(D.bodies[r.tmpl].material);
+        setSurfaceFor(D.bodies[r.tmpl].material, (float)D.bodies[r.tmpl].wear);
         if (D.bodies[r.tmpl].glows && !gDepthPrepass) {   // (0.9.28) tritium, glow paint: its own light, the same by day or night
             unsigned gc = D.bodies[r.tmpl].glowColor;
             drawMeshUnlit(A.meshes[r.tmpl].mesh, r.M, Color{(unsigned char)(gc >> 24), (unsigned char)(gc >> 16), (unsigned char)(gc >> 8), 255});
-        } else if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, c, userTexture(D.bodies[r.tmpl].texture));
-        else drawMesh(A.meshes[r.tmpl].mesh, r.M, c);
+        } else drawPartMesh(A.meshes[r.tmpl].mesh, r.M, c, D.bodies[r.tmpl]);
         if (g > 0) setGlow({0, 0, 0}, 1, 0);
     }
     setSpecular(0.3f);
@@ -1502,9 +1511,8 @@ static void drawSceneImpl(bool gunOnly) {
             bool xr = !(A.showcase || gunOnly) && ((A.xray && D.bodies[r.tmpl].ghost) || (A.cutaway && cutAwayPart(D, r.tmpl)));
             if (op < 0.99) ga = xr ? std::min(ga, (float)op) : (float)op;   // (a clear part: its own opacity; x-rayed, whichever is clearer)
             if (building && partFaint(D, D.bodies[r.tmpl])) ga = std::min(ga, 0.13f);
-            setSurfaceFor(D.bodies[r.tmpl].material);
-            if (!D.bodies[r.tmpl].texture.empty()) drawMeshTex(A.meshes[r.tmpl].mesh, r.M, gc, userTexture(D.bodies[r.tmpl].texture), ga);
-            else drawMesh(A.meshes[r.tmpl].mesh, r.M, gc, ga);
+            setSurfaceFor(D.bodies[r.tmpl].material, (float)D.bodies[r.tmpl].wear);
+            drawPartMesh(A.meshes[r.tmpl].mesh, r.M, gc, D.bodies[r.tmpl], ga);
         }
     }
     setSpecular(0.3f);

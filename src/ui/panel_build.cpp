@@ -1297,6 +1297,47 @@ static void inspectPart(BodyDef& b) {
                 }
                 if (tipHover()) ImGui::SetTooltip("Make every part welded to this one %s too (%d parts): a slide is often several.", mt.name, (int)piece.size());
             }
+            {   // its surface: a finish picture (wood grains, brushed metal, stippling...) tinted by its colour
+                prop("Finish", "A picture laid over the part: a wood grain, brushed metal, stippling, or your own picture.\nThe part's colour tints it (the grey grains take the colour you pick).");
+                tutAnchor("part:surface");
+                ImGui::SetNextItemWidth(-1);
+                std::string wasTex = b.texture;
+                if (texturePicker(b.texture)) {
+                    editedAny = true;
+                    for (auto& bt : builtinTextures()) if (bt.file == b.texture && bt.file != wasTex) {
+                        b.texScale = bt.scale;
+                        bool own = bt.file == "builtin:stained_wood" || bt.file == "builtin:black_polymer" || bt.file == "builtin:blued_steel";
+                        if (own) { b.color = "#ffffff"; toast("The part's colour is set to white so the finish shows true. Pick a colour to tint it."); }
+                        else if (b.color == "#ffffff") b.color = mt.color;   // (a grey grain on a white part: the material's own colour)
+                    }
+                }
+                if (!b.texture.empty()) { pNumU("Picture size", b.texScale, 5, Q::Length, -1, "How big one copy of the picture is before it repeats."); b.texScale = std::clamp(b.texScale, 1.0, 5000.0); }
+            }
+            {   // (0.9.30) rust and grime: a neglected gun, a customer's gun in for cleaning, or just a style
+                static const char* HOW[6] = {"Steel rusts: brown blotches, pits, scratches through to bare metal. Rust also makes it grip harder.",
+                                             "Copper and its alloys darken and go green. A little grippier.",
+                                             "Aluminum and titanium go dull with a white bloom, and scratch.",
+                                             "Wood gets scratched, dented, pitted and split along the grain.",
+                                             "Plastics fade, scratch white, pit and craze with cracks.",
+                                             "Glass gets grimy and scratched."};
+                float pct = (float)(b.wear * 100);
+                prop("Rust and grime", TextFormat("How worn and dirty the part is: 0 is clean, 100 the worst.\n%s\nCleaning a gun takes it back to 0.", HOW[wearKind(b.material)]));
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::SliderFloat("##wear", &pct, 0, 100, "%.0f%%")) { b.wear = std::clamp(std::round(pct / 5) * 0.05, 0.0, 1.0); editedAny = true; }
+                if (piece.size() > 1) {
+                    if (ImGui::SmallButton("Whole piece##wrp")) { for (int k : piece) A.design.bodies[k].wear = b.wear; editedAny = true; }
+                    ImGui::SameLine();
+                }
+                if (ImGui::SmallButton("Whole gun##wrg")) { for (auto& q : A.design.bodies) q.wear = b.wear; editedAny = true; }
+                if (tipHover()) ImGui::SetTooltip("Every part of the gun as worn as this one");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Clean the gun##wrc")) {
+                    int n = 0;
+                    for (auto& q : A.design.bodies) if (q.wear > 0) { q.wear = 0; n++; }
+                    if (n) { editedAny = true; toast("Cleaned: " + std::to_string(n) + " parts like new."); }
+                }
+                if (tipHover()) ImGui::SetTooltip("Take the rust and grime off every part");
+            }
         }
         if (all && !b.fixed) {
             double autoMass;
@@ -1590,21 +1631,6 @@ static void inspectPart(BodyDef& b) {
     railSection(b);
     if (all || !b.mounts.empty()) mountsSection(b);
     if (all || !b.carves.empty() || A.tool == Tool::Carve) carvesSection(b);
-
-    bool surfOpen = all && section("Surface", !b.texture.empty());
-    tutAnchor("part:surface");
-    if (surfOpen) {
-        prop("Texture", "A picture laid over the part. Its colour tints the picture: white shows it as it is.");
-        ImGui::SetNextItemWidth(-1);
-        std::string wasTex = b.texture;
-        if (texturePicker(b.texture)) {
-            editedAny = true;
-            for (auto& bt : builtinTextures())   // a gun finish: shown in its own colours, at its natural size
-                if (bt.file == b.texture && bt.file != wasTex) { b.color = "#ffffff"; b.texScale = bt.scale; toast("The part's colour is set to white so the finish shows true. Pick a colour to tint it."); }
-        }
-        if (!b.texture.empty()) { pNumU("Picture size", b.texScale, 5, Q::Length, -1, "How big one copy of the picture is before it repeats."); b.texScale = std::clamp(b.texScale, 1.0, 5000.0); }
-        muted("Looks only. Drag pictures onto the game window to add them.");
-    }
 
     if (all && section("Motion", b.rollOn || b.damp > 0)) {
         pCheck("Turns on the bore", b.rollOn, "For rotating bolts: the part can also turn about the bore axis.");

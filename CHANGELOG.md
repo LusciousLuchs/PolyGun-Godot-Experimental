@@ -8,6 +8,13 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.30-alpha
+
+- **Rust and grime:** a slider on every part (by Material), from clean to the worst. Steel gets rust blotches, pits and scratches down to bare metal; copper, brass and bronze darken and go green; aluminum goes dull and chalky; wood and plastics get scratched, pitted and cracked. *Whole gun* wears every part alike, *Clean the gun* takes it all off.
+- **Rust is real:** rusty steel parts grip harder as they slide. A fully rusted bolt-action rifle jammed 4 times in 20 rounds against 2 when clean; the pistols shrugged it off.
+- **New materials:** copper, bronze and gunmetal.
+- **New finishes:** nine wood grains (straight, wavy, cathedral, burl, quartersawn, curly, flame, knotty, fine), brushed metal, stippling and a pebbled leather grain. They take the part's colour, so any wood or metal tone works. Pick them under *Finish*, now right under Material.
+
 ## 0.9.29-alpha
 
 - **Spent cases no longer stick to the gun** on the range: every case that leaves the gun now drops into the world, even one that stopped on part of the gun or flew out at an odd angle.

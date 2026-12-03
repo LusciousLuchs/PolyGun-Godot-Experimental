@@ -9,6 +9,10 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -43,9 +47,7 @@ std::string textureName(const std::string& file) {
     return file;
 }
 
-Texture2D userTexture(const std::string& file) {
-    auto it = CACHE.find(file);
-    if (it != CACHE.end()) return it->second;
+static Image loadTexImage(const std::string& file) {   // RGBA8, at most 2048 across
     Image img{};
     if (file.rfind("builtin:", 0) == 0) {   // one of the game's own, from inside the game
         for (auto& b : BUILTIN_TEX) if (file.substr(8) == b.id) img = LoadImageFromMemory(".jpg", b.data, b.size);
@@ -54,6 +56,12 @@ Texture2D userTexture(const std::string& file) {
     int big = std::max(img.width, img.height);
     if (big > 2048) ImageResize(&img, img.width * 2048 / big, img.height * 2048 / big);  // plenty, and kind to the graphics card
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    return img;
+}
+Texture2D userTexture(const std::string& file) {
+    auto it = CACHE.find(file);
+    if (it != CACHE.end()) return it->second;
+    Image img = loadTexImage(file);
     Texture2D t = LoadTextureFromImage(img);
     UnloadImage(img);
     GenTextureMipmaps(&t);
@@ -108,4 +116,176 @@ void handleDroppedFiles() {
     if (added == 1) toast("Added the texture " + last + ". Pick it under Surface on a part, or on the map editor's Textures tab.");
     else if (added > 1) toast("Added " + std::to_string(added) + " textures.");
     else toast("Only pictures (.png, .jpg, .bmp, .tga) and cartridge files (.json) can be dropped here.");
+}
+
+// ---------------------------------------------------------------- rust and grime (0.9.30)
+// A part's surface worn by the years, baked into a picture that repeats seamlessly: its colour (or its own picture) with
+// grime, then by what it's made of: rust blotches and pits on steel, green on copper and its alloys, a dull white bloom
+// on aluminum; scratches through to bare metal; scratches, dents, pits and cracks on wood and plastics. Drawn with
+// WEAR_TINT as the colour (the part's colour is baked in), so a highlight can still brighten it.
+namespace {
+struct Rng { uint64_t s; double next() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return (s >> 11) * (1.0 / 9007199254740992.0); } };
+uint32_t hash3(int x, int y, uint32_t seed) {
+    uint32_t h = seed * 0x9E3779B1u ^ (uint32_t)x * 0x85EBCA77u ^ (uint32_t)y * 0xC2B2AE3Du;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return h;
+}
+double lattice(int x, int y, int P, uint32_t seed) { x = ((x % P) + P) % P; y = ((y % P) + P) % P; return (hash3(x, y, seed) & 0xFFFFFF) / 16777215.0; }
+double vnoise(double u, double v, int P, uint32_t seed) {   // u, v in 0..1: repeats every 1
+    double x = u * P, y = v * P;
+    int ix = (int)std::floor(x), iy = (int)std::floor(y);
+    double fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    double a = lattice(ix, iy, P, seed), b = lattice(ix + 1, iy, P, seed), c = lattice(ix, iy + 1, P, seed), d = lattice(ix + 1, iy + 1, P, seed);
+    return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+}
+double fbm(double u, double v, int P, int oct, uint32_t seed) {
+    double s = 0, amp = 0.5, tot = 0;
+    for (int o = 0; o < oct; o++) { s += amp * vnoise(u, v, P << o, seed + o * 101); tot += amp; amp *= 0.5; }
+    return s / tot;
+}
+double sstep(double a, double b, double x) { double t = std::clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3 - 2 * t); }
+struct Px { float r, g, b; };
+}
+const Color WEAR_TINT{230, 230, 230, 255};
+Texture2D wornTexture(const std::string& picture, Color base, int kind, double wear, const std::string& seedText) {
+    int wq = (int)std::lround(std::clamp(wear, 0.0, 1.0) * 20);
+    std::ostringstream key;
+    key << "\x01wear|" << picture << '|' << (int)base.r << ',' << (int)base.g << ',' << (int)base.b << '|' << kind << '|' << wq << '|' << seedText;
+    auto it = CACHE.find(key.str());
+    if (it != CACHE.end()) return it->second;
+    double w = wq / 20.0;
+    const int N = 512;
+    uint32_t seed = 2166136261u;
+    for (char ch : seedText) seed = (seed ^ (unsigned char)ch) * 16777619u;
+    std::vector<Px> px(N * N);
+    {   // the clean surface: its colour, or its own picture (resampled to the tile) tinted by the colour
+        Image pic{};
+        if (!picture.empty()) pic = loadTexImage(picture);
+        const Color* pd = pic.data ? (const Color*)pic.data : nullptr;
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            Px p{(float)base.r, (float)base.g, (float)base.b};
+            if (pd) {
+                const Color& c = pd[(y * pic.height / N) * pic.width + x * pic.width / N];
+                p = {c.r * base.r / 255.f, c.g * base.g / 255.f, c.b * base.b / 255.f};
+            }
+            px[y * N + x] = p;
+        }
+        if (pic.data) UnloadImage(pic);
+    }
+    auto mix = [](Px& p, Px q, double t) { t = std::clamp(t, 0.0, 1.0); p.r += (float)((q.r - p.r) * t); p.g += (float)((q.g - p.g) * t); p.b += (float)((q.b - p.b) * t); };
+    auto lum = [](const Px& p) { return 0.3 * p.r + 0.59 * p.g + 0.11 * p.b; };
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        double u = (x + 0.5) / N, v = (y + 0.5) / N;
+        double b = fbm(u, v, 4, 4, seed), f = fbm(u, v, 32, 3, seed + 7), g = fbm(u, v, 6, 3, seed + 13);
+        Px& p = px[y * N + x];
+        // grime: dark smudges in patches, more of them the dirtier it is
+        double grime = w * (0.14 + 0.5 * sstep(0.45, 0.8, g));
+        mix(p, {38, 30, 22}, grime);
+        if (kind == 0) {   // rust: a brown cast over it all, then blotches growing until they cover it
+            mix(p, {92, 60, 38}, 0.35 * w);
+            double t = 1 - 1.1 * w;
+            double cover = sstep(t, t + 0.22, b * 0.72 + f * 0.28);
+            Px rust{(float)(58 + 52 * f), (float)(38 + 28 * f), (float)(24 + 12 * f)};   // dull brown scale
+            double o = fbm(u, v, 12, 3, seed + 29);
+            if (o > 0.6) mix(rust, {150, 68, 32}, (o - 0.6) * 2.6);   // fresh orange, in patches
+            mix(p, rust, cover * 0.93);
+        } else if (kind == 1) {   // copper, brass, bronze: darkened, with green where water sat
+            mix(p, {86, 56, 36}, 0.45 * w);
+            double t = 1 - 0.9 * w;
+            mix(p, {78, 146, 118}, sstep(t, t + 0.2, (1 - b) * 0.7 + f * 0.3) * 0.85);
+        } else if (kind == 2) {   // aluminum, titanium: dulled, a chalky white bloom in spots
+            mix(p, {150, 150, 146}, 0.3 * w);
+            if (f > 1 - 0.22 * w) mix(p, {214, 212, 204}, (f - (1 - 0.22 * w)) * 5);
+        } else if (kind == 3) {   // wood: darkened and dried
+            mix(p, {50, 34, 22}, 0.25 * w * b);
+        } else if (kind == 4) {   // plastics: faded by the sun
+            mix(p, {128, 126, 120}, 0.2 * w * b);
+        }
+    }
+    Rng rng{(uint64_t)seed * 2654435761ull + 12345};
+    auto at = [&](double x, double y) -> Px& { int ix = ((int)std::floor(x) % N + N) % N, iy = ((int)std::floor(y) % N + N) % N; return px[iy * N + ix]; };
+    // pits: dark holes, with a rust ring on steel
+    int pits = (int)(w * (kind <= 2 ? 420 : kind == 5 ? 30 : 260));
+    for (int k = 0; k < pits; k++) {
+        double cx = rng.next() * N, cy = rng.next() * N, r = 0.7 + std::pow(rng.next(), 2.2) * (kind <= 2 ? 4.0 : 2.6);
+        Px hole = kind == 0 ? Px{40, 22, 14} : kind == 1 ? Px{48, 70, 56} : kind == 2 ? Px{90, 90, 88} : Px{0, 0, 0};
+        int R = (int)std::ceil(r * 2.2);
+        for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
+            double d = std::hypot(dx, dy);
+            Px& p = at(cx + dx, cy + dy);
+            if (kind == 0 && d < r * 2.1) mix(p, {150, 70, 32}, 0.45 * (1 - sstep(r, r * 2.1, d)));
+            if (kind >= 3) { Px dark{p.r * 0.35f, p.g * 0.35f, p.b * 0.35f}; mix(p, dark, 1 - sstep(r * 0.6, r, d)); }
+            else mix(p, hole, 0.9 * (1 - sstep(r * 0.55, r, d)));
+        }
+    }
+    // a line drawn soft-edged, wrapping round the tile
+    auto stroke = [&](double x0, double y0, double x1, double y1, double width, auto colourOf, double strength) {
+        double L = std::hypot(x1 - x0, y1 - y0);
+        int n = std::max(2, (int)(L * 2));
+        for (int i = 0; i <= n; i++) {
+            double t = (double)i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+            double fade = std::sin(3.14159265 * t);   // tapering at both ends
+            int R = (int)std::ceil(width);
+            for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
+                double d = std::hypot(dx + (x - std::floor(x)) - 0.5, dy + (y - std::floor(y)) - 0.5);
+                double a = (1 - sstep(width * 0.4, width, d)) * strength * (0.4 + 0.6 * fade) / (n / L * 1.2 + 1);
+                if (a <= 0) continue;
+                Px& p = at(x + dx, y + dy);
+                mix(p, colourOf(p), a);
+            }
+        }
+    };
+    // scratches: through to bright bare metal; lighter on wood; whitish on plastic
+    int scr = (int)(w * (kind == 3 ? 260 : kind == 4 ? 200 : kind == 5 ? 60 : 170));
+    for (int k = 0; k < scr; k++) {
+        double x = rng.next() * N, y = rng.next() * N;
+        double ang = kind == 3 ? (rng.next() - 0.5) * 1.2 : rng.next() * 3.14159265;
+        if (rng.next() < 0.35) ang = (rng.next() - 0.5) * 0.5;   // many run along the gun, as hands and holsters rub
+        double L = 5 + std::pow(rng.next(), 2.2) * (kind == 3 ? 110 : 70), s = 0.3 + 0.55 * rng.next();
+        auto col = [&](const Px& p) -> Px {
+            if (kind == 0 || kind == 2) return {168, 176, 186};          // bare steel, a little blue
+            if (kind == 1) return {226, 152, 92};                         // bright copper
+            if (kind == 3) return {std::min(255.f, p.r * 1.5f + 28), std::min(255.f, p.g * 1.5f + 22), std::min(255.f, p.b * 1.4f + 14)};
+            double l = lum(p);
+            return {(float)std::min(255.0, l + 90), (float)std::min(255.0, l + 90), (float)std::min(255.0, l + 92)};
+        };
+        stroke(x, y, x + std::cos(ang) * L, y + std::sin(ang) * L, rng.next() < 0.15 ? 1.6 : 0.95, col, s);
+    }
+    // cracks: wood splits along its grain, plastic crazes in any direction, with branches
+    if ((kind == 3 || kind == 4) && w > 0.25) {
+        int cracks = (int)((w - 0.25) * (kind == 3 ? 14 : 9));
+        for (int k = 0; k < cracks; k++) {
+            double x = rng.next() * N, y = rng.next() * N;
+            double ang = kind == 3 ? (rng.next() - 0.5) * 0.25 : rng.next() * 6.2831853;
+            int segs = 6 + (int)(rng.next() * 14);
+            for (int sg = 0; sg < segs; sg++) {
+                double L = 6 + rng.next() * 14;
+                double nx = x + std::cos(ang) * L, ny = y + std::sin(ang) * L;
+                auto dark = [](const Px& p) -> Px { return {p.r * 0.22f, p.g * 0.2f, p.b * 0.18f}; };
+                stroke(x, y, nx, ny, 1.25 - 0.5 * sg / segs, dark, 1.0);
+                if (kind == 4 && rng.next() < 0.18) {   // a branch
+                    double ba = ang + (rng.next() < 0.5 ? 1 : -1) * (0.6 + rng.next() * 0.6), bl = 8 + rng.next() * 18;
+                    stroke(nx, ny, nx + std::cos(ba) * bl, ny + std::sin(ba) * bl, 0.8, dark, 0.8);
+                }
+                x = nx; y = ny;
+                ang += (rng.next() - 0.5) * (kind == 3 ? 0.35 : 0.9);
+            }
+        }
+    }
+    // to the picture, brighter by 255 / WEAR_TINT so the tint brings it back to its own colours
+    Image img = GenImageColor(N, N, WHITE);
+    Color* out = (Color*)img.data;
+    const float k = 255.f / WEAR_TINT.r;
+    for (int i = 0; i < N * N; i++)
+        out[i] = Color{(unsigned char)std::clamp(px[i].r * k, 0.f, 255.f), (unsigned char)std::clamp(px[i].g * k, 0.f, 255.f),
+                       (unsigned char)std::clamp(px[i].b * k, 0.f, 255.f), 255};
+    if (std::getenv("GUNSMITH_WEARPNG")) ExportImage(img, (std::string("wear_") + std::to_string(kind) + "_" + std::to_string(wq) + ".png").c_str());
+    Texture2D t = LoadTextureFromImage(img);
+    UnloadImage(img);
+    GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+    SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    CACHE[key.str()] = t;
+    return t;
 }

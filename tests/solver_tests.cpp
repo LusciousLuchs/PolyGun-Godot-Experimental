@@ -2297,6 +2297,38 @@ static void tripodAndLooks() {
           && std::fabs(back.bodies[0].glowLight - 0.6) < 1e-9, "counter looks and glowing parts save and load");
     Design o; CHECK(designFromJson(designToJson(d), o) && !o.bodies[0].glows && o.bodies[0].cnt == BodyDef::CounterLook{}, "older guns keep plain counters and no glow");
 }
+// (0.9.30) rust and grime: saved, carried by mirrors, and rust makes parts grip; three new metals
+static void wearAndMetals() {
+    std::printf("wearAndMetals\n");
+    for (const char* m : {"copper", "bronze", "gunmetal"}) {
+        const MaterialInfo& mi = materialOf(m);
+        CHECK(std::string(mi.id) == m && mi.density > 8 && !mi.space && materialStrengthMPa(m) < 900 && heat::matHeat(m).cp < 400, (std::string(m) + " is a material with its own numbers").c_str());
+    }
+    CHECK(materialOf("bronze").friction < 1 && materialOf("copper").friction > 1, "bronze slides on steel, copper grabs a little");
+    Design d = loadPreset("blowback");
+    d.bodies[0].wear = 0.65;
+    Design back;
+    CHECK(designFromJson(designToJson(d), back) && std::fabs(back.bodies[0].wear - 0.65) < 1e-9 && back.bodies[1].wear == 0, "rust and grime save and load");
+    CHECK(designToJson(loadPreset("blowback")).find("\"wear\"") == std::string::npos, "clean parts save nothing new");
+    {   // a live mirror carries it to the other side
+        Design m = loadPreset("blowback");
+        int r = m.bodyIndex("grip_r"), l = m.bodyIndex("grip_l");
+        m.bodies[r].mirror = m.bodies[l].mirror = "gm"; m.bodies[r].mirrorKind = m.bodies[l].mirrorKind = "depth";
+        m.bodies[r].wear = 0.4;
+        syncMirrors(m, nullptr, r);
+        CHECK(std::fabs(m.bodies[l].wear - 0.4) < 1e-9, "a mirrored part is just as worn");
+    }
+    BodyDef st; st.wear = 1; BodyDef wd = st; wd.material = "wood"; BodyDef cl;
+    CHECK(wearFriction(cl) == 1 && wearFriction(st) > 1.5 && wearFriction(wd) < wearFriction(st), "rusty steel grips harder; worn wood a little; clean nothing");
+    CHECK(wearKind("") == 0 && wearKind("gunmetal") == 1 && wearKind("alloy") == 2 && wearKind("wood") == 3 && wearKind("polymer") == 4, "each material wears its own way");
+    for (const char* g : {"blowback", "tilting", "boltaction"}) {   // measured: what a fully rusted gun does
+        sim::ReliabilityOptions o; o.rounds = 20;
+        auto clean = sim::runReliability(loadPreset(g), o);
+        Design r = loadPreset(g); for (auto& q : r.bodies) q.wear = 1;
+        auto rusty = sim::runReliability(r, o);
+        std::printf("  %s: clean %d fired %d jams, rusted %d fired %d jams\n", g, clean.fired, clean.jams, rusty.fired, rusty.jams);
+    }
+}
 static void energyWeapons() {
     std::printf("energyWeapons\n");
     Design d = newEnergyWeapon();
@@ -4266,6 +4298,7 @@ int main() {
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
         else if (o == "tripod") tripodAndLooks();
+        else if (o == "wear") wearAndMetals();
         else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); heatTests(); }
         else if (o == "heat") { heatTests(); }
         else if (o == "maprot") mapRotateGlass();
@@ -4342,6 +4375,7 @@ int main() {
     gunDisplays();
     energyWeapons();
     tripodAndLooks();
+    wearAndMetals();
     heatTests();
     neonCareer();
     energySounds();

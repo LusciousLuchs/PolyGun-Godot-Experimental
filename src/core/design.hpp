@@ -149,6 +149,9 @@ const std::vector<MaterialInfo>& materials();
 const MaterialInfo& materialOf(const std::string& id);   // unknown or "": steel
 struct BodyDef;
 double densityOf(const BodyDef& b);                      // kg per mm^3
+int wearKind(const std::string& material);   // how it wears: 0 rusts (steel, iron), 1 turns green (copper, brass, bronze), 2 dulls white
+                                             // (aluminum, titanium...), 3 wood, 4 plastics and the rest, 5 glass
+double wearFriction(const BodyDef& b);       // how much more it grips for its rust and grime (1 = clean)
 
 struct BodyDef {
     std::string id, name;
@@ -162,6 +165,8 @@ struct BodyDef {
     std::string color = "#8e9ab4";
     std::string texture;                 // a picture from user/textures on its surface ("" = plain colour); the colour tints it
     double texScale = 40;                // mm before the picture repeats
+    double wear = 0;                     // rust and grime 0 (clean) .. 1 (the worst): rust pits and scratches on metal, scratches,
+                                         // pits and cracks on wood and plastics; rusty metal also grips (friction). JSON "wear"
     bool ghost = false;                  // drawn see-through in X-ray mode
     double opacity = 1;                  // how solid it looks: 1 solid .. 0.05 nearly clear (glass, see-through magazines); looks only
     double shade = 0;                    // smooth shading: faces meeting at less than this many degrees are lit as one smooth

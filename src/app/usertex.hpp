@@ -6,7 +6,11 @@
 
 void scanUserTextures();                              // find the pictures in user/textures (and make them map materials)
 const std::vector<std::string>& userTextureFiles();   // file names, sorted
-Texture2D userTexture(const std::string& file);       // loaded once; a checkerboard if the file is missing or unreadable
+Texture2D userTexture(const std::string& file);
+// (0.9.30) a part's surface worn by rust and grime (wear 0..1), its colour (and picture, if any) baked in; draw it with
+// WEAR_TINT. kind: wearKind() of its material. Made once per look and kept.
+Texture2D wornTexture(const std::string& picture, Color base, int kind, double wear, const std::string& seed);
+extern const Color WEAR_TINT;       // loaded once; a checkerboard if the file is missing or unreadable
 // The game's own textures (real gun finishes), always there: saved in blueprints as "builtin:<id>"; userTexture loads them.
 struct BuiltinTexture { std::string file, name; double scale; };   // file: "builtin:<id>"; scale: a natural repeat (mm)
 const std::vector<BuiltinTexture>& builtinTextures();

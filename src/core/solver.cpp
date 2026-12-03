@@ -1522,7 +1522,7 @@ void substep(Sim& S) {
             if (a.bb[0] > b.bb[2] || b.bb[0] > a.bb[2] || a.bb[1] > b.bb[3] || b.bb[1] > a.bb[3]) continue;
             if (std::fabs(a.z - b.z) >= a.zh + b.zh - 1e-5) continue;  // passing each other in depth
             // friction between their materials: steel on steel is the design's own; rubber grips, polymer and brass slip
-            double mu = it == 0 ? S.design.friction * std::sqrt((a.d ? materialOf(a.d->material).friction : 1.0) * (b.d ? materialOf(b.d->material).friction : 1.0)) : 0;
+            double mu = it == 0 ? S.design.friction * std::sqrt((a.d ? materialOf(a.d->material).friction * wearFriction(*a.d) : 1.0) * (b.d ? materialOf(b.d->material).friction * wearFriction(*b.d) : 1.0)) : 0;
             if (sample) {
                 auto t0 = std::chrono::steady_clock::now();
                 contacts(a, b, mu); contacts(b, a, mu);

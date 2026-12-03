@@ -1174,6 +1174,7 @@ std::string designToJson(const Design& d, bool pretty) {
         if (!b.material.empty() && b.material != "steel") jb["material"] = b.material;
         if (b.opacity < 0.999) jb["opacity"] = b.opacity;
         if (b.shade > 0) jb["shade"] = b.shade;
+        if (b.wear > 0) jb["wear"] = b.wear;
         if (b.magazine) {
             jb["magazine"] = {{"cap", b.magCap}};
             if (b.lipHeight != 0) jb["magazine"]["lipHeight"] = b.lipHeight;
@@ -1432,6 +1433,7 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         b.material = opt<std::string>(jb, "material", "");
         b.opacity = std::clamp(opt<double>(jb, "opacity", 1.0), 0.05, 1.0);
         b.shade = std::clamp(opt<double>(jb, "shade", 0.0), 0.0, 90.0);
+        b.wear = std::clamp(opt<double>(jb, "wear", 0.0), 0.0, 1.0);
         b.damp = opt<double>(jb, "damp", 0);
         b.color = opt<std::string>(jb, "color", "#8e9ab4");
         b.ghost = opt<bool>(jb, "ghost", b.fixed);
@@ -1906,6 +1908,9 @@ double materialStrengthMPa(const std::string& m) {
     if (m == "iron") return 250;
     if (m == "brass") return 200;
     if (m == "aluminum") return 120;
+    if (m == "copper") return 210;
+    if (m == "bronze") return 350;
+    if (m == "gunmetal") return 300;
     if (m == "alloy") return 420;
     if (m == "wood") return 35;
     if (m == "polymer") return 80;
@@ -2303,6 +2308,9 @@ const std::vector<MaterialInfo>& materials() {
         {"polymer", "Polymer", 1.4, 0.75, "#232427", 9, 0.6, "Glass-filled nylon: light, slippery, quick to make once moulded."},
         {"rubber", "Rubber", 1.15, 3.0, "#1b1b1c", 6, 0.5, "Grippy and light: recoil pads, grip panels, buffers."},
         {"glass", "Glass", 2.5, 0.9, "#cfe8f0", 20, 1.2, "Clear and hard: lenses, sight windows. See-through when you pick it."},
+        {"copper", "Copper", 8.96, 1.2, "#b87333", 10, 0.9, "Soft and heavy, carries heat very well; grabs a little when it rubs. Goes green with age."},
+        {"bronze", "Bronze", 8.8, 0.7, "#a8793a", 15, 1.0, "Tin bronze: tough, and slides very easily on steel. Bushings, trigger guards, cannon."},
+        {"gunmetal", "Gunmetal", 8.7, 0.75, "#6e6650", 13, 1.0, "Bronze with a little zinc, cast for old cannon and fittings: strong, slippery, and won't rust."},
         {"clear", "Clear polymer", 1.2, 0.8, "#d8dde0", 12, 0.6, "Polycarbonate: tough, light and see-through. Magazines you can see the rounds in."},
         // space-age (0.9.24): for energy weapons, where heat is the whole fight
         {"titanium", "Titanium alloy", 4.43, 1.2, "#8a8f99", 60, 1.4, "Strong as steel at half the weight, and takes heat a little better. Poor at carrying it away.", true},
@@ -2320,6 +2328,21 @@ const MaterialInfo& materialOf(const std::string& id) {
     return materials()[0];
 }
 double densityOf(const BodyDef& b) { return materialOf(b.material).density * 1e-6; }
+int wearKind(const std::string& m) {
+    if (m == "" || m == "steel" || m == "iron" || m == "tungsten") return 0;
+    if (m == "copper" || m == "brass" || m == "bronze" || m == "gunmetal" || m == "superconductor") return 1;
+    if (m == "aluminum" || m == "alloy" || m == "titanium") return 2;
+    if (m == "wood") return 3;
+    if (m == "glass") return 5;
+    return 4;
+}
+double wearFriction(const BodyDef& b) {
+    // rust is rough and flaky: a fully rusted steel part grips half again as hard; green copper and dull aluminum a little;
+    // grime on wood and plastics a touch
+    if (b.wear <= 0) return 1;
+    static const double K[6] = {0.6, 0.25, 0.2, 0.1, 0.1, 0.05};
+    return 1 + K[wearKind(b.material)] * b.wear;
+}
 
 int magStackOf(const BodyDef& b) { return b.magStack ? b.magStack : (b.gen.on ? b.gen.stack : 1); }
 
