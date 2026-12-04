@@ -2,6 +2,20 @@
 
 Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the top of each list.
 
+## The owner's to-do list (0.9.33)
+
+- **Neon City map needs refinement** (the neon alley and shop).
+- **Test fire: bullets and magazines can't be moved side to side.** Everything on the bench only moves in the side-view plane.
+- **Side-to-side motion of bolt pieces or actions isn't possible**, because pins can only point sideways (across the gun). Ties in with the physics' side-view limit: needs a simplified treatment, like side magazines.
+- **Pins can't be configured visually** and show as unsightly bits: give them a look (diameter, length, head, colour, hidden) and handles in the view.
+- **Shaping should be easier** in general.
+- **Springs: their own configurable guide rods**, and easier to set up when they're inside a gun (hard to reach and pick there now).
+- **Recoilless launchers.**
+- **Rocket-propelled weapons.**
+- **Cannons.**
+- **Tutorials for working weapon systems**: blowback, short recoil, long recoil, bolt action, gas operated, gas operated with a rotating bolt.
+- **A more advanced 3D cartridge designer** (not replacing the 2D one) for making new round types. Also in the ammunition list below.
+
 ## A futuristic / cyberpunk career (the owner's idea; the Neon career, started 0.9.22: separate careers, the owner's choice)
 
 A second career next to the gunsmith's: a back-alley energy-weapon shop in a neon city, selling the guns made in the energy weapon designer.
