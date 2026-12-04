@@ -487,7 +487,8 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
     if (std::fabs(lH) > c.headDia() / 1000 * 2.5 + 0.008) return;   // well off the bore line: on its way out of the gun
     V2 v{(b.x - b.px) / H - S.CH->vx, (b.y - b.py) / H - S.CH->vy};
     if (vdot(v, u) < 0.02) return;   // only one going toward the chamber
-    if (!pushedByFace(S, b, L) && !carriedByBreech(S, b, L)) return;   // and only while the breech pushes it (not one coasting ahead of it)
+    const bool face = pushedByFace(S, b, L);
+    if (!face && !carriedByBreech(S, b, L)) return;   // and only while the breech pushes it (not one coasting ahead of it)
     double k = help * std::clamp((aH + oal * 1.6) / (oal * 0.8), 0.0, 1.0);
     V2 m = mouthAim(S, L);
     double want = std::atan2(m.y - head.y, m.x - head.x);
@@ -502,8 +503,10 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
     // the head rides up the breech face toward the bore line as it's pushed along, so it's level with the chamber by
     // the time it gets there. Without it, a chamber a long way ahead of the magazine had the lips let go of a round
     // whose head was still down at the magazine: the feed ramp stood it on end. (Moved, not thrown: no speed added.)
+    // Only for a round carried some other way than by the face: one the face pushes rises up it as drawn (lifting
+    // that one too stopped the bolt-action example feeding at all).
     double ds = vdot(v, u) * H, left = std::max(-aH, 0.002);
-    double shift = -lH * std::min(1.0, ds / left) * help;
+    double shift = face ? 0 : -lH * std::min(1.0, ds / left) * help;
     b.x += p.x * shift; b.y += p.y * shift; b.px += p.x * shift; b.py += p.y * shift;
 }
 
