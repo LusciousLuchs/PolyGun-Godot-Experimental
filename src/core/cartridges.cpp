@@ -622,16 +622,29 @@ static void chamberStep(Sim& S, bool main) {
         Body& h = *S.hand.b;
         if (h.rs == RS::Presented || h.rs == RS::Free || h.rs == RS::Clawed || h.rs == RS::Tube) {
             if ((h.rs == RS::Presented || h.rs == RS::Tube) && h.mag) { h.mag->rounds--; h.mag->top = nullptr; h.mag = nullptr; }
-            setState(h, RS::Loose); h.vz = 0; h.z = 0;
+            setState(h, RS::Loose); h.vz = 0; if (!S.hand.zSet) h.z = 0;
         }
     }
     for (auto& b : S.bodies) {  // loose rounds and cases keep their sideways motion until the bench stops them
         if (!main) break;
         if (!b.isRound || b.gone || b.rs != RS::Loose) continue;
-        if (S.hand.on && S.hand.b == &b) {  // a hand brings it back to the bore plane, where it can be loaded
-            b.vz = 0;
-            double step = 0.5 * H;
-            b.z = std::fabs(b.z) < step ? 0 : b.z - std::copysign(step, b.z);
+        if (S.hand.on && S.hand.b == &b) {  // a hand brings it back to the bore plane, where it can be loaded, or
+            b.vz = 0;                        // moves it across the gun where you take it (0.9.35); a wall in the way stops it
+            double want = S.hand.zSet ? S.hand.tz : 0, step = (S.hand.zSet ? 1.5 : 0.5) * H;
+            double nz = std::fabs(want - b.z) < step ? want : b.z + std::copysign(step, want - b.z);
+            if (S.hand.zSet && nz != b.z) {
+                bbox(b);
+                for (auto& P : S.bodies) {
+                    if (&P == &b || !solidPart(S, P)) continue;
+                    bool now = std::fabs(P.z - b.z) < P.zh + b.zh, next = std::fabs(P.z - nz) < P.zh + b.zh;
+                    if (now || !next) continue;
+                    if (P.bb[0] > b.bb[2] || b.bb[0] > P.bb[2] || P.bb[1] > b.bb[3] || b.bb[1] > P.bb[3]) continue;
+                    bool hit = false;
+                    for (auto& s : b.samples) { V2 w = wpt(b, s), l = lpt(P, w); if (inPoly(l.x, l.y, P.lp)) { hit = true; break; } }
+                    if (hit) { nz = b.z; break; }
+                }
+            }
+            b.z = nz;
             continue;
         }
         if (b.vz == 0) continue;

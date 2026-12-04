@@ -251,7 +251,7 @@ int main(int argc, char** argv) {
     bool direct = !menuArg && (!presetArg.empty() || !fittingArg.empty() || testArg || sideArg || fireArg || !demo.empty() || designerArg || !selectArg.empty() || relArg > 0 || pauseArg);
     if (direct) enterWorkshop(false);
     if (sideArg) sideView();
-    if (!selectArg.empty()) { int i = A.design.bodyIndex(selectArg); if (i >= 0) { A.sel = {1, i, -1}; if (std::getenv("GUNSMITH_MARKBOLT")) A.design.bodies[i].bolt = true; } }   // (screenshots) marked as a bolt
+    if (!selectArg.empty()) { int i = A.design.bodyIndex(selectArg); if (i >= 0) { A.sel = {1, i, -1}; if (std::getenv("GUNSMITH_MARKBOLT")) A.design.bodies[i].bolt = true; if (std::getenv("GUNSMITH_ACROSSPART")) { A.design.bodies[i].acrossMin = -3; A.design.bodies[i].acrossMax = 6; A.design.bodies[i].acrossK = 0.4; } } }   // (screenshots) marked as a bolt
     if (const char* c = std::getenv("GUNSMITH_SELVS"); c && A.sel.kind == 1) {   // (screenshots) "v,v,...": pick these corners of the selected part
         A.selVs.clear(); for (const char* q = c; q; q = std::strchr(q, ',')) { if (*q == ',') q++; A.selVs.push_back(std::atoi(q)); }
     }
@@ -685,6 +685,14 @@ int main(int argc, char** argv) {
                 for (int e : {-1, 1}) { CarveDef c2 = r2; c2.shape = "circle"; c2.w = c2.h = H2; c2.at = {cx + e * L / 2, cy}; b.carves.push_back(c2); }
             }
             commit();
+        }
+        if (const char* e = std::getenv("GUNSMITH_ACROSSDEMO"); e && A.S) {   // (screenshots) the magazine dropped, then held off to the side by this many mm
+            if (frame == 4) { A.running = true; sim::dropMagazine(*A.S); }
+            if (frame == 14)
+                for (auto& b : A.S->bodies) if (b.isMag && b.loose && !b.gone) {
+                    A.S->hand = {true, &b, {0, 0}, {b.x0, b.y0 + 0.07}, true, b.zBuilt + std::atof(e) / 1000};
+                    break;
+                }
         }
         if (const char* e = std::getenv("GUNSMITH_HOLDOPEN"); e && frame == 2) { A.design.breech.holdOpen = true; A.design.breech.holdAt = std::atof(e); commit(); }   // (screenshots)
         if (const char* e = std::getenv("GUNSMITH_ARMPOINT"); e && frame == 3) {   // (screenshots) pick a point: "kind,i,v" (2 = a track's path point)

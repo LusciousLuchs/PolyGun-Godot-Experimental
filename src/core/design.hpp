@@ -177,6 +177,9 @@ struct BodyDef {
     double tiltX = 0, tiltY = 0;         // degrees: leaned out of the side view about the part's middle (X: about the
                                          // gun's length, + top toward you; Y: about the upright, + front toward you)
     double smooth = 0;                   // 0..1: rounds the front and back edges (grips, dehorned slides). Looks only.
+    // slides across the gun (0.9.35): the whole welded piece can move sideways between these, in mm from where it's
+    // drawn (both 0: it can't), with a spring pushing it back to where it's drawn (N/mm, 0: none)
+    double acrossMin = 0, acrossMax = 0, acrossK = 0;
     bool bolt = false;                   // marked as a bolt (the panel's Bolt section): it closes the breech
     int edLayer = -1;                    // the editor layer it's in (Design::layers id; 0 = Main). -1: new, not placed yet
                                          // (the designer puts it in the layer you're working on). Editing only: no physics

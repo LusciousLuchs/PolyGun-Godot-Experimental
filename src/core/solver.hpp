@@ -77,7 +77,9 @@ struct Body {
     bool wasOut = false;                 // has been clear of the chamber (so going back in means seating it)
     bool thrown = false;                 // knocked off the extractor (a case, or a live round racked out): it falls through
                                          // the action and lands on what's below rather than pushing it
-    double vz = 0;                       // sideways speed (m/s), for cases leaving through the ejection port
+    double vz = 0;                       // sideways speed (m/s): cases leaving through the ejection port, parts sliding across
+    bool zFree = false;                  // a root that slides across the gun (BodyDef::acrossMin/Max), with its pieces
+    double zBuilt = 0;                   // depth as built (m): where it's drawn
     Body* mag = nullptr;                 // presented: the magazine holding it
     V2 lipsL, feedL;                     // presented: where its head starts and the feed direction, in the magazine's frame
                                          // (leaving a tube: the tube's mouth and the way out)
@@ -177,7 +179,8 @@ struct Sim {
     Body* CH = nullptr;
     V2 faceB, faceC, muzC;
     bool hasFace = false, hasMuzzle = false;
-    struct Hand { bool on = false; Body* b = nullptr; V2 l, t; } hand;
+    struct Hand { bool on = false; Body* b = nullptr; V2 l, t; bool zSet = false; double tz = 0; } hand;   // (zSet: the hand also
+                                         // moves it across the gun, to depth tz (m) at its grip)
     Hand animHand[2];                    // an animation's firing and support hands, each holding a part (same grip as the mouse)
     // a recorded animation playing (Design::anims): which, how far in (s of simulated time; < 0 = none), and how many
     // of its keys have passed (their events done)

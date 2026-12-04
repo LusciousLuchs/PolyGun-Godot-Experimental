@@ -146,6 +146,9 @@ std::vector<RB> renderList() {
         } else if (b.isMag) {   // a side magazine sliding in or out across the gun
             float dz = (float)(b.z * 1000 - A.design.bodies[t].z) * U;
             if (std::fabs(dz) > 1e-5f) M = MatrixMultiply(M, MatrixTranslate(0, 0, dz));
+        } else if (b.root ? b.root->zFree : b.zFree) {   // a part slid across the gun
+            float dz = (float)((b.z - b.zBuilt) * 1000) * U;
+            if (std::fabs(dz) > 1e-5f) M = MatrixMultiply(M, MatrixTranslate(0, 0, dz));
         }
         if (cg.ok && t == cg.part) {   // a revolving cylinder, turned about its axis
             V2 c = centroidOf(A.design.bodies[t]);

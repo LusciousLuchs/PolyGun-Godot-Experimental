@@ -56,10 +56,41 @@ void testInput(bool overUI) {
         return;
     }
     if (A.dragKind == 3) {
+        static bool across = false;
+        static Vector2 m0; static double tz0 = 0;
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && A.S->hand.on) {
-            V2 p = mouseMM(A.grabZ);
-            A.S->hand.t = {p.x / 1000, p.y / 1000};
-        } else { A.S->hand.on = false; A.dragKind = 0; A.grabTmpl = -1; }
+            sim::Sim::Hand& hd = A.S->hand;
+            // across the gun (0.9.35): Shift + drag moves it sideways (along the depth axis as it shows on screen,
+            // or up/down when you look straight at the side), the mouse wheel nudges it 2 mm a click
+            bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+            float wheel = GetMouseWheelMove();
+            if ((shift || wheel != 0) && !hd.zSet) { hd.zSet = true; hd.tz = hd.b->z; }
+            if (shift && !across) { across = true; m0 = GetMousePosition(); tz0 = hd.tz; }
+            if (!shift) across = false;
+            if (across) {
+                V2 g = sim::wpt(*hd.b, hd.l);
+                float wz = (float)(hd.b->z * 1000) * U;
+                Vector2 s0 = toScreen(W3({g.x * 1000, g.y * 1000}, wz)), s1 = toScreen(W3({g.x * 1000, g.y * 1000}, wz + 10 * U));
+                Vector2 dir{s1.x - s0.x, s1.y - s0.y}, dm{GetMousePosition().x - m0.x, GetMousePosition().y - m0.y};
+                float L2 = dir.x * dir.x + dir.y * dir.y;
+                double dmm;
+                if (L2 > 16) dmm = (dm.x * dir.x + dm.y * dir.y) / L2 * 10;
+                else {   // edge on: up the screen is toward you
+                    V2 a = mouseMM(A.grabZ); Vector2 sa = toScreen(W3({a.x, a.y}, A.grabZ)), sb = toScreen(W3({a.x + 10, a.y}, A.grabZ));
+                    float px = std::max(1.f, std::hypot(sb.x - sa.x, sb.y - sa.y)) / 10;   // pixels per mm
+                    dmm = -dm.y / px;
+                }
+                hd.tz = tz0 + dmm / 1000;
+            } else {
+                V2 p = mouseMM(A.grabZ);
+                hd.t = {p.x / 1000, p.y / 1000};
+            }
+            if (wheel != 0) { hd.tz += wheel * 0.002; tz0 += wheel * 0.002; }
+            static double lastZ = 0; static sim::Body* lastB = nullptr;
+            if (lastB != hd.b) { lastB = hd.b; lastZ = hd.b->z; }
+            A.grabZ += (float)((hd.b->z - lastZ) * 1000) * U;   // the grab plane goes with it
+            lastZ = hd.b->z;
+        } else { A.S->hand.on = false; A.S->hand.zSet = false; A.dragKind = 0; A.grabTmpl = -1; across = false; }
         return;
     }
     TestHit h = overUI ? TestHit{} : testPick();
@@ -70,7 +101,7 @@ void testInput(bool overUI) {
         A.grabTmpl = h.tmpl;
         if (h.handle) { A.dragKind = 6; A.handleBody = h.b; return; }
         V2 w{h.mm.x / 1000, h.mm.y / 1000};
-        A.S->hand.on = true; A.S->hand.b = h.b; A.S->hand.l = sim::lpt(*h.b, w); A.S->hand.t = w;
+        A.S->hand.on = true; A.S->hand.b = h.b; A.S->hand.l = sim::lpt(*h.b, w); A.S->hand.t = w; A.S->hand.zSet = false;
         A.dragKind = 3; A.grabZ = h.z;
     }
 }

@@ -398,7 +398,7 @@ bool makeBody(const BodyDef& d, Body& b) {
         b.rmax = d.rollOn ? d.rollMax * D2R : 0;
         resample(b);
         b.x = b.x0 = c.x / 1000; b.y = b.y0 = c.y / 1000;
-        b.z = d.z / 1000; b.zh = std::max(0.5, d.thick) / 2000;
+        b.z = d.z / 1000; b.zh = std::max(0.5, d.thick) / 2000; b.zBuilt = b.z;
         b.isMag = d.magazine && !d.fixed && !d.magFixed;
         b.builtInMag = d.magazine && d.magFixed;
         b.rounds = (b.isMag || b.builtInMag) ? d.magCap : 0;
@@ -562,6 +562,13 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
             p.fixed = false; p.invM = p.invI = p.invIr = 0;
         }
     }
+    for (auto& b : s.bodies) b.zBuilt = b.z;
+    for (auto& b : s.bodies) {   // parts that slide across the gun: their whole welded piece goes
+        if (b.fixed || !b.d || (b.d->acrossMin == 0 && b.d->acrossMax == 0)) continue;
+        Body& r = b.root ? *b.root : b;
+        if (!r.fixed && r.invIr <= 0) r.zFree = true;   // (not a turning bolt: its pieces' depth comes from its roll)
+    }
+    auto zCan = [](const Body& x) { const Body& r = x.root ? *x.root : x; return r.zFree || x.isMag; };
     for (size_t i = 0; i < s.bodies.size(); i++)
         for (size_t k = i + 1; k < s.bodies.size(); k++) {
             Body& a = s.bodies[i]; Body& b = s.bodies[k];
@@ -572,7 +579,7 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
             bool share = false;  // a part can sit on several layers ("AB")
             for (char c : la) if (c >= 'A' && c <= 'C' && lb.find(c) != std::string::npos) share = true;
             if (!share) continue;
-            if (!a.rollParent && !b.rollParent && std::fabs(a.z - b.z) >= a.zh + b.zh - 1e-5) continue;  // side by side in depth: they never meet
+            if (!a.rollParent && !b.rollParent && !zCan(a) && !zCan(b) && std::fabs(a.z - b.z) >= a.zh + b.zh - 1e-5) continue;  // side by side in depth: they never meet
             if (welded.count(a.id + "|" + b.id)) continue;
             s.pairs.push_back({&a, &b});
         }
@@ -995,6 +1002,7 @@ static void solveMagwell(Sim& S, Joint& J) {
     if (!J.A) {  // try to catch a loose magazine pushed into the mouth of the well
         for (auto& b : S.bodies) {
             if (!b.isMag || !b.loose) continue;
+            if (std::fabs(b.z - b.zBuilt) > 0.003) continue;   // held off to the side: it isn't lined up with the well
             V2 pa = wpt(b, J.la);
             double da = std::remainder(b.a - B.a - J.pathAng.back(), 2 * 3.14159265358979323846);   // it goes in at the mouth's tilt
             V2 a2 = wpt(B, J.path[J.path.size() - 2]);
@@ -1292,6 +1300,74 @@ static void gasForces(Sim& S) {
 }
 
 // ---------- step ----------
+// ---------- moving across the gun (0.9.35): a part set to slide sideways, or a loose magazine, moved by the hand
+// and its spring back; it stops against whatever it would slide into (anything it overlaps in the side view)
+static bool layersMeet(const Body& a, const Body& b) {
+    if (!a.d || !b.d) return false;
+    const std::string& la = a.d->layer; const std::string& lb = b.d->layer;
+    if (la == "none" || lb == "none") return false;
+    for (char c : la) if (c >= 'A' && c <= 'C' && lb.find(c) != std::string::npos) return true;
+    return false;
+}
+static bool overlapSide(Body& q, Body& p) {   // do they overlap, seen from the side (solid material in both)?
+    if (q.bb[0] > p.bb[2] || p.bb[0] > q.bb[2] || q.bb[1] > p.bb[3] || p.bb[1] > q.bb[3]) return false;
+    V2 bq; double d;
+    for (auto& s : q.samples) if (solidPoint(p, lpt(p, wpt(q, s)), bq, d) && d > 1e-8) return true;
+    for (auto& s : p.samples) if (solidPoint(q, lpt(q, wpt(p, s)), bq, d) && d > 1e-8) return true;
+    // a small part wholly inside a big one has no samples inside it: its middle counts
+    if (solidPoint(p, lpt(p, {q.x, q.y}), bq, d)) return true;
+    return solidPoint(q, lpt(q, {p.x, p.y}), bq, d);
+}
+static void acrossStep(Sim& S) {
+    for (auto& R : S.bodies) {
+        if (R.fixed || R.root || R.gone || R.isRound || R.staged) continue;
+        bool looseMag = R.isMag && R.loose;
+        if (!R.zFree && !looseMag) { if (R.isMag && !sideOf(R)) R.vz = 0; continue; }
+        const BodyDef* def = R.d;
+        if (R.zFree && !(def && (def->acrossMin != 0 || def->acrossMax != 0)))
+            for (Body* p : R.pieces) if (p->d && (p->d->acrossMin != 0 || p->d->acrossMax != 0)) { def = p->d; break; }
+        double lo = R.zBuilt - 0.3, hi = R.zBuilt + 0.3, k = 0;
+        if (R.zFree && def) { lo = R.zBuilt + def->acrossMin / 1000; hi = R.zBuilt + def->acrossMax / 1000; k = def->acrossK * 1000; }
+        double m = std::max(R.m, 1e-4), F = k * (R.zBuilt - R.z), c = 2 * std::sqrt(k * m);
+        for (Sim::Hand* hp : {&S.hand, &S.animHand[0], &S.animHand[1]}) {
+            if (!hp->on || !hp->zSet || !hp->b) continue;
+            Body& hb = hp->b->root ? *hp->b->root : *hp->b;
+            if (&hb != &R) continue;
+            double kh = 30000;   // the grip, as in the side view
+            F += std::clamp(kh * (hp->tz - (hp->b->z)), -S.handStrength, S.handStrength);
+            c += 2 * std::sqrt(kh * m);
+        }
+        R.vz = (R.vz + F / m * H) / (1 + c / m * H);
+        if (looseMag && R.grounded) R.vz *= std::max(0.0, 1 - 30 * H);   // lying on the bench: it doesn't skate across it
+        double dz = R.vz * H;
+        if (R.z + dz < lo) { dz = lo - R.z; R.vz = 0; }
+        if (R.z + dz > hi) { dz = hi - R.z; R.vz = 0; }
+        if (std::fabs(dz) < 1e-9) continue;
+        // a wall it would slide into stops it there (touching)
+        std::vector<Body*> mine{&R};
+        for (Body* p : R.pieces) mine.push_back(p);
+        for (Body* q : mine) bbox(*q);
+        for (auto& P : S.bodies) {
+            if (P.gone || P.isRound || (P.root ? P.root : &P) == &R || P.loose) continue;
+            if (P.isMag && !P.fixed && &P != &R && !R.zFree) continue;   // (loose magazines don't stack on each other)
+            bool pb = false;
+            for (Body* q : mine) {
+                // (a magazine is on no layer, held by its well: going across it still stops against any solid part)
+                if (R.isMag ? !(P.d && P.d->layer != "none" && !P.isMag) : !layersMeet(*q, P)) continue;
+                double gap = std::fabs(P.z - q->z) - (P.zh + q->zh);
+                double ngap = std::fabs(P.z - (q->z + dz)) - (P.zh + q->zh);
+                if (gap < -1e-6 || ngap >= -1e-6) continue;   // already side by side in depth (in contact in the side view), or still clear
+                if (!pb) { bbox(P); pb = true; }
+                if (!overlapSide(*q, P)) continue;
+                double room = std::max(0.0, gap);   // slide only until they touch
+                dz = std::copysign(std::min(std::fabs(dz), room), dz);
+                R.vz = 0;
+            }
+        }
+        for (Body* q : mine) q->z += dz;
+    }
+}
+
 void substep(Sim& S) {
     const BreechDef& br = S.design.breech;
     cylinderStep(S);
@@ -1403,6 +1479,7 @@ void substep(Sim& S) {
         for (Body* p : b.pieces) { p->px = b.px + c * p->off.x - s * p->off.y; p->py = b.py + s * p->off.x + c * p->off.y; p->pa = b.pa + p->aOff; }
         placePieces(b);
     }
+    acrossStep(S);
     // an open bolt held back by its sear, or a breech held open on an empty magazine: it can't come forward past the
     // catch (it can be pulled further back)
     auto holdBack = [&](double at) {

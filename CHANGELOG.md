@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.35-alpha
+
+- **Parts can slide across the gun:** in a part's *How it moves*, press *Slides across the gun* for things like a cross-bolt safety or a push-button. Set how far it goes toward you and away from you, and an optional spring to push it back. It really stops other parts while it's in their way, and stops against the parts beside it.
+- **Move things sideways on the test bench:** while you hold a round, a magazine or a part that slides across, hold Shift and drag, or turn the mouse wheel, to move it across the gun. Rounds and magazines bump into the gun instead of passing through it. A magazine held off to one side won't go into the magazine well.
+
 ## 0.9.34-alpha
 
 - **Pins look the part:** pins are now as long as the parts they hold, instead of sticking out as odd bits. Each pin can be a plain rod, have flat or round heads, be a split roll pin, or be hidden. You can set its length and colour.

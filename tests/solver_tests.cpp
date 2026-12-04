@@ -45,6 +45,13 @@ static int failures = 0;
         else { std::printf("  FAIL  %s\n", msg); failures++; }        \
     } while (0)
 
+#include <cstdarg>
+static const char* TextFmt(const char* f, ...) {   // (a formatted check message; a few kept so several can be in flight)
+    static char buf[4][256]; static int k = 0;
+    char* b = buf[k++ & 3];
+    va_list ap; va_start(ap, f); std::vsnprintf(b, 256, f, ap); va_end(ap);
+    return b;
+}
 static double travel(sim::Sim& S, const char* id) { auto* b = S.find(id); return (b->x - b->x0) * 1000; }
 
 static void tilting() {
@@ -175,6 +182,86 @@ static void magazines() {
     // quick reload swaps in a full magazine
     sim::quickReload(*S); sim::run(*S, 0.3);
     CHECK(sim::seatedMag(*S) && sim::seatedMag(*S) != m && sim::seatedMag(*S)->rounds == 13 && m->loose, "quick reload drops the old magazine and seats a full one");
+}
+
+// Sliding across the gun (0.9.35): a cross-bolt safety in a slider's way, pushed sideways by the hand until it stops
+// against a wall, lets the slider past; its spring brings it back, and the slider beside it stops it on the way
+static void acrossTest() {
+    std::printf("\n[across] parts that slide across the gun\n");
+    Design d = loadPreset("blank");
+    BodyDef blk; blk.id = "blk"; blk.name = "Slider"; blk.pts = {{100, 20}, {120, 20}, {120, 40}, {100, 40}}; blk.thick = 4; blk.z = 0; blk.layer = "A"; fixShape(blk); d.bodies.push_back(blk);
+    BodyDef sf; sf.id = "safety"; sf.name = "Safety"; sf.pts = {{60, 22}, {70, 22}, {70, 38}, {60, 38}}; sf.thick = 6; sf.z = 0; sf.layer = "A"; fixShape(sf);
+    sf.acrossMin = 0; sf.acrossMax = 15; sf.acrossK = 0; d.bodies.push_back(sf);
+    BodyDef wall; wall.id = "wall"; wall.name = "Wall"; wall.fixed = true; wall.pts = {{55, 10}, {75, 10}, {75, 50}, {55, 50}}; wall.thick = 4; wall.z = 12; wall.layer = "A"; fixShape(wall); d.bodies.push_back(wall);
+    JointDef j; j.type = "track"; j.a = "blk"; j.b = "frame"; j.p = {110, 30}; j.path = {{20, 30}, {110, 30}}; j.lockRot = true; d.joints.push_back(j);
+    JointDef js; js.type = "track"; js.a = "safety"; js.b = "frame"; js.p = {65, 30}; js.path = {{65, 30}, {65.2, 30}}; js.lockRot = true; d.joints.push_back(js);
+    auto S = sim::build(d);
+    auto* b = S->find("blk"); auto* sb = S->find("safety");
+    CHECK(sb && sb->zFree && b && !b->zFree, "a part set to slide across is free across the gun; the others aren't");
+    S->handStrength = 300;
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.06, b->y0}}; sim::run(*S, 0.4);
+    double blockedAt = b->x * 1000;
+    CHECK(blockedAt > 79, TextFmt("the safety where it's drawn blocks the slider (stopped at %.1f mm)", blockedAt));
+    S->hand = {true, sb, {0, 0}, {sb->x, sb->y}, true, 0.015}; sim::run(*S, 0.4);
+    double zs = sb->z * 1000;
+    CHECK(zs > 6.5 && zs < 7.5, TextFmt("pushed across, it stops against the wall beside it (at %.2f mm, the wall's face at 7)", zs));
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.06, b->y0}}; sim::run(*S, 0.4);
+    CHECK(b->x * 1000 < 60, TextFmt("moved aside, it lets the slider past (to %.1f mm)", b->x * 1000));
+    // a spring back: it comes back toward where it's drawn and stops against the slider now beside it
+    Design d2 = d; d2.bodies[d2.bodyIndex("safety")].acrossK = 0.5;
+    JointDef pull; pull.type = "spring"; pull.a = "blk"; pull.b = "frame"; pull.pa = {100, 30}; pull.pb = {20, 30}; pull.rest = 30; pull.k = 0.5; pull.damp = 3; d2.joints.push_back(pull);
+    auto S2 = sim::build(d2);
+    auto* b2 = S2->find("blk"); auto* s2 = S2->find("safety");
+    S2->handStrength = 300;
+    sim::run(*S2, 0.3);
+    CHECK(b2->x * 1000 > 79, "a spring pulling the slider back: the safety holds it");
+    S2->hand = {true, s2, {0, 0}, {s2->x, s2->y}, true, 0.015}; sim::run(*S2, 0.4);
+    CHECK(b2->x * 1000 < 74, TextFmt("held aside, the slider goes past (to %.1f mm; safety at %.2f mm)", b2->x * 1000, s2->z * 1000));
+    S2->hand.on = false; sim::run(*S2, 0.4);
+    double zHeld = s2->z * 1000;
+    CHECK(zHeld > 4.9 && zHeld < 5.3, TextFmt("its spring pushes it back against the slider beside it (at %.2f mm; slider at %.1f)", zHeld, b2->x * 1000));
+    S2->hand = {true, b2, {0, 0}, {b2->x0, b2->y0}}; sim::run(*S2, 0.6);   // the slider held home, clear of it
+    CHECK(std::fabs(s2->z * 1000) < 0.3, TextFmt("with the slider home, the spring puts it back where it's drawn (%.2f mm)", s2->z * 1000));
+    // saved and loaded; an older part without it isn't free
+    Design d3; designFromJson(designToJson(d2), d3);
+    const BodyDef& r = d3.bodies[d3.bodyIndex("safety")];
+    CHECK(r.acrossMin == 0 && r.acrossMax == 15 && r.acrossK == 0.5 && d3.bodies[d3.bodyIndex("blk")].acrossMax == 0, "sliding across saves and loads");
+    // a dropped magazine taken in the hand and moved across: it goes, and held off to the side it won't go into the well
+    auto G = sim::build(loadPreset("blowback"));
+    sim::run(*G, 0.1);
+    sim::dropMagazine(*G); sim::run(*G, 0.6);
+    sim::Body* M = nullptr;
+    for (auto& b : G->bodies) if (b.isMag && b.loose && !b.gone) M = &b;
+    CHECK(M != nullptr, "the blowback's magazine drops out");
+    if (M) {
+        double z0 = M->z;
+        G->hand = {true, M, {0, 0}, {M->x, M->y - 0.01}, true, z0 + 0.03}; sim::run(*G, 0.5);
+        double moved = (M->z - z0) * 1000;
+        CHECK(std::fabs(moved - 30) < 1, TextFmt("a hand moves it 30 mm across (%.1f mm)", moved));
+        sim::Joint* W = nullptr;
+        for (auto& J : G->joints) if (J.type == sim::JT::Magwell) W = &J;
+        V2 seat = W ? sim::wpt(*W->B, W->path.front()) : V2{M->x, M->y};
+        V2 g = sim::wpt(*M, W ? W->la : V2{0, 0});
+        G->hand = {true, M, W ? W->la : V2{0, 0}, {g.x + (seat.x - g.x), g.y + (seat.y - g.y)}, true, z0 + 0.03}; sim::run(*G, 0.6);
+        CHECK(W && W->A != M, "pushed up off to the side of the well, it doesn't go in");
+        G->hand.tz = z0; sim::run(*G, 0.4);
+        double stopped = (M->z - z0) * 1000;
+        CHECK(stopped > 5, TextFmt("brought back in line up there, it stops against the side of the grip (%.1f mm out)", stopped));
+        G->hand.t = {G->hand.t.x, G->hand.t.y + 0.12}; sim::run(*G, 0.6);   // lower, clear of the gun, then in line
+        double back = (M->z - z0) * 1000;
+        CHECK(std::fabs(back) < 1, TextFmt("lower down, clear of the gun, it comes back in line (%.1f mm)", back));
+    }
+    // a loose round on the bench, taken in the hand and moved across; let go, it stays there
+    auto R = sim::build(loadPreset("blowback"));
+    sim::Body* rd = sim::spawnRound(*R, {60, 140});
+    sim::run(*R, 0.3);
+    CHECK(rd && rd->rs == sim::RS::Loose, "a round lies on the bench");
+    if (rd) {
+        R->hand = {true, rd, {0, 0}, {rd->x, rd->y - 0.005}, true, 0.025}; sim::run(*R, 0.4);
+        double rz = rd->z * 1000;
+        R->hand.on = false; R->hand.zSet = false; sim::run(*R, 0.3);
+        CHECK(std::fabs(rz - 25) < 1 && std::fabs(rd->z * 1000 - 25) < 1, TextFmt("a hand moves a round 25 mm across, and it stays there (%.1f, then %.1f mm)", rz, rd->z * 1000));
+    }
 }
 
 static void controlsAndSprings() {
@@ -4325,6 +4412,7 @@ int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
         if (o == "springs") controlsAndSprings(); else
+        if (o == "across") acrossTest(); else
         if (o == "mesh") { meshParts(); meshEditing(); }
         else if (o == "revolver") revolverCylinder();
         else if (o == "sidemags") sideMagazines();
@@ -4379,6 +4467,7 @@ int main() {
     physicalLugs();
     magazines();
     controlsAndSprings();
+    acrossTest();
     feedAndCartridges();
     blowbackAndEditing();
     physicalPistol("blowback");

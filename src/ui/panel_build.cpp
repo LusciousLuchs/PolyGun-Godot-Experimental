@@ -903,6 +903,29 @@ static void motionSection(BodyDef& b) {
         return;
     }
     if (tipHover()) ImGui::SetTooltip("A spring from %s pushes it forward, back home after it moves (recoil, striker, trigger springs).", hname.c_str());
+    // (0.9.35, the owner's: "side to side motion of bolt pieces or actions is not possible") sliding across the gun:
+    // a cross-bolt safety, a sideways latch, a bolt that steps aside
+    {
+        bool on = b.acrossMin != 0 || b.acrossMax != 0;
+        if (ImGui::Button(on ? ICON_FA_ARROWS_LEFT_RIGHT "  Stops sliding across" : ICON_FA_ARROWS_LEFT_RIGHT "  Slides across the gun", {w2 * 2 + ImGui::GetStyle().ItemSpacing.x, 0})) {
+            if (on) { b.acrossMin = b.acrossMax = b.acrossK = 0; }
+            else { b.acrossMin = -std::max(2.0, b.thick); b.acrossMax = std::max(2.0, b.thick); unfix(); }
+            A.nextLabel = on ? b.name + " stops sliding across" : b.name + " slides across the gun";
+            commit();
+            return;
+        }
+        if (tipHover()) ImGui::SetTooltip("It can move sideways, across the gun (a cross-bolt safety, a sideways catch). It stops against any\n"
+                                          "part in its way, and where it has moved to it blocks, or clears, what's beside it.\n"
+                                          "On the bench: drag it with Shift held, or turn the mouse wheel while dragging.");
+        if (on) {
+            double far = -b.acrossMin, nearv = b.acrossMax;
+            if (pNumU("Toward you", nearv, 0.5, Q::Length, -1, "How far it can move toward the near side (the side you see when you look at the gun from the side).")) { b.acrossMax = std::max(0.0, nearv); }
+            if (pNumU("Away from you", far, 0.5, Q::Length, -1, "How far it can move toward the far side.")) { b.acrossMin = -std::max(0.0, far); }
+            if (pNumU("Spring back", b.acrossK, 0.05, Q::SpringRate, 2, "A spring pushing it back to where it's drawn (0: it stays where it's put).")) b.acrossK = std::max(0.0, b.acrossK);
+            if (piece.size() > 1) ImGui::TextDisabled("Everything welded to it slides with it.");
+            if (b.rollOn) warn("A part that turns on the bore can't also slide across.");
+        }
+    }
     // (0.9.8, the owner's: rotating barrels, "parts on cam tracks that allow rotation") turning about the bore, by a
     // cam as it slides, and locked to another part until it has turned
     if (ImGui::Button(b.rollOn ? ICON_FA_ROTATE "  Stops turning on the bore" : ICON_FA_ROTATE "  Turns on the bore", {w2, 0})) {

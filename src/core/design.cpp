@@ -1085,6 +1085,7 @@ std::string designToJson(const Design& d, bool pretty) {
                    {"thick", b.thick}, {"z", b.z}, {"color", b.color}, {"damp", b.damp}, {"ghost", b.ghost}};
         if (b.smooth > 0) jb["smooth"] = b.smooth;
         if (b.bolt) jb["bolt"] = true;
+        if (b.acrossMin != 0 || b.acrossMax != 0) jb["across"] = {{"min", b.acrossMin}, {"max", b.acrossMax}, {"k", b.acrossK}};
         if (b.fcg) jb["fcg"] = true;
         if (b.glows) jb["glow"] = {{"color", b.glowColor}, {"light", b.glowLight}};
         if (b.heatSink) jb["heatSink"] = true;
@@ -1452,6 +1453,11 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         b.ghost = opt<bool>(jb, "ghost", b.fixed);
         b.smooth = std::clamp(opt<double>(jb, "smooth", 0.0), 0.0, 1.0);
         b.bolt = opt<bool>(jb, "bolt", false);
+        if (jb.contains("across") && jb["across"].is_object()) {
+            const auto& ja = jb["across"];
+            b.acrossMin = std::min(0.0, opt<double>(ja, "min", 0.0)); b.acrossMax = std::max(0.0, opt<double>(ja, "max", 0.0));
+            b.acrossK = std::max(0.0, opt<double>(ja, "k", 0.0));
+        }
         b.fcg = opt<bool>(jb, "fcg", false);
         b.counter = opt<bool>(jb, "counter", false);
         b.heatSink = opt<bool>(jb, "heatSink", false);
