@@ -5,14 +5,15 @@ Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the t
 ## The owner's to-do list (0.9.33)
 
 - **Neon City map needs refinement** (the neon alley and shop).
-- **Test fire: bullets and magazines can't be moved side to side.** Everything on the bench only moves in the side-view plane.
-- **Side-to-side motion of bolt pieces or actions isn't possible**, because pins can only point sideways (across the gun). Ties in with the physics' side-view limit: needs a simplified treatment, like side magazines.
-- **Pins can't be configured visually** and show as unsightly bits: give them a look (diameter, length, head, colour, hidden) and handles in the view.
+- [x] **Test fire: bullets and magazines can't be moved side to side.** Done in 0.9.35 (Shift-drag or the wheel on the bench).
+- [x] **Side-to-side motion of bolt pieces or actions isn't possible** (sliding across done in 0.9.35; turning across still to do), because pins can only point sideways (across the gun). Ties in with the physics' side-view limit: needs a simplified treatment, like side magazines.
+- [x] **Pins can't be configured visually** (0.9.34) and show as unsightly bits: give them a look (diameter, length, head, colour, hidden) and handles in the view.
 - **Shaping should be easier** in general.
-- **Springs: their own configurable guide rods**, and easier to set up when they're inside a gun (hard to reach and pick there now).
+- [x] **Springs: their own configurable guide rods** (0.9.34), and easier to set up when they're inside a gun (hard to reach and pick there now).
 - **Recoilless launchers.**
 - **Rocket-propelled weapons.**
 - **Cannons.**
+- **Muzzle loaders**: powder, wad and ball loaded from the muzzle, rammed down with a ramrod (a drawn part or a hand animation); ignition by flintlock, percussion cap or matchlock (pan, frizzen, nipple); loose powder charge as a setting with real effect; slow reloading on the range.
 - **Tutorials for working weapon systems**: blowback, short recoil, long recoil, bolt action, gas operated, gas operated with a rotating bolt.
 - **A more advanced 3D cartridge designer** (not replacing the 2D one) for making new round types. Also in the ammunition list below.
 
