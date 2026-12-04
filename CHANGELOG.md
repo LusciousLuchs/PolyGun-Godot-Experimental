@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.36-alpha
+
+- **Smoother feeding:** a round no longer gets flung out of the action, spinning, when the next round pops up under it. That's what made rounds jump around on the bench.
+- **Long feeds work:** a chamber a long way ahead of the magazine now feeds. The bolt lifts the round level with the chamber as it pushes it, and steers its nose in, even when it pushes with a step under the bolt rather than the bolt face. Measured on the bolt-action example with its chamber moved 20 to 60 mm further forward: it used to stick after the first shot, now every round feeds at 20, 30 and 60 mm. At 45 mm, 8 rounds in 12 still misfeed, but working the bolt clears them. *Feeding* on the Magazine tab set to None turns this help off.
+
 ## 0.9.35-alpha
 
 - **Parts can slide across the gun:** in a part's *How it moves*, press *Slides across the gun* for things like a cross-bolt safety or a push-button. Set how far it goes toward you and away from you, and an optional spring to push it back. It really stops other parts while it's in their way, and stops against the parts beside it.

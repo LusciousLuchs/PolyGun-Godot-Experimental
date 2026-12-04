@@ -438,6 +438,20 @@ static bool pushedByFace(const Sim& S, const Body& b, const BoreLine& L) {
     double a = vdot(vsub(head, bf), L.dir);
     return a > -0.004 && a < 0.0015;   // (a face that has passed over the head isn't pushing it)
 }
+// the breech assembly carrying it forward some other way (a step under the bolt that strips the rim, with the face
+// still over the round): the bolt going forward and the round going along with it
+static bool carriedByBreech(const Sim& S, const Body& b, const BoreLine& L) {
+    if (!S.BR || !S.CH) return false;
+    const Body& br = S.BR->root ? *S.BR->root : *S.BR;
+    V2 u = L.dir;
+    double vb = (br.vx - S.CH->vx) * u.x + (br.vy - S.CH->vy) * u.y;
+    double vr = ((b.x - b.px) / H - S.CH->vx) * u.x + ((b.y - b.py) / H - S.CH->vy) * u.y;
+    if (vb < 0.1 || vr < 0.5 * vb) return false;   // (one knocked on a little ahead of the bolt still counts)
+    V2 bf = wpt(*S.BR, S.faceB), head = wpt(b, {b.headLx, 0});
+    double a = vdot(vsub(head, bf), u);
+    double oal = S.design.breech.cart.oal / 1000;
+    return a > -oal * 1.6 && a < oal * 0.5;   // under the bolt, its head not far behind the face, nor far ahead of it
+}
 static const double gRate = 0.3, gRateP = 0.25;   // how quickly a round is turned toward its aim (gentler steering, 0.02-0.05, wedged more)
 // where a round's nose is aimed: a fifth of its length into the chamber (3 mm, just inside the mouth, tipped it so
 // steeply it wedged; a fixed 10 mm still did with long rifle rounds)
@@ -473,7 +487,7 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
     if (std::fabs(lH) > c.headDia() / 1000 * 2.5 + 0.008) return;   // well off the bore line: on its way out of the gun
     V2 v{(b.x - b.px) / H - S.CH->vx, (b.y - b.py) / H - S.CH->vy};
     if (vdot(v, u) < 0.02) return;   // only one going toward the chamber
-    if (!pushedByFace(S, b, L)) return;   // and only while the breech face is pushing it (not one coasting ahead of it)
+    if (!pushedByFace(S, b, L) && !carriedByBreech(S, b, L)) return;   // and only while the breech pushes it (not one coasting ahead of it)
     double k = help * std::clamp((aH + oal * 1.6) / (oal * 0.8), 0.0, 1.0);
     V2 m = mouthAim(S, L);
     double want = std::atan2(m.y - head.y, m.x - head.x);
@@ -485,6 +499,12 @@ static void guideRound(Sim& S, Body& b, const BoreLine& L, double help) {
         double cut = vl * 0.3 * k * H;
         b.px += p.x * cut; b.py += p.y * cut;
     }
+    // the head rides up the breech face toward the bore line as it's pushed along, so it's level with the chamber by
+    // the time it gets there. Without it, a chamber a long way ahead of the magazine had the lips let go of a round
+    // whose head was still down at the magazine: the feed ramp stood it on end. (Moved, not thrown: no speed added.)
+    double ds = vdot(v, u) * H, left = std::max(-aH, 0.002);
+    double shift = -lH * std::min(1.0, ds / left) * help;
+    b.x += p.x * shift; b.y += p.y * shift; b.px += p.x * shift; b.py += p.y * shift;
 }
 
 static void chamberContacts(Sim& S, Body& r, const BoreLine& L) {
@@ -582,9 +602,9 @@ static bool presentedContacts(Sim& S, Body& r, V2 f, V2 n, double stripped) {
                 solve(r, P, w, qw, nc.x, nc.y, d);
             } else if (side) {
                 r.pushedIn = true;
-            } else if (t > 0.55 && vdot(nc, n) > 0.3 && !breechPart && stripped > 0.002) {  // nose up a feed ramp: it tips up
+            } else if (t > 0.55 && vdot(nc, n) > 0.3 && !breechPart && !P.isRound && stripped > 0.002) {  // nose up a feed ramp: it tips up
                 solve(r, P, w, qw, nc.x, nc.y, d);                                                // while the lips hold its head
-                lifted = true;
+                lifted = true;   // (never another round: taking the last one's tail for a ramp shoved it 4 mm in a step, flinging it)
                 double rel = std::remainder(r.a - std::atan2(f.y, f.x), 2 * 3.14159265358979323846);
                 // it can only tip toward the bore, away from the magazine: nose up from below, nose down from a top magazine
                 if (vcross(f, n) <= 0) r.tilt = std::clamp(std::min(r.tilt, rel), -25 * D2R, 0.0);

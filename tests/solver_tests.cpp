@@ -1527,6 +1527,32 @@ static void feedMeasure() {
         std::printf("  feed %-11s %-20s off: %2d fired %2d jams | on: %2d fired %2d jams\n", key.c_str(), v.name, fired[0], jams[0], fired[1], jams[1]);
     }
 }
+// Feeding a long way: the bolt-action example with its chamber moved 20 and 30 mm further ahead of the magazine
+// (barrel, ramps, lugs' shoulders and ejector moved; bolt, striker, receiver and walls stretched). Before 0.9.36 the
+// lips let the round go with its head still down at the magazine, the next round rising under it shoved it 4 mm in a
+// step (12 m/s, spinning), and the action stuck after the first shot.
+static Design farChamber(double D) {
+    Design d = loadPreset("boltaction");
+    auto movesAll = [](const std::string& id) { return id == "barrel" || id.rfind("ramp", 0) == 0 || id.rfind("shoulder", 0) == 0 || id == "fore" || id == "ejector" || id.rfind("lug_", 0) == 0; };
+    auto stretch = [](const std::string& id) { return id == "bolt" || id == "striker" || id == "rcv" || id.rfind("wall", 0) == 0; };
+    for (auto& b : d.bodies) {
+        if (movesAll(b.id)) for (auto& p : b.pts) p.x += D;
+        else if (stretch(b.id)) for (auto& p : b.pts) if (p.x >= (b.id == "bolt" ? 60 : 99)) p.x += D;
+    }
+    for (auto& b : d.bodies) if (b.id == "boltstop") for (auto& p : b.pts) p.x -= D;
+    for (auto& j : d.joints) if (j.type == "track" && j.a == d.breech.breech) j.path.front().x -= D;
+    d.breech.face.x += D; d.breech.muzzle.x += D; if (d.breech.strikerTip.x >= 99) d.breech.strikerTip.x += D;
+    return d;
+}
+static void feedTravel() {
+    for (double D : {20.0, 30.0}) {
+        Design d = farChamber(D);
+        sim::ReliabilityOptions o; o.rounds = 12; o.seed = 3;
+        auto R = sim::runReliability(d, o);
+        std::printf("  feed travel +%.0f mm: %d fired, %d jams%s\n", D, R.fired, R.jams, R.gaveUp ? " (gave up)" : "");
+        CHECK(!R.gaveUp && R.fired == 12 && R.jams <= 1, "a chamber further from the magazine still feeds");
+    }
+}
 static void stripperClipLoad() {
     Design st = loadPreset("boltaction");
     for (auto& b : st.bodies) if (b.magazine) { b.clip = "stripper"; b.clipSize = 5; }
@@ -4433,6 +4459,7 @@ int main() {
         else if (o == "cheats") cheatsTest();
         else if (o == "furniture") furnitureTest();
         else if (o == "feedmeasure") feedMeasure();
+        else if (o == "feedtravel") feedTravel();
         else if (o == "failsafe") physicsFailsafe();
         else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); }
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
@@ -4466,6 +4493,7 @@ int main() {
     roundOverCut();
     physicalLugs();
     magazines();
+    feedTravel();
     controlsAndSprings();
     acrossTest();
     feedAndCartridges();
