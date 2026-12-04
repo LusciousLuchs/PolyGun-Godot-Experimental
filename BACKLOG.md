@@ -13,7 +13,7 @@ Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the t
 - **Recoilless launchers.**
 - **Rocket-propelled weapons.**
 - **Cannons.**
-- **Muzzle loaders**: powder, wad and ball loaded from the muzzle, rammed down with a ramrod (a drawn part or a hand animation); ignition by flintlock, percussion cap or matchlock (pan, frizzen, nipple); loose powder charge as a setting with real effect; slow reloading on the range.
+- **Muzzle loaders** (see also *Muzzle loaders with lead balls* below): powder, wad and ball loaded from the muzzle, rammed down with a ramrod (a drawn part or a hand animation); ignition by flintlock, percussion cap or matchlock (pan, frizzen, nipple); loose powder charge as a setting with real effect; slow reloading on the range.
 - **Tutorials for working weapon systems**: blowback, short recoil, long recoil, bolt action, gas operated, gas operated with a rotating bolt.
 - **A more advanced 3D cartridge designer** (not replacing the 2D one) for making new round types. Also in the ammunition list below.
 
@@ -33,6 +33,7 @@ A second career next to the gunsmith's: a back-alley energy-weapon shop in a neo
 
 - **Muzzle loaders with lead balls**: powder and ball loaded down the barrel (a ramrod as a real part, or a setting), a patched round ball as the projectile.
 - **Cap and ball guns**: a percussion cap on a nipple at each chamber (revolvers too: loose powder and a ball per chamber, a cap each), the hammer strikes the cap.
+- **Propellant types** (the owner's): black powder (lots of smoke, fouling that builds up shot by shot and makes actions stick, slower and weaker, sparks), smokeless powders of different burn rates (fast pistol powders to slow rifle powders: a different pressure curve along the bore, so a different push on gas ports and actions, muzzle flash and velocity from the same barrel), cordite (stick propellant, hot, wears the bore), and more. Chosen per cartridge in the cartridge designer, with real effects in the physics.
 - **Paper cartridges**: powder and ball wrapped in paper, torn or cut open on loading (needle guns, capping breechloaders); leaves no case to extract.
 - **A 3D ammunition designer** (NOT a replacement for the existing 2D cartridge designer, which stays): a fuller editor working like the 3D gun editor but for special rounds (case, bullet, sabots, multi-part projectiles, cuts, materials).
 - **Case materials**: brass, copper and steel cases with their own friction and spring-back, so extraction behaves differently (steel sticks more, copper swells).
