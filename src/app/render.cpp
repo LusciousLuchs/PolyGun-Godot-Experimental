@@ -1415,6 +1415,10 @@ static void drawSceneImpl(bool gunOnly) {
         if (A.showcase || gunOnly) return false;  // on the menu it looks like a finished gun
         const BodyDef& d = D.bodies[r.tmpl];
         if (building && A.sel.kind == 1 && A.sel.idx == r.tmpl && !d.magazine) return false;   // a selected magazine stays see-through: its rounds show
+        if (building && A.sel.kind == 2 && A.sel.idx >= 0 && A.sel.idx < (int)D.joints.size()) {   // a spring or pin picked: see in to it
+            const std::string& t = D.joints[A.sel.idx].type;
+            if (t == "spring" || t == "pin") return true;
+        }
         if (A.cutaway && cutAwayPart(D, r.tmpl)) return true;  // the near skin: cut away to show the inside
         return A.xray && d.ghost;
     };
@@ -1507,11 +1511,37 @@ static void drawSceneImpl(bool gunOnly) {
         if (hiddenPart(j.a) || hiddenPart(j.b)) continue;   // (a hidden editor layer: its springs and pins too)
         bool selJ = building && A.sel.kind == 2 && A.sel.idx == (int)ji;
         Color steel = selJ ? Color{255, 200, 60, 255} : Color{196, 202, 212, 255};
-        if (j.type == "pin" || j.type == "weld") {
+        if (j.type == "pin") {
+            // a pin is drawn at its own size and look, through the two parts it joins (a weld just makes the parts one,
+            // so there is nothing to draw)
+            if (j.pinHead == 4 && !selJ) continue;   // hidden
             V2 p = curMM(j.a, j.p);
-            float z = std::max(frontZ(j.a), frontZ(j.b)) + 0.25f;
-            // a pin is drawn at its own size; a weld just makes the parts one, so there is nothing to draw
-            if (j.type == "pin") drawCyl(W3(p, -z), W3(p, z), (float)(j.pinDia / 2) * U, steel);
+            float z0 = 1e9f, z1 = -1e9f;
+            for (const std::string* id : {&j.a, &j.b}) {
+                int bi = D.bodyIndex(*id);
+                if (bi < 0) continue;
+                float c = bodyZ(bi), h = bodyDepth(D.bodies[bi]) / 2;
+                z0 = std::min(z0, c - h); z1 = std::max(z1, c + h);
+            }
+            if (z0 > z1) { z0 = -1; z1 = 1; }
+            if (j.pinLen > 0) { float m = (z0 + z1) / 2, h = (float)(j.pinLen / 2) * U; z0 = m - h; z1 = m + h; }
+            float r = (float)(j.pinDia / 2) * U;
+            Color pc = selJ ? steel : j.pinColor.empty() ? Color{196, 202, 212, 255} : hexColor(j.pinColor);
+            float al = j.pinHead == 4 ? 0.4f : 1.f;
+            if (j.pinHead == 3) {   // a roll pin: a split tube, the slit a dark line along it
+                drawCyl(W3(p, z0 + 0.02f), W3(p, z1 - 0.02f), r, pc, al);
+                Vector3 m = W3(p, (z0 + z1) / 2);
+                drawBox({m.x, m.y + r * 0.97f, m.z}, {r * 0.28f, r * 0.12f, z1 - z0 - 0.02f}, shade(pc, 0.25f), MatrixIdentity(), al);
+            } else drawCyl(W3(p, z0), W3(p, z1), r, pc, al);
+            if (j.pinHead == 1) {   // flat heads: a wider, thin disc at each end
+                float t = std::max(0.08f, r * 0.6f);
+                drawCyl(W3(p, z0 - t), W3(p, z0), r * 1.7f, pc, al);
+                drawCyl(W3(p, z1), W3(p, z1 + t), r * 1.7f, pc, al);
+            } else if (j.pinHead == 2) {   // round heads: domes
+                drawSphereLit(W3(p, z0), r * 1.45f, pc, al);
+                drawSphereLit(W3(p, z1), r * 1.45f, pc, al);
+            }
+        } else if (j.type == "weld") {
         } else if (j.type == "track") {
             // a track is a path, not a part: on the bench it isn't drawn at all, and in the designer it's faint unless
             // it belongs to what's selected (a slot in a moving part can reach well outside it)
@@ -1543,8 +1573,16 @@ static void drawSceneImpl(bool gunOnly) {
             Vector3 a = W3(curMM(j.a, j.pa), z), b = W3(curMM(j.b, j.pb), z);
             bool buckled = false; double bowM = 0;
             if (A.S) for (auto& J : A.S->joints) if (J.defIndex == (int)ji) { buckled = J.buckled; bowM = J.bow; }
-            Color sc = selJ ? Color{255, 200, 60, 255} : buckled ? Color{235, 120, 90, 255} : Color{176, 190, 208, 255};
+            Color sc = selJ ? Color{255, 200, 60, 255} : buckled ? Color{235, 120, 90, 255} : j.springColor.empty() ? Color{176, 190, 208, 255} : hexColor(j.springColor);
             float cr = (float)j.coilDia / 2 * U, wr = std::max(0.02f, (float)j.wire / 2 * U);
+            if (j.rod && Vector3Distance(a, b) > 1e-4f) {   // its own guide rod: fixed to one end, pointing along the spring
+                Vector3 from = j.rodAt == 0 ? a : b, to = j.rodAt == 0 ? b : a;
+                Vector3 dir = Vector3Normalize(Vector3Subtract(to, from));
+                float rr = (float)springRodDia(j) / 2 * U, len = (float)springRodLen(j) * U;
+                Color rc = j.rodColor.empty() ? Color{150, 156, 166, 255} : hexColor(j.rodColor);
+                drawCyl(from, Vector3Add(from, Vector3Scale(dir, len)), rr, rc);
+                drawCyl(Vector3Subtract(from, Vector3Scale(dir, std::max(0.06f, wr * 2))), from, cr * 1.05f, rc);   // the collar the spring sits on
+            }
             Vector3 bow{0, 0, 0};
             if (buckled && bowM > 0) {   // bowed out sideways in a smooth arc, in the side view so you can see it
                 Vector3 ax = Vector3Normalize(Vector3Subtract(b, a)), side = Vector3CrossProduct(ax, {0, 0, 1});

@@ -194,7 +194,7 @@ Design fitKitTo(const Design& kitIn, const Cartridge& c, double springK) {
         if (j.type == "latch") { j.catchAt *= s; j.releaseAt *= s; }
         if (j.type == "magwell") j.releaseAt *= s;
         if (j.type == "cam") for (auto& t : j.table) t.x *= s;
-        j.pinDia *= s;
+        j.pinDia *= s; j.pinLen *= s; j.rodDia *= s; j.rodLen *= s;
     }
     for (auto& b : d.bodies) if (b.ctrl != "none") b.ctrlForce *= s * s;   // (a finger on parts whose springs are s^2 as strong)
     auto& br = d.breech;

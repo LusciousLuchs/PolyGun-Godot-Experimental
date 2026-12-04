@@ -1802,6 +1802,7 @@ static void inspectPart(BodyDef& b) {
 }
 
 // ---------------------------------------------------------------- inspect: a joint
+static void colourRow(const char* label, std::string& hex, const char* usual, const char* id);
 static void inspectJoint(JointDef& j) {
     auto& D = A.design;
     ImGui::PushFont(gFontBold, 15.0f);
@@ -1813,6 +1814,21 @@ static void inspectJoint(JointDef& j) {
     if (j.type == "pin") {
         pNumU("Diameter", j.pinDia, 0.5, Q::Length, -1, "How thick the pin is drawn. The parts pivot about its centre either way.");
         j.pinDia = std::clamp(j.pinDia, 0.3, 40.0);
+        prop("Look");
+        if (ImGui::Combo("##pinhead", &j.pinHead, "Plain rod\0Flat heads\0Round heads\0Roll pin\0Hidden\0")) editedAny = true;
+        if (tipHover()) ImGui::SetTooltip("How the pin looks. Hidden pins still join the parts; they're only drawn while picked.");
+        bool autoLen = j.pinLen <= 0;
+        if (pCheck("Through both parts", autoLen, "Exactly as long as the two parts it joins are thick, flush with their outer faces.")) {
+            if (autoLen) j.pinLen = 0;
+            else {   // start from the length it has now
+                double z0 = 1e9, z1 = -1e9;
+                for (const std::string* id : {&j.a, &j.b}) { int bi = D.bodyIndex(*id); if (bi < 0) continue; const auto& o = D.bodies[bi]; z0 = std::min(z0, o.z - o.thick / 2); z1 = std::max(z1, o.z + o.thick / 2); }
+                j.pinLen = z1 > z0 ? z1 - z0 : 10;
+            }
+            editedAny = true;
+        }
+        if (!autoLen) { pNumU("Length", j.pinLen, 0.5, Q::Length, -1, "Centred on the two parts."); j.pinLen = std::clamp(j.pinLen, 0.5, 400.0); }
+        colourRow("Colour", j.pinColor, "#c4cad4", "pincol");
     }
     if (j.type == "track") {
         pBody("Rider", j.a, true); pBody("Track is in", j.b, true);
@@ -1870,20 +1886,48 @@ static void inspectJoint(JointDef& j) {
                 pNum("Turns", j.turns, 1, "%.0f");
                 j.turns = std::max(1.0, j.turns);
                 pNumU("Damping", j.damp, 1, Q::Damping);
-                prop("Guide rod");
+                colourRow("Colour", j.springColor, "#b0bed0", "sprcol");
+                prop("Guide rod part");
                 if (ImGui::BeginCombo("##guide", j.guide.empty() ? "None" : bname(j.guide).c_str())) {
                     if (ImGui::Selectable("None", j.guide.empty())) { j.guide = ""; editedAny = true; }
                     for (auto& o : D.bodies) if (ImGui::Selectable((o.name + "##g" + o.id).c_str(), j.guide == o.id)) { j.guide = o.id; editedAny = true; }
                     ImGui::EndCombo();
                 }
             }
+            if (j.guide.empty() && section("Guide rod", j.rod)) {   // its own rod (0.9.34): no part to draw
+                pCheck("Has a guide rod", j.rod, "A rod inside the coil, fixed to one end. It keeps the spring from bowing out sideways\n"
+                                                 "when it covers nearly all of it; a short rod only steadies the part it reaches.");
+                if (j.rod) {
+                    prop("Fixed to");
+                    if (ImGui::Combo("##rodat", &j.rodAt, "End 1\0End 2\0")) editedAny = true;
+                    if (tipHover()) ImGui::SetTooltip("End 1: %s.  End 2: %s.", bname(j.a).c_str(), bname(j.b).c_str());
+                    double inner = std::max(0.3, j.coilDia - 2 * j.wire);
+                    double dia = springRodDia(j), len = springRodLen(j);
+                    if (pNumU("Diameter", dia, 0.1, Q::Length, lenDec(), "The rod's thickness. It has to fit inside the coil.")) j.rodDia = std::max(0.3, dia);
+                    if (pNumU("Length", len, 0.5, Q::Length, -1, "From the end it's fixed to, along the spring.")) j.rodLen = std::max(0.5, len);
+                    if (ImGui::SmallButton("Fit it to the spring")) { j.rodDia = 0; j.rodLen = 0; editedAny = true; }
+                    if (tipHover()) ImGui::SetTooltip("Just inside the coil, a little shorter than the spring as drawn.");
+                    colourRow("Rod colour", j.rodColor, "#969ca6", "rodcol");
+                    if (dia > inner) warn(TextFormat("Thicker than the inside of the coil (%s): it can't fit.", fmtQ(Q::Length, inner).c_str()));
+                    double Ld = std::hypot(j.pb.x - j.pa.x, j.pb.y - j.pa.y);
+                    if (len > Ld + 0.01) muted("Longer than the spring as drawn: it goes through the far end's part (fine for a rod that passes through a hole).");
+                }
+            }
             double L = std::hypot(j.pb.x - j.pa.x, j.pb.y - j.pa.y), F = j.k * (j.rest - L), solid = (j.turns + 2) * j.wire;
             muted("%s %s as drawn. Solid at %s.", fmtQ(Q::Force, std::fabs(F)).c_str(), F >= 0 ? "pushing" : "pulling", fmtQ(Q::Length, solid).c_str());
             if (j.guide.empty()) {
-                double sk = bucklingSqueeze(j.rest, j.coilDia, j.wire);
+                double sk = springBuckleAt(j);
+                if (j.rod) {   // a rod covers more of the spring the more it's squeezed: find the first squeeze where it bows
+                    sk = 1e9;
+                    for (int i = 1; i <= 200; i++) {
+                        double sq = (j.rest - solid) * i / 200;
+                        if (sq > 0 && springBuckleAt(j, j.rest - sq) < sq) { sk = sq; break; }
+                    }
+                }
                 if (sk < j.rest) {
-                    std::string m = "With nothing inside it, it bows out sideways once squeezed more than " + fmtQ(Q::Length, sk) +
-                                    " (" + std::to_string((int)std::lround(100 * sk / j.rest)) + "% of its length) and goes soft. A guide rod (under Coil) stops that.";
+                    std::string m = std::string(j.rod ? "With its rod this short, it" : "With nothing inside it, it") + " bows out sideways once squeezed more than " + fmtQ(Q::Length, sk) +
+                                    " (" + std::to_string((int)std::lround(100 * sk / j.rest)) + "% of its length) and goes soft. " +
+                                    (j.rod ? "A longer rod stops that." : "A guide rod stops that.");
                     if (j.rest - L > sk) warn(m.c_str()); else muted("%s", m.c_str());
                 }
             }

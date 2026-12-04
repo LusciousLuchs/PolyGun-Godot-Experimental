@@ -222,6 +222,36 @@ static void controlsAndSprings() {
         S2->hand = {true, b2, {0, 0}, {b2->x0 - 0.04, b2->y0}}; sim::run(*S2, 0.3);
         for (auto& J : S2->joints) if (J.type == sim::JT::Spring) buckled = J.buckled;
         CHECK(!buckled, "the same spring on a guide rod does not");
+        // its own guide rod (0.9.34): no part to draw; a full-length one stops buckling, a short one doesn't
+        auto squeezeWith = [&](double rodLen, double* force) {
+            Design d3 = d;
+            JointDef& s3 = d3.joints.back(); s3.rod = true; s3.rodAt = 1; s3.rodLen = rodLen;
+            auto S3 = sim::build(d3);
+            auto* b3 = S3->find("blk");
+            S3->handStrength = 2000;
+            S3->hand = {true, b3, {0, 0}, {b3->x0 - 0.04, b3->y0}}; sim::run(*S3, 0.3);
+            bool bk = false;
+            for (auto& J : S3->joints) if (J.type == sim::JT::Spring) { bk = J.buckled; if (force) *force = J.force; }
+            return bk;
+        };
+        double fNone = 0, fFull = 0, fShort = 0;
+        for (auto& J : S->joints) if (J.type == sim::JT::Spring) fNone = J.force;
+        bool fullBk = squeezeWith(0, &fFull), shortBk = squeezeWith(20, &fShort);
+        std::printf("  (squeezed 40 mm: no rod %.1f N buckled, rod over 90%% %.1f N, 20 mm rod %.1f N%s)\n", fNone, fFull, fShort, shortBk ? " buckled" : "");
+        CHECK(!fullBk && fFull > fNone + 1, "its own full-length guide rod: no bowing out, it keeps pushing at full strength");
+        CHECK(shortBk, "a 20 mm rod on a 120 mm spring doesn't stop it bowing out");
+        JointDef t; t.type = "spring"; t.kind = "coil"; t.rest = 120; t.coilDia = 8; t.wire = 1.5;
+        double free0 = springBuckleAt(t); t.rod = true; t.rodLen = 50; double half = springBuckleAt(t); t.rodLen = 110; double full = springBuckleAt(t);
+        CHECK(half > free0 && full > 1e8, "a longer rod lets it squeeze further before it bows; over 90% of it, never");
+        // saved and loaded: pin looks and the rod
+        Design d4 = d; d4.joints.back().rod = true; d4.joints.back().rodAt = 1; d4.joints.back().rodDia = 4; d4.joints.back().rodLen = 70; d4.joints.back().rodColor = "#202020"; d4.joints.back().springColor = "#aa0000";
+        JointDef pn; pn.type = "pin"; pn.a = "blk"; pn.b = "frame"; pn.p = {110, 30}; pn.pinHead = 3; pn.pinLen = 12; pn.pinColor = "#ffcc00"; d4.joints.push_back(pn);
+        Design d5; designFromJson(designToJson(d4), d5);
+        const JointDef& r5 = d5.joints[d5.joints.size() - 2]; const JointDef& p5 = d5.joints.back();
+        CHECK(r5.rod && r5.rodAt == 1 && r5.rodDia == 4 && r5.rodLen == 70 && r5.rodColor == "#202020" && r5.springColor == "#aa0000" &&
+              p5.pinHead == 3 && p5.pinLen == 12 && p5.pinColor == "#ffcc00", "a spring's rod and a pin's look save and load");
+        Design d6; designFromJson(designToJson(d), d6);
+        CHECK(!d6.joints.back().rod && d6.joints.back().springColor.empty(), "a spring without them saves without them");
     }
 }
 
@@ -4294,6 +4324,7 @@ static void roundOverCut() {
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
+        if (o == "springs") controlsAndSprings(); else
         if (o == "mesh") { meshParts(); meshEditing(); }
         else if (o == "revolver") revolverCylinder();
         else if (o == "sidemags") sideMagazines();

@@ -8,6 +8,13 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.34-alpha
+
+- **Pins look the part:** pins are now as long as the parts they hold, instead of sticking out as odd bits. Each pin can be a plain rod, have flat or round heads, be a split roll pin, or be hidden. You can set its length and colour.
+- **Springs get their own guide rod:** tick *Has a guide rod* in a spring's settings. You don't need to draw a part for it. Pick which end it's fixed to, its thickness, length and colour. It really works: a long spring on a rod that fills it doesn't bow out and keeps pushing at full strength, while a short rod only helps a little.
+- **Spring colour:** any colour you like.
+- **Picking springs and pins inside a gun:** click right on a spring or pin to pick it, even through the parts around it. Hold Alt to pick the part instead. While a spring or pin is picked, the whole gun turns see-through so you can see what you're doing.
+
 ## 0.9.33-alpha
 
 - **Split side edges:** the edges across a part's thickness (at each corner) can now be split, just like the edges along it. Turn the view a little and click a side edge's blue diamond, or pick corners and press *Split side edge* in the Shape settings. *Split all side edges* puts a ring of corners round the middle of the thickness. The part becomes a 3D mesh with the new corners picked: drag them out to bevel or point that side, in for a waist.

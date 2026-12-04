@@ -1235,6 +1235,9 @@ std::string designToJson(const Design& d, bool pretty) {
         json jj = {{"type", j.type}, {"a", j.a}, {"b", j.b}};
         if (j.type == "pin" || j.type == "weld") jj["p"] = v2j(j.p);
         if (j.type == "pin" && j.pinDia != 3.2) jj["dia"] = j.pinDia;
+        if (j.type == "pin" && j.pinHead != 0) jj["head"] = j.pinHead;
+        if (j.type == "pin" && j.pinLen > 0) jj["len"] = j.pinLen;
+        if (j.type == "pin" && !j.pinColor.empty()) jj["color"] = j.pinColor;
         if (j.type == "track" || j.type == "magwell") {
             jj["p"] = v2j(j.p);
             json p = json::array();
@@ -1246,7 +1249,17 @@ std::string designToJson(const Design& d, bool pretty) {
         if (j.type == "spring") {
             jj["pa"] = v2j(j.pa); jj["pb"] = v2j(j.pb); jj["k"] = j.k; jj["rest"] = j.rest; jj["damp"] = j.damp;
             jj["kind"] = j.kind;
-            if (j.kind == "coil") { jj["guide"] = j.guide; jj["coilDia"] = j.coilDia; jj["wire"] = j.wire; jj["turns"] = j.turns; }
+            if (j.kind == "coil") {
+                jj["guide"] = j.guide; jj["coilDia"] = j.coilDia; jj["wire"] = j.wire; jj["turns"] = j.turns;
+                if (j.rod) {
+                    json r = {{"at", j.rodAt}};
+                    if (j.rodDia > 0) r["dia"] = j.rodDia;
+                    if (j.rodLen > 0) r["len"] = j.rodLen;
+                    if (!j.rodColor.empty()) r["color"] = j.rodColor;
+                    jj["rod"] = r;
+                }
+            }
+            if (!j.springColor.empty()) jj["color"] = j.springColor;
             else { jj["preload"] = j.preload; jj["flip"] = j.flip; }
         }
         if (j.type == "cam") { json t = json::array(); for (auto& q : j.table) t.push_back(v2j(q)); jj["table"] = t; }
@@ -1643,6 +1656,22 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         if (jj.contains("table")) for (auto& p : jj["table"]) j.table.push_back(j2v(p));
         j.lockRot = opt<bool>(jj, "lockRot", false);
         j.pinDia = std::clamp(opt<double>(jj, "dia", 3.2), 0.3, 40.0);
+        if (j.type == "pin") {
+            j.pinHead = std::clamp(opt<int>(jj, "head", 0), 0, 4);
+            j.pinLen = std::max(0.0, opt<double>(jj, "len", 0));
+            j.pinColor = opt<std::string>(jj, "color", "");
+        }
+        if (j.type == "spring") {
+            j.springColor = opt<std::string>(jj, "color", "");
+            if (jj.contains("rod") && jj["rod"].is_object()) {
+                const json& r = jj["rod"];
+                j.rod = true;
+                j.rodAt = std::clamp(opt<int>(r, "at", 0), 0, 1);
+                j.rodDia = std::max(0.0, opt<double>(r, "dia", 0));
+                j.rodLen = std::max(0.0, opt<double>(r, "len", 0));
+                j.rodColor = opt<std::string>(r, "color", "");
+            }
+        }
         j.k = opt<double>(jj, "k", 1);
         j.rest = opt<double>(jj, "rest", 0);
         j.damp = opt<double>(jj, "damp", 0);
@@ -2213,6 +2242,27 @@ double bucklingSqueeze(double L0, double coilDia, double wire) {
     double t = (1 - g) / (0.5 + g) * std::pow(PI_ * D / (nu * L0), 2);
     if (t >= 1) return 1e9;   // short and stout: stable however far it's squeezed
     return L0 * 0.5 / (1 - g) * (1 - std::sqrt(1 - t));
+}
+
+double springRodDia(const JointDef& j) {
+    double inner = std::max(0.3, j.coilDia - 2 * j.wire);
+    return j.rodDia > 0 ? j.rodDia : std::max(0.3, inner - 0.4);
+}
+double springRodLen(const JointDef& j) {   // unset: a little shorter than the spring as drawn (it has to fit when the action is home)
+    if (j.rodLen > 0) return j.rodLen;
+    double drawn = std::hypot(j.pb.x - j.pa.x, j.pb.y - j.pa.y);
+    return std::max(0.0, std::min(0.9 * j.rest, drawn > 0 ? 0.95 * drawn : 0.9 * j.rest));
+}
+
+double springBuckleAt(const JointDef& j, double lenMM) {
+    if (!j.guide.empty()) return 1e9;
+    if (!j.rod) return bucklingSqueeze(j.rest, j.coilDia, j.wire);
+    double L0 = std::max(1e-6, j.rest), L = lenMM > 0 ? std::min(lenMM, L0) : L0;
+    double cover = std::min(springRodLen(j), L);
+    if (cover >= 0.85 * L) return 1e9;   // the rod fills nearly all of it as it is now
+    // the uncovered part is a shorter free column, squeezed by the same share as the whole spring
+    double Lf0 = (L - cover) * L0 / L, sk = bucklingSqueeze(Lf0, j.coilDia, j.wire);
+    return sk >= 1e8 ? 1e9 : sk * L0 / Lf0;
 }
 
 // ---------------------------------------------------------------- tripods

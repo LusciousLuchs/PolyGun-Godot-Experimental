@@ -322,10 +322,22 @@ struct JointDef {
     std::vector<double> pathAng;         // magwell: the magazine's tilt at each path point (degrees): rock-in magazines
     bool lockRot = false;
     double pinDia = 3.2;                 // pin: how thick it is drawn (mm). The pivot itself is a point; the pin is not solid
+    // pin looks (0.9.34): 0 plain rod, 1 flat heads, 2 round heads, 3 roll pin (split tube), 4 hidden; its length
+    // (0 = through both parts exactly, else mm, centred on them); its colour ("" = steel)
+    int pinHead = 0;
+    double pinLen = 0;
+    std::string pinColor;
     double k = 1, rest = 0, damp = 0;    // spring: N/mm, mm, N*s/m
     std::string kind = "coil";           // spring: coil or leaf
     std::string guide;                   // coil: guide rod part ("" = none, it can buckle)
     double coilDia = 8, wire = 1, turns = 12;  // coil: outer diameter, wire, active turns (sets solid height)
+    // coil: its own guide rod (0.9.34), fixed to end 1 (rodAt 0) or end 2 (1) and pointing along the spring. dia 0 =
+    // fits inside the coil, len 0 = 90% of the free length. A rod that covers the spring stops it bowing out; a short one
+    // only steadies the part it covers (the rest is a shorter free column). colour "" = steel; springColor "" = steel
+    bool rod = false;
+    int rodAt = 0;
+    double rodDia = 0, rodLen = 0;
+    std::string rodColor, springColor;
     double preload = 1;                  // leaf: mm of deflection at rest
     bool flip = false;                   // leaf: push to the other side
     std::vector<V2> table;               // cam: x = travel mm, y = rotation deg
@@ -700,6 +712,12 @@ void simplifyBody(BodyDef& b, int maxCorners = MAX_CORNERS);
 // standard's formula (EN 13906-1) for ends seated flat, from its free length and mean coil diameter. A spring
 // short for its width never buckles (returns a huge number).
 double bucklingSqueeze(double freeLen, double coilDia, double wire);
+// How far this coil spring can be squeezed before it bows out sideways (mm; 1e9 = never): a guide rod part, or its own
+// rod over 90% of the free length, stops it; a shorter rod leaves the uncovered length free to buckle.
+double springBuckleAt(const JointDef& j, double lenMM = -1);   // squeeze (mm) where it bows out; lenMM = its length now (a rod covers more of a squeezed spring)
+double springRodDia(const JointDef& j);   // its rod's diameter as drawn (mm)
+double springRodLen(const JointDef& j);   // its rod's length (mm)
+
 // Engravings (see MarkDef): keep them on their part when it's moved, turned, flipped or mirrored as a whole, or made
 // thicker or moved in depth (call after edits; cheap when there are none). Reshaping the outline leaves them where they are.
 void followMarks(BodyDef& b);

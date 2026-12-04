@@ -227,6 +227,13 @@ void drawOverlay() {
             }
         }
     }
+    if (A.tool == Tool::Select && A.dragKind == 0 && !A.boxing && !handleAt(m) && !ImGui::GetIO().WantCaptureMouse) {   // a spring or pin under the mouse
+        int jh = jointUnderMouse(m);
+        if (jh >= 0 && !(A.sel.kind == 2 && A.sel.idx == jh)) {
+            const JointDef& j = D.joints[jh];
+            viewText(TextFormat("%s: click to pick it", j.type == "pin" ? "Pin" : "Spring"), m.x + 14, m.y + 12, 12, Color{255, 205, 60, 230});
+        }
+    }
     if (A.boxing) {
         Rectangle r{std::min(A.boxStart.x, m.x), std::min(A.boxStart.y, m.y), std::fabs(m.x - A.boxStart.x), std::fabs(m.y - A.boxStart.y)};
         DrawRectangleRec(r, Color{255, 205, 60, 30});

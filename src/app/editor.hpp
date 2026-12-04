@@ -29,3 +29,4 @@ void drawMoveGuides();   // (overlay) the lines a dragged part snapped to, and a
 bool moveTypedAfter();   // (Move) a number typed just after a move, then Enter: that move made exact
 bool moveTypingOpen();   // a number can be typed for a move now
 void drawHoverHelp();     // (overlay) what a click or drag will do where the mouse rests
+int jointUnderMouse(Vector2 m);   // a spring or pin under the mouse (even inside parts), -1 none

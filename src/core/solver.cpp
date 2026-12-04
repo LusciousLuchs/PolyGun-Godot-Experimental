@@ -1343,8 +1343,9 @@ void substep(Sim& S) {
         // a long coil spring with nothing inside it bows out sideways once it's squeezed past what its proportions
         // allow, and from there it gets much softer: it still pushes, but squeezing it further mostly bends it
         J.buckled = false; J.bow = 0;
-        if (J.j->guide.empty() && x > 0) {
-            double sk = bucklingSqueeze(J.j->rest, J.j->coilDia, J.j->wire) / 1000;
+        double skMM = x > 0 && J.j->kind != "leaf" ? springBuckleAt(*J.j, L * 1000) : 1e9;
+        if (skMM < 1e8) {
+            double sk = skMM / 1000;
             if (x > sk) {
                 J.buckled = true;
                 F = J.j->k * 1000 * (sk + 0.3 * (x - sk)) - J.j->damp * vrel;

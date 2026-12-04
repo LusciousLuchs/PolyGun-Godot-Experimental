@@ -262,6 +262,19 @@ int main(int argc, char** argv) {
         A.tool = Tool::Mesh; meshPickCorners(ring); commit();
         double k = std::atof(e); if (k > 0 && k != 1) meshScalePicked(k, k, 1);
     }
+    if (const char* e = std::getenv("GUNSMITH_JOINTDEMO")) {   // (screenshots) pins with heads, the recoil spring on its own rod, that spring picked (2: a pin picked)
+        int pick = -1, pin = -1;
+        for (size_t i = 0; i < A.design.joints.size(); i++) {
+            JointDef& j = A.design.joints[i];
+            if (j.type == "pin") { j.pinHead = 1; j.pinColor = "#d8b040"; if (pin < 0) pin = (int)i; }
+            if (j.type == "spring" && j.kind == "coil" && !j.guide.empty() && j.guide != "striker" && pick < 0) {
+                j.guide.clear(); j.rod = true; j.rodAt = 1; j.rodColor = "#303438"; j.springColor = "#c03028"; pick = (int)i;
+            }
+        }
+        if (std::atoi(e) == 2) pick = pin;
+        commit();
+        if (pick >= 0) { A.sel = {2, pick, -1}; A.tool = Tool::Select; }
+    }
     if (meshDemo && A.sel.kind != 1) {   // a plain block beside the gun, to show the tool on
         BodyDef blk; blk.id = "block"; blk.name = "Grip block"; blk.pts = {{200, 0}, {236, 0}, {236, 90}, {200, 90}}; blk.thick = 30; blk.z = 0; blk.color = "#8a6a4a";
         fixShape(blk);

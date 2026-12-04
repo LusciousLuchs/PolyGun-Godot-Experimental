@@ -31,6 +31,39 @@ bool splitReady() {
     last = now;
     return true;
 }
+// (0.9.34, the owner's: springs are "quite difficult to configure when they're inside a gun") the spring or pin whose
+// line on screen is under the mouse (within 6 px, or the coil's own radius), nearest first; -1 none. Springs and pins
+// win over the parts around them, so one inside a slide can be clicked through it (Alt-click still picks the part).
+int jointUnderMouse(Vector2 m) {
+    const Design& D = A.design;
+    int best = -1; float bd = 1e9f;
+    for (int ji = 0; ji < (int)D.joints.size(); ji++) {
+        const JointDef& j = D.joints[ji];
+        auto shownPart = [&](const std::string& id) { int i = D.bodyIndex(id); return i < 0 || partPickable(D, D.bodies[i]); };
+        if (!shownPart(j.a) || !shownPart(j.b)) continue;
+        Vector2 a, b; float reach = 6;
+        if (j.type == "spring" && j.kind != "leaf") {
+            int ia = D.bodyIndex(j.a), ib = D.bodyIndex(j.b);
+            float z = ia >= 0 ? bodyZ(ia) : ib >= 0 ? bodyZ(ib) : 0.f;
+            a = toScreen(W3(curMM(j.a, j.pa), z)); b = toScreen(W3(curMM(j.b, j.pb), z));
+            Vector2 e = toScreen(W3({curMM(j.a, j.pa).x, curMM(j.a, j.pa).y + j.coilDia / 2}, z));
+            reach = std::max(reach, Vector2Distance(e, a));
+        } else if (j.type == "pin") {
+            if (j.pinHead == 4) continue;   // (hidden: picked from its dot or the list)
+            V2 p = curMM(j.a, j.p);
+            float z0 = 1e9f, z1 = -1e9f;
+            for (const std::string* id : {&j.a, &j.b}) { int bi = D.bodyIndex(*id); if (bi < 0) continue; float c = bodyZ(bi), h = bodyDepth(D.bodies[bi]) / 2; z0 = std::min(z0, c - h); z1 = std::max(z1, c + h); }
+            if (z0 > z1) continue;
+            a = toScreen(W3(p, z0)); b = toScreen(W3(p, z1));
+            Vector2 e = toScreen(W3({p.x, p.y + j.pinDia / 2}, z1));
+            reach = std::max(reach, Vector2Distance(e, b));
+        } else continue;
+        double d2; sim::closestOnSeg({m.x, m.y}, {a.x, a.y}, {b.x, b.y}, &d2);
+        float d = (float)std::sqrt(d2);
+        if (d < reach && d < bd) { bd = d; best = ji; }
+    }
+    return best;
+}
 void cornerLimitToast() { toast(TextFormat("A part can have at most %d corners. Remove one (right-click a corner) to add another.", MAX_CORNERS)); }
 
 void moveBody(int i, double dx, double dy) {
@@ -897,6 +930,10 @@ void buildInput(bool overUI) {
                 A.dragMM = mouseMM(z);
             } else if (hh.i >= 0 && hh.kind != 8) { A.sel = {2, hh.i, -1}; A.selVs.clear(); }   // (a round path point: its magazine stays selected)
             return;
+        }
+        if (!IsKeyDown(KEY_LEFT_ALT) && !IsKeyDown(KEY_RIGHT_ALT)) {   // a spring or pin, even inside the parts round it
+            int jm = jointUnderMouse(m);
+            if (jm >= 0) { A.sel = {2, jm, -1}; A.selVs.clear(); A.armedKind = -1; A.dragKind = 0; return; }
         }
         auto hits = bodiesUnderMouse();  // nearest first
         if (A.sel.kind == 1 && A.faceHover.body == A.sel.idx && A.sel.idx >= 0) {   // a face of the selected part (any side: top, end, back) counts
