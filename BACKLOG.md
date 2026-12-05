@@ -18,11 +18,11 @@ Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the t
 - **A more advanced 3D cartridge designer** (not replacing the 2D one) for making new round types. Also in the ammunition list below.
 - [x] **Pins that hold any number of parts** (0.9.37).
 - **A better way to make moving parts in the editor** (the owner's, after a toggle-lock lever action was unstable; the owner wants all five):
-  1. Joints as real handles in the view: drag a pin's pivot, a slot's ends; hover shows what it holds.
+  1. Joints as real handles in the view: drag a pin's pivot, a slot's ends; hover shows what it holds. [hover labels done 0.9.38]
   2. Try it while building: a wiggle mode in the designer, drag any moving part and it moves as its joints allow, no bench.
-  3. A *How it moves* picker per part, including "turns on a pin on another moving part" (linkages), that sets up the joints.
+  3. [x] (0.9.38: *Pin it to...*) A *How it moves* picker per part, including "turns on a pin on another moving part" (linkages), that sets up the joints.
   4. Mechanism helpers: ready-made toggles (two links, three pins), levers, cams to drop in and reshape.
-  5. Tell the player why a mechanism is unstable: parts fighting (a pin and a track disagree), a link pinned twice, nothing stopping a part, parts rubbing that should be clear.
+  5. [x] (0.9.38, from the drawing; not yet from the running physics) Tell the player why a mechanism is unstable: parts fighting (a pin and a track disagree), a link pinned twice, nothing stopping a part, parts rubbing that should be clear.
 
 ## A futuristic / cyberpunk career (the owner's idea; the Neon career, started 0.9.22: separate careers, the owner's choice)
 

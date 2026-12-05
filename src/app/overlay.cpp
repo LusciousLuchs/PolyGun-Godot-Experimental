@@ -234,6 +234,22 @@ void drawOverlay() {
             viewText(TextFormat("%s: click to pick it", j.type == "pin" ? "Pin" : "Spring"), m.x + 14, m.y + 12, 12, Color{255, 205, 60, 230});
         }
     }
+    // (0.9.38, the owner's: "hovering a joint should say what it holds") a joint's dot names the parts it joins
+    if (A.dragKind == 0 && !A.boxing && !ImGui::GetIO().WantCaptureMouse) {
+        const Handle* hh = handleAt(m);
+        if (hh && (hh->kind == 1 || hh->kind == 2) && hh->i >= 0 && hh->i < (int)D.joints.size()) {
+            const JointDef& j = D.joints[hh->i];
+            auto nm = [&](const std::string& id) { if (id == "world") return std::string("the ground"); int k = D.bodyIndex(id); return k >= 0 ? (D.bodies[k].name.empty() ? id : D.bodies[k].name) : id; };
+            std::string t;
+            if (j.type == "pin") { t = "Pin: " + nm(j.a) + " turns on " + nm(j.b); for (auto& o : j.more) t += " + " + nm(o); }
+            else if (j.type == "track") t = hh->kind == 2 ? "Slot in " + nm(j.b) + ": " + nm(j.a) + " slides along it. Drag to reshape" : "Track: " + nm(j.a) + " slides in " + nm(j.b);
+            else if (j.type == "spring") t = "Spring: " + nm(j.a) + " to " + nm(j.b);
+            else if (j.type == "cam") t = "Cam: " + nm(j.b) + " turns " + nm(j.a);
+            else if (j.type == "latch") t = "Latch: " + nm(j.a) + " to " + nm(j.b);
+            else t = j.type + ": " + nm(j.a) + " and " + nm(j.b);
+            viewText(t.c_str(), m.x + 14, m.y + 12, 12, Color{255, 205, 60, 230});
+        }
+    }
     if (A.boxing) {
         Rectangle r{std::min(A.boxStart.x, m.x), std::min(A.boxStart.y, m.y), std::fabs(m.x - A.boxStart.x), std::fabs(m.y - A.boxStart.y)};
         DrawRectangleRec(r, Color{255, 205, 60, 30});

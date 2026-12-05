@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cmath>
 #include <filesystem>
+#include <set>
 #include <fstream>
 #include <sstream>
 
@@ -1023,6 +1024,156 @@ std::vector<int> weldedWith(const Design& d, int i) {
     for (int k = 0; k < (int)d.bodies.size(); k++) if (d.bodies[k].weld == d.bodies[i].weld) out.push_back(k);
     return out;
 }
+namespace {
+bool mpInPoly(const std::vector<V2>& p, V2 q) {
+    bool in = false;
+    for (size_t a = 0, b = p.size() - 1; a < p.size(); b = a++)
+        if ((p[a].y > q.y) != (p[b].y > q.y) && q.x < (p[b].x - p[a].x) * (q.y - p[a].y) / (p[b].y - p[a].y) + p[a].x) in = !in;
+    return in;
+}
+double mpSegDist(V2 q, V2 a, V2 b) {
+    double dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    double t = l2 > 1e-12 ? std::clamp(((q.x - a.x) * dx + (q.y - a.y) * dy) / l2, 0.0, 1.0) : 0;
+    return std::hypot(q.x - a.x - dx * t, q.y - a.y - dy * t);
+}
+double mpEdgeDist(const std::vector<V2>& p, V2 q) {
+    double m = 1e18;
+    for (size_t a = 0, b = p.size() - 1; a < p.size(); b = a++) m = std::min(m, mpSegDist(q, p[b], p[a]));
+    return m;
+}
+}
+
+std::vector<MechProblem> mechanismProblems(const Design& d) {
+    std::vector<MechProblem> out;
+    if (d.energy.on) return out;   // (an energy weapon's parts are all held still)
+    const int n = (int)d.bodies.size();
+    // pieces: each part's welded piece, named by its first part
+    std::vector<int> piece(n, -1);
+    for (int i = 0; i < n; i++) if (piece[i] < 0) for (int k : weldedWith(d, i)) piece[k] = i;
+    auto pieceOf = [&](const std::string& id) { int k = d.bodyIndex(id); return k >= 0 ? piece[k] : -1; };   // -1: the ground
+    auto fixedPiece = [&](int p) { if (p < 0) return true; for (int i = 0; i < n; i++) if (piece[i] == p && d.bodies[i].fixed) return true; return false; };
+    auto name = [&](int i) { return d.bodies[i].name.empty() ? d.bodies[i].id : d.bodies[i].name; };
+    auto pname = [&](int p) { return p < 0 ? std::string("the ground") : name(p); };
+    auto solidOk = [](const BodyDef& b) { return !b.magazine && b.layer != "none" && !b.ghost; };
+    // 1. moving pieces held by nothing (or only by a spring)
+    for (int p = 0; p < n; p++) {
+        if (piece[p] != p || fixedPiece(p)) continue;
+        bool mag = false;
+        for (int i = 0; i < n; i++) if (piece[i] == p && d.bodies[i].magazine) mag = true;
+        if (mag) continue;
+        int held = 0, springs = 0;
+        for (auto& j : d.joints) {
+            if (j.type == "weld") continue;
+            bool on = false;
+            for (auto& id : jointParts(j)) if (pieceOf(id) == p) on = true;
+            if (j.type == "latch" && pieceOf(j.rel) == p) continue;
+            if (!on) continue;
+            if (j.type == "spring") springs++; else held++;
+        }
+        if (held == 0) {
+            MechProblem m; m.part = p; m.serious = true;
+            m.text = springs ? name(p) + " is only held by a spring: it will swing about. Give it a track or a pin."
+                             : name(p) + " can move but nothing holds it: it will fall. Give it a track or a pin, or make it part of the frame.";
+            out.push_back(m);
+        }
+    }
+    // 2. pins and tracks, joint by joint
+    for (int ji = 0; ji < (int)d.joints.size(); ji++) {
+        const JointDef& j = d.joints[ji];
+        if (j.type == "pin") {
+            for (auto& id : jointParts(j)) {
+                int k = d.bodyIndex(id);
+                if (k < 0) continue;
+                const auto o = outlineOf(d.bodies[k]);
+                if (o.size() >= 3 && !mpInPoly(o, j.p) && mpEdgeDist(o, j.p) > 0.5) {
+                    MechProblem m; m.joint = ji; m.part = k;
+                    m.text = "A pin sits outside " + name(k) + " (" + std::to_string((int)std::lround(mpEdgeDist(o, j.p))) +
+                             " mm away): it holds it like an invisible arm. Drag the pin's dot onto the part.";
+                    out.push_back(m);
+                }
+            }
+        } else if (j.type == "track" && j.path.size() >= 2) {
+            double m0 = 1e18;
+            for (size_t k = 1; k < j.path.size(); k++) m0 = std::min(m0, mpSegDist(j.p, j.path[k - 1], j.path[k]));
+            int ka = d.bodyIndex(j.a);
+            if (m0 > 0.5) {
+                MechProblem m; m.joint = ji; m.part = ka; m.serious = m0 > 3;
+                m.text = (ka >= 0 ? name(ka) : std::string("A part")) + "'s slot doesn't start where it is (" + std::to_string((int)std::lround(m0)) +
+                         " mm off): it will jump onto it. Drag the slot's dots to its dot.";
+                out.push_back(m);
+            }
+            int pa = pieceOf(j.a), pb = pieceOf(j.b);
+            if (ka >= 0 && fixedPiece(pa) && !fixedPiece(pb)) {
+                MechProblem m; m.joint = ji; m.part = d.bodyIndex(j.b); m.serious = true;
+                m.text = "The frame rides in a slot in " + pname(pb) + ", so " + pname(pb) + " moves the opposite way along it from how it's drawn. Pick the track: Make the moving part the rider.";
+                out.push_back(m);
+            }
+        }
+    }
+    // 3. a piece held to the same other piece twice
+    struct Hold { int a, b, ji; bool pin; V2 p; };
+    std::vector<Hold> holds;
+    for (int ji = 0; ji < (int)d.joints.size(); ji++) {
+        const JointDef& j = d.joints[ji];
+        if (j.type != "pin" && j.type != "track") continue;
+        auto parts = jointParts(j);
+        if (j.type == "track") parts = {j.a, j.b};
+        if (j.b == "world") parts.push_back("world");
+        for (size_t x = 0; x < parts.size(); x++)
+            for (size_t y = x + 1; y < parts.size(); y++) {
+                int a = parts[x] == "world" ? -1 : pieceOf(parts[x]), b = parts[y] == "world" ? -1 : pieceOf(parts[y]);
+                if (a == b) continue;
+                if (j.type == "pin" && x > 0 && y > 0) continue;   // (further parts each hang on the first)
+                holds.push_back({std::min(a, b), std::max(a, b), ji, j.type == "pin", j.p});
+            }
+    }
+    for (size_t x = 0; x < holds.size(); x++)
+        for (size_t y = x + 1; y < holds.size(); y++) {
+            const Hold &h = holds[x], &g = holds[y];
+            if (h.a != g.a || h.b != g.b || h.ji == g.ji) continue;
+            if (fixedPiece(h.a) && fixedPiece(h.b)) continue;
+            MechProblem m; m.joint = g.ji; m.serious = true;
+            m.part = h.b >= 0 && !fixedPiece(h.b) ? h.b : h.a;
+            if (h.pin && g.pin) {
+                if (std::hypot(h.p.x - g.p.x, h.p.y - g.p.y) < 0.3) continue;   // (the same spot: one pin drawn twice)
+                m.text = pname(h.a) + " and " + pname(h.b) + " are pinned together at two spots: they can't turn, and the pins fight. Take one off, or weld them.";
+            } else if (h.pin != g.pin) {
+                m.text = pname(h.a) + " and " + pname(h.b) + " are pinned and slide in each other: the pin stops the slide. Take one off.";
+            } else {
+                m.text = pname(h.a) + " slides in " + pname(h.b) + " on two tracks: unless they run exactly together they fight. Take one off.";
+            }
+            out.push_back(m);
+        }
+    // 4. moving parts drawn into other parts they aren't joined to (they push apart and shake from the start)
+    auto plain = [](const BodyDef& b) { return b.carves.empty() && !b.hollow.on && b.mesh.v.empty() && !b.round && b.depthZn.empty() && b.tiltX == 0 && b.tiltY == 0; };
+    auto layersMeet = [](const std::string& x, const std::string& y) { for (char c : x) if (c >= 'A' && c <= 'C' && y.find(c) != std::string::npos) return true; return false; };
+    std::set<std::pair<int, int>> joined;
+    for (auto& j : d.joints) {
+        auto ps = jointParts(j);
+        for (auto& u : ps) for (auto& v : ps) { int a = pieceOf(u), b = pieceOf(v); if (a >= 0 && b >= 0) joined.insert({a, b}); }
+    }
+    int rubs = 0;
+    for (int i = 0; i < n && rubs < 6; i++)
+        for (int k = i + 1; k < n && rubs < 6; k++) {
+            const BodyDef &A = d.bodies[i], &B = d.bodies[k];
+            if (piece[i] == piece[k] || (fixedPiece(piece[i]) && fixedPiece(piece[k]))) continue;
+            if (!solidOk(A) || !solidOk(B) || !plain(A) || !plain(B) || !layersMeet(A.layer, B.layer)) continue;
+            if (std::fabs(A.z - B.z) >= (A.thick + B.thick) / 2 - 0.05) continue;
+            if (joined.count({piece[i], piece[k]})) continue;
+            const auto oa = outlineOf(A), ob = outlineOf(B);
+            if (oa.size() < 3 || ob.size() < 3) continue;
+            double deep = 0;
+            for (auto& q : oa) if (mpInPoly(ob, q)) deep = std::max(deep, mpEdgeDist(ob, q));
+            for (auto& q : ob) if (mpInPoly(oa, q)) deep = std::max(deep, mpEdgeDist(oa, q));
+            if (deep < 0.3) continue;
+            MechProblem m; m.part = fixedPiece(piece[i]) ? k : i; m.serious = deep > 1;
+            char buf[32]; std::snprintf(buf, sizeof buf, "%.1f", deep);
+            m.text = name(i) + " and " + name(k) + " are drawn " + buf + " mm into each other: they push apart and shake. Move one, thin one, or put one on layer none.";
+            out.push_back(m); rubs++;
+        }
+    return out;
+}
+
 std::vector<std::string> jointParts(const JointDef& j) {
     std::vector<std::string> r;
     for (const std::string* id : {&j.a, &j.b}) if (!id->empty() && *id != "world") r.push_back(*id);

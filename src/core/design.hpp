@@ -796,6 +796,12 @@ int splitEdge(BodyDef& b, int edge);                             // add a vertex
 // welded to); unweld takes one part out of its piece. weldJointsToTags turns the weld joints older blueprints used
 // into tags (a part welded to the ground becomes fixed).
 void weldParts(Design& d, const std::string& a, const std::string& b);
+// (0.9.38, the owner's: "tell me why a mechanism is unstable") a check of how the parts are joined, done on the drawing
+// alone: loose moving parts, parts held twice (pinned at two spots, pinned and sliding in the same part), pins outside
+// their parts, track riders off their slot, a frame part riding a moving part's track, moving parts drawn into each
+// other. Plain words; part/joint name what to select (-1: none)
+struct MechProblem { std::string text; int part = -1, joint = -1; bool serious = false; };
+std::vector<MechProblem> mechanismProblems(const Design& d);
 // Every part a joint holds (a pin: a, b and its further parts; "world" left out)
 std::vector<std::string> jointParts(const JointDef& j);
 // A part is gone: joints on it go, except a pin that still holds two or more parts, which just lets it go

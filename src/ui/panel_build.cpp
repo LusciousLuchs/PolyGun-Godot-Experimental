@@ -852,6 +852,23 @@ static void motionSection(BodyDef& b) {
         ImGui::PopID();
     }
     if (b.fixed) { ImGui::TextDisabled(ICON_FA_LOCK "  Fixed: part of the frame, it doesn't move."); any = true; }
+    // (0.9.38, the owner's: "tell me why it's unstable") problems with how this piece is joined, from the drawing
+    {
+        auto probs = mechanismProblems(D);
+        int shown = 0;
+        for (auto& pr : probs) {
+            bool mineP = pr.part >= 0 && std::find(piece.begin(), piece.end(), pr.part) != piece.end();
+            if (!mineP && pr.joint >= 0 && pr.joint < (int)D.joints.size()) for (auto& id : jointParts(D.joints[pr.joint])) if (ours(id)) mineP = true;
+            if (!mineP) continue;
+            ImGui::PushID(9000 + shown++);
+            ImGui::PushStyleColor(ImGuiCol_Text, pr.serious ? ImVec4(1.f, 0.45f, 0.35f, 1) : ImVec4(1.f, 0.72f, 0.3f, 1));
+            ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION "  %s", pr.text.c_str());
+            ImGui::PopStyleColor();
+            if (pr.joint >= 0 && ImGui::SmallButton("Pick that joint")) A.sel = {2, pr.joint, -1};
+            else if (pr.joint < 0 && pr.part >= 0 && D.bodies[pr.part].id != b.id && ImGui::SmallButton("Pick that part")) A.sel = {1, pr.part, -1};
+            ImGui::PopID();
+        }
+    }
     if (!any) ImGui::TextDisabled("Loose: nothing holds it yet (it will fall on the bench).");
     // set it up in a click
     float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
@@ -892,6 +909,40 @@ static void motionSection(BodyDef& b) {
     }
     if (tipHover()) ImGui::SetTooltip("It turns about a pin in %s (triggers, hammers, sears, levers). The pin starts at its middle: drag it.", hname.c_str());
     ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_LINK "  Pin it to...", {w2, 0})) ImGui::OpenPopup("pinto");
+    if (tipHover()) ImGui::SetTooltip("Pin it to another moving part, for linkages: a toggle's links, a lever on a bolt, a hammer strut.\nThe pin goes where the two overlap.");
+    if (ImGui::BeginPopup("pinto")) {
+        std::vector<std::pair<double, int>> cands;
+        for (int k = 0; k < (int)D.bodies.size(); k++) {
+            const BodyDef& o = D.bodies[k];
+            if (o.magazine || std::find(piece.begin(), piece.end(), k) != piece.end()) continue;
+            V2 oc = centroidOf(o);
+            cands.push_back({std::hypot(oc.x - c.x, oc.y - c.y), k});
+        }
+        std::sort(cands.begin(), cands.end());
+        if (cands.empty()) ImGui::TextDisabled("No other parts.");
+        for (auto& [dist, k] : cands) {
+            const BodyDef& o = D.bodies[k];
+            std::string lab = o.name + (o.fixed ? "  (frame)" : "");
+            if (ImGui::Selectable(lab.c_str())) {
+                // where they overlap: corners of each inside the other, else this part's middle
+                auto oa = outlineOf(b), ob = outlineOf(o);
+                double sx = 0, sy = 0; int nIn = 0;
+                for (auto& q : oa) if (sim::inPoly(q.x, q.y, ob)) { sx += q.x; sy += q.y; nIn++; }
+                for (auto& q : ob) if (sim::inPoly(q.x, q.y, oa)) { sx += q.x; sy += q.y; nIn++; }
+                V2 at = nIn ? V2{sx / nIn, sy / nIn} : c;
+                JointDef j; j.type = "pin"; j.a = b.id; j.b = o.id; j.p = {std::round(at.x * 2) / 2, std::round(at.y * 2) / 2};
+                unfix();
+                D.joints.push_back(j); A.sel = {2, (int)D.joints.size() - 1, -1};
+                A.nextLabel = b.name + " pinned to " + o.name;
+                commit();
+                toast(b.name + " turns on a pin in " + o.name + (nIn ? std::string(", where they overlap.") : std::string(". They don't overlap: drag the pin's dot onto both.")));
+                ImGui::EndPopup();
+                return;
+            }
+        }
+        ImGui::EndPopup();
+    }
     if (ImGui::Button(ICON_FA_WAVE_SQUARE "  Springs back", {w2, 0})) {
         JointDef j; j.type = "spring"; j.a = b.id; j.b = hid;
         j.pa = {x0, c.y}; j.pb = {x0 - 15, c.y};
@@ -1832,6 +1883,14 @@ static void inspectJoint(JointDef& j) {
     ImGui::TextUnformatted(JT_LABEL(j.type));
     ImGui::PopFont();
     muted("%s", jointDesc(j).c_str());
+    {   // (0.9.38) what the mechanism check says about this joint
+        int ji = (int)(&j - D.joints.data());
+        for (auto& pr : mechanismProblems(D)) if (pr.joint == ji) {
+            ImGui::PushStyleColor(ImGuiCol_Text, pr.serious ? ImVec4(1.f, 0.45f, 0.35f, 1) : ImVec4(1.f, 0.72f, 0.3f, 1));
+            ImGui::TextWrapped(ICON_FA_TRIANGLE_EXCLAMATION "  %s", pr.text.c_str());
+            ImGui::PopStyleColor();
+        }
+    }
     ImGui::Dummy({0, 2 * S()});
     if (j.type == "pin") {
         pBody("Part", j.a, false); pBody("Joined to", j.b, true);

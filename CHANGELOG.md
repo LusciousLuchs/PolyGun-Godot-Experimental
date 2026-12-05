@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.38-alpha
+
+- **The editor tells you what's wrong with a mechanism.** A part's *How it moves* section (and a joint's panel) now warns, in plain words, when a moving part has nothing holding it, two parts are pinned together twice, a pin and a slot fight, a pin sits outside its part, a slot doesn't start where its part is, the frame rides a moving part's slot, or moving parts are drawn into each other. Each warning has a button to pick the joint or part.
+- **Pin it to...**: a new button in *How it moves* pins the part to any other part, moving ones too, for linkages like toggles and levers. The pin goes where the two overlap.
+- **Hover a joint's dot** to see which parts it holds.
+
 ## 0.9.37-alpha
 
 - **Pins hold as many parts as you like.** Click with the Pin tool and every part under the mouse goes on one pin. The pin's panel adds or removes parts. Deleting a part keeps the pin on the rest.
