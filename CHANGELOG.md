@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.37-alpha
+
+- **Pins hold as many parts as you like.** Click with the Pin tool and every part under the mouse goes on one pin. The pin's panel adds or removes parts. Deleting a part keeps the pin on the rest.
+- **Tracks slide the right part.** The Track tool picks the part that can move, not the frame drawn over it. Before, a bolt under the frame could get a track that let it slide only a few millimetres. Older tracks set up that way get a warning and a button to fix them.
+
 ## 0.9.36-alpha
 
 - **Smoother feeding:** a round no longer gets flung out of the action, spinning, when the next round pops up under it. That's what made rounds jump around on the bench.
