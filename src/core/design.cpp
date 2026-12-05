@@ -1366,6 +1366,7 @@ std::string designToJson(const Design& d, bool pretty) {
             if (b.gen.on && b.gen.byHand) jb["magazine"]["gen"]["byHand"] = true;
         }
         if (b.tiltX != 0 || b.tiltY != 0) jb["tilt"] = {b.tiltX, b.tiltY};
+        if (b.rotZ != 0) jb["rotZ"] = b.rotZ;
         if (b.rail.on) jb["rail"] = {{"a", {b.rail.a.x, b.rail.a.y}}, {"b", {b.rail.b.x, b.rail.b.y}}, {"face", b.rail.face}, {"base", b.rail.base}};
         if (!b.mounts.empty()) {
             json ms = json::array();
@@ -1740,6 +1741,7 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             b.barrel.muzzleEnd = opt<int>(jr, "muzzleEnd", 1) < 0 ? -1 : 1;
         }
         if (jb.contains("tilt") && jb["tilt"].is_array() && jb["tilt"].size() >= 2) { b.tiltX = jb["tilt"][0].get<double>(); b.tiltY = jb["tilt"][1].get<double>(); }
+        if (jb.contains("rotZ") && jb["rotZ"].is_number()) b.rotZ = jb["rotZ"].get<double>();
         if (jb.contains("magazine") && jb["magazine"].is_object()) {
             auto& m = jb["magazine"];
             b.magazine = true; b.magCap = opt<int>(m, "cap", 10);

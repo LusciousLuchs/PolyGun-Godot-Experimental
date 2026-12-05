@@ -176,6 +176,8 @@ struct BodyDef {
     std::vector<MountDef> mounts;        // attachment points on it (the Mount tool)
     double tiltX = 0, tiltY = 0;         // degrees: leaned out of the side view about the part's middle (X: about the
                                          // gun's length, + top toward you; Y: about the upright, + front toward you)
+    double rotZ = 0;                     // (0.9.39) degrees it has been turned in the side view, so the panel can show an absolute
+                                         // X / Y / Z rotation; the outline itself carries the turn (JSON rotZ only when set)
     double smooth = 0;                   // 0..1: rounds the front and back edges (grips, dehorned slides). Looks only.
     // slides across the gun (0.9.35): the whole welded piece can move sideways between these, in mm from where it's
     // drawn (both 0: it can't), with a spring pushing it back to where it's drawn (N/mm, 0: none)

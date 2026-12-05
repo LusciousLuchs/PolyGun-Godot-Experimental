@@ -8,6 +8,11 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.39-alpha
+
+- **Rotation is now absolute, at any angle.** A part's panel has one *Rotation* block with X, Y and Z angles. Type an angle, drag it, or step it by 15 or 90 degrees. *Back to 0, 0, 0* puts it straight. The old Tilt fields and their 85-degree limit are gone. A part leaned 90 degrees or more now has working physics.
+- The rotation rings are labelled X, Y and Z.
+
 ## 0.9.38-alpha
 
 - **The editor tells you what's wrong with a mechanism.** A part's *How it moves* section (and a joint's panel) now warns, in plain words, when a moving part has nothing holding it, two parts are pinned together twice, a pin and a slot fight, a pin sits outside its part, a slot doesn't start where its part is, the frame rides a moving part's slot, or moving parts are drawn into each other. Each warning has a button to pick the joint or part.

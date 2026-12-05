@@ -1444,29 +1444,46 @@ static void inspectPart(BodyDef& b) {
                 for (int k : weldedWith(D, D.bodyIndex(b.id))) moveBody(k, dx, dy);
             }
         }
-        if (all) {   // turn it: in the side view (Z, the whole welded piece about this part's middle), or lean it out of it (X, Y)
-            prop("Turn (Z)", "Turns it in the side view, about its middle (a welded piece turns together).\nWhat's attached to it (pins, slots, hands) turns with it.");
-            float w4 = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4;
-            double turn = 0;
-            if (ImGui::Button("-90##rz", {w4, 0})) turn = -90;
-            ImGui::SameLine(); if (ImGui::Button("-15##rz", {w4, 0})) turn = -15;
-            ImGui::SameLine(); if (ImGui::Button("+15##rz", {w4, 0})) turn = 15;
-            ImGui::SameLine(); if (ImGui::Button("+90##rz", {w4, 0})) turn = 90;
-            static double typed = 5;
-            pNum("By##rz", typed, 0.5, "%.1f\xc2\xb0");
-            ImGui::SameLine();
-            if (ImGui::Button("Turn##rz")) turn = typed;
-            if (turn != 0) {
-                int me = D.bodyIndex(b.id);
-                V2 c = centroidOf(b);
+        if (all) {
+            // (0.9.39, the owner's: "parts need an absolute system for rotation") one Rotation block: X, Y and Z as absolute
+            // angles, any value (the old Tilt was capped at 85 degrees). Typing sets the angle; the buttons step it.
+            // Z turns the whole welded piece about this part's middle, with what's attached; X and Y lean this part about its middle.
+            ImGui::SeparatorText("Rotation");
+            int me = D.bodyIndex(b.id);
+            V2 c = centroidOf(b);
+            auto setZ = [&](double want) {
+                double turn = std::remainder(want - b.rotZ, 360.0);
+                if (std::fabs(turn) < 1e-9) return;
                 for (int k : weldedWith(D, me)) rotateBody(k, c, -turn);   // (+ is anticlockwise as you look at it: y is down)
                 editedAny = true;
+            };
+            auto row = [&](const char* label, const char* id, double cur, const char* tip, auto&& set) {
+                prop(label, tip);
+                float bw = ImGui::GetFrameHeight() * 1.9f, sp = ImGui::GetStyle().ItemSpacing.x;
+                float fw = ImGui::GetContentRegionAvail().x - 4 * (bw + sp);
+                double v = cur;
+                ImGui::PushID(id);
+                ImGui::SetNextItemWidth(std::max(40.f, fw));
+                if (ImGui::DragScalar("##v", ImGuiDataType_Double, &v, 0.5f, nullptr, nullptr, "%.1f\xc2\xb0")) set(std::remainder(v, 360.0));
+                if (ImGui::IsItemDeactivatedAfterEdit()) editedAny = true;
+                const double steps[4] = {-90, -15, 15, 90};
+                const char* names[4] = {"-90", "-15", "+15", "+90"};
+                for (int k = 0; k < 4; k++) {
+                    ImGui::SameLine();
+                    if (ImGui::Button(names[k], {bw, 0})) { set(std::remainder(cur + steps[k], 360.0)); editedAny = true; }
+                }
+                ImGui::PopID();
+            };
+            row("Z (in the side view)", "rz", b.rotZ, "Turns it in the side view about its middle. The welded piece and what's attached to it (pins, slots, hands) turn with it.\nAny angle: type it, drag it, or step it.",
+                [&](double v) { setZ(v); });
+            row("X (about the length)", "rx", b.tiltX, "Leans it about the gun's length, out of the side view: + tips its top toward you. Any angle: 90 lays it flat across the gun.",
+                [&](double v) { b.tiltX = v; });
+            row("Y (about the upright)", "ry", b.tiltY, "Swings it about the upright, out of the side view: + brings its front toward you. Any angle: 90 points it straight across the gun.",
+                [&](double v) { b.tiltY = v; });
+            if (b.rotZ != 0 || carve::tilted(b)) {
+                if (ImGui::Button("Back to 0, 0, 0", {-1, 0})) { b.tiltX = b.tiltY = 0; setZ(0); editedAny = true; }
             }
-            bool was = carve::tilted(b);
-            pNum("Tilt X", b.tiltX, 1, "%.1f\xc2\xb0", "Leans it about the gun's length (X), out of the side view: + tips its top toward you.");
-            pNum("Tilt Y", b.tiltY, 1, "%.1f\xc2\xb0", "Swings it about the upright (Y), out of the side view: + brings its front toward you.");
-            b.tiltX = std::clamp(b.tiltX, -85.0, 85.0); b.tiltY = std::clamp(b.tiltY, -85.0, 85.0);
-            if (carve::tilted(b) || was) muted("Tilted parts collide by their tilted shape, sliced through the depth. Their cuts show but don't collide yet. Corners are edited as drawn, before the tilt.");
+            if (carve::tilted(b)) muted("Leaned parts collide by their turned shape. Their cuts show but don't collide yet. Corners are edited as drawn, before the lean.");
         }
         {   // copy, and keep for other guns
             float w2c = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;

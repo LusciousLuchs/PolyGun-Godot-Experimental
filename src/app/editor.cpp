@@ -103,7 +103,7 @@ void partRingsSetup() {
     V2 c = centroidOf(A.design.bodies[i]);
     gPartR.c = W3(c, bodyZ(i));
     gPartR.ax[0] = {1, 0, 0}; gPartR.ax[1] = {0, 1, 0}; gPartR.ax[2] = {0, 0, 1};
-    gPartR.label[0] = "Lean X "; gPartR.label[1] = "Lean Y "; gPartR.label[2] = "Turn ";
+    gPartR.label[0] = "X "; gPartR.label[1] = "Y "; gPartR.label[2] = "Z ";
     ringsFit(gPartR, [](Vector3 w) { return toScreen(w); }, 65);
 }
 void partRingsApply(int axis, double deg) {
@@ -356,6 +356,7 @@ void partRingsDraw() {
 
 void rotateBody(int i, V2 c, double deg) {
     BodyDef& d = A.design.bodies[i];
+    d.rotZ = std::remainder(d.rotZ - deg, 360.0);   // (0.9.39) shown as its absolute Z: + anticlockwise as you look at it
     turnRoundAxis(d, deg);   // (a round part's axis turns with it: else it's spun about the old line, an hourglass)
     double a = deg * 3.14159265358979 / 180, cs = std::cos(a), sn = std::sin(a);
     auto rot = [&](V2& p) { double x = p.x - c.x, y = p.y - c.y; p = {c.x + x * cs - y * sn, c.y + x * sn + y * cs}; };

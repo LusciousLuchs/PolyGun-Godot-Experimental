@@ -258,7 +258,19 @@ std::vector<std::vector<V2>> tiltSection(const BodyDef& b, double z) {
     double t = std::max(0.5, b.thick) / 2, qz = z - b.z;
     // R^T rows: part.x = R[0][0] qx + R[1][0] qy + R[2][0] qz, part.y = R[0][1] qx + R[1][1] qy + R[2][1] qz, part.z = R[0][2] ...
     double m00 = R[0][0], m01 = R[1][0], m10 = R[0][1], m11 = R[1][1], det = m00 * m11 - m01 * m10;
-    if (std::fabs(det) < 0.02) return {};   // edge on: too thin a sliver to stand for anything
+    if (std::fabs(det) < 0.25) {
+        // (0.9.39) nearly edge on (leaned toward 90 degrees or past it): the old way divides by almost nothing, so the
+        // part had no physics past 85 and the lean was capped there. Slice the turned solid itself instead.
+        BodyDef f = b;
+        f.tiltX = f.tiltY = 0; f.mesh = MeshDef{};
+        meshFromPart(f);
+        for (auto& p : f.mesh.v) {
+            double q[3] = {p.x - c.x, p.y - c.y, p.z - b.z}, r[3];
+            for (int i = 0; i < 3; i++) r[i] = R[i][0] * q[0] + R[i][1] * q[1] + R[i][2] * q[2];
+            p = {c.x + r[0], c.y + r[1], b.z + r[2]};
+        }
+        return meshSection(f.mesh, z);
+    }
     std::vector<V2> poly;
     for (auto& p : outlineOf(b)) {
         double px = p.x - c.x - R[2][0] * qz, py = p.y - c.y - R[2][1] * qz;
