@@ -510,6 +510,10 @@ void finishTrack() {
         JointDef j; j.type = "track"; j.a = A.draftA; j.p = A.draftF; j.path = A.draft; j.b = "world";
         int h = trackHolderAt(A.draft[0]);
         if (h >= 0) j.b = A.design.bodies[h].id;
+        // the frame picked as the slider and a moving part as the track: the moving part is the one that slides along
+        // the drawn path (the other way round it only moves backwards along it)
+        int ia = A.design.bodyIndex(j.a);
+        if (ia >= 0 && h >= 0 && A.design.bodies[ia].fixed && !A.design.bodies[h].fixed) std::swap(j.a, j.b);
         A.design.joints.push_back(j);
         A.sel = {2, (int)A.design.joints.size() - 1, -1};
         commit();
@@ -812,7 +816,10 @@ void buildInput(bool overUI) {
             if (!A.draftHasF) {
                 auto hits = bodiesUnderMouse();
                 if (hits.empty()) { toast("Click on the part that should slide."); return; }
-                int ri = hits[0].body;  // a selected part wins, so a part hidden under another can still be picked
+                // a selected part wins, so a part hidden under another can still be picked; else the first part that can
+                // move (0.9.37: a frame drawn over a bolt was taken as the slider, the bolt then only went 5 mm back)
+                int ri = hits[0].body;
+                for (auto& h : hits) if (!A.design.bodies[h.body].fixed) { ri = h.body; break; }
                 for (auto& h : hits) if (A.sel.kind == 1 && h.body == A.sel.idx) ri = h.body;
                 A.draftHasF = true; A.draftF = w; A.draftA = A.design.bodies[ri].id; A.drafting = true;
                 A.draft = {w};

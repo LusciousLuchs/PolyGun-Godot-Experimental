@@ -16,6 +16,13 @@ Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the t
 - **Muzzle loaders** (see also *Muzzle loaders with lead balls* below): powder, wad and ball loaded from the muzzle, rammed down with a ramrod (a drawn part or a hand animation); ignition by flintlock, percussion cap or matchlock (pan, frizzen, nipple); loose powder charge as a setting with real effect; slow reloading on the range.
 - **Tutorials for working weapon systems**: blowback, short recoil, long recoil, bolt action, gas operated, gas operated with a rotating bolt.
 - **A more advanced 3D cartridge designer** (not replacing the 2D one) for making new round types. Also in the ammunition list below.
+- [x] **Pins that hold any number of parts** (0.9.37).
+- **A better way to make moving parts in the editor** (the owner's, after a toggle-lock lever action was unstable; the owner wants all five):
+  1. Joints as real handles in the view: drag a pin's pivot, a slot's ends; hover shows what it holds.
+  2. Try it while building: a wiggle mode in the designer, drag any moving part and it moves as its joints allow, no bench.
+  3. A *How it moves* picker per part, including "turns on a pin on another moving part" (linkages), that sets up the joints.
+  4. Mechanism helpers: ready-made toggles (two links, three pins), levers, cams to drop in and reshape.
+  5. Tell the player why a mechanism is unstable: parts fighting (a pin and a track disagree), a link pinned twice, nothing stopping a part, parts rubbing that should be clear.
 
 ## A futuristic / cyberpunk career (the owner's idea; the Neon career, started 0.9.22: separate careers, the owner's choice)
 

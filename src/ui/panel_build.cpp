@@ -1886,6 +1886,17 @@ static void inspectJoint(JointDef& j) {
     }
     if (j.type == "track") {
         pBody("Rider", j.a, true); pBody("Track is in", j.b, true);
+        {   // (0.9.37) a frame part riding in a moving part's track: the moving part goes the opposite way along the path
+            int ia = D.bodyIndex(j.a), ib = D.bodyIndex(j.b);
+            if (ia >= 0 && ib >= 0 && D.bodies[ia].fixed && !D.bodies[ib].fixed) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.3f, 1));
+                ImGui::TextWrapped("The rider is part of the frame, so %s moves the opposite way along this path from how it's drawn.",
+                                   bname(j.b).c_str());
+                ImGui::PopStyleColor();
+                if (ImGui::Button(ICON_FA_ARROWS_ROTATE "  Make the moving part the rider", {-1, 0})) { std::swap(j.a, j.b); editedAny = true; }
+                if (tipHover()) ImGui::SetTooltip("%s then slides along the path as drawn.", bname(j.b).c_str());
+            }
+        }
         pCheck("No turning", j.lockRot, "The rider keeps its angle, like a slide on a straight rail.");
         muted("%d points. The ends are hard stops.", (int)j.path.size());
         // (0.9.9, the owner's: tracks went off true while being dragged) exact: straighten it, its length, each point
