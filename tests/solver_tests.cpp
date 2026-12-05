@@ -4475,6 +4475,47 @@ static void roundOverCut() {
     auto cut = [&](V2 q) { for (auto& cv : S[S.size() / 2].cav) if (inPoly(cv, q)) return true; return false; };
     CHECK(cut({99, 1}) && cut({97, 3}), "the corner outside the 20 mm circle is cut away");
     CHECK(!cut({90, 10}) && !cut({95, 15}) && !cut({99.5, 19}), "inside the circle stays solid: the edge is rounded over");
+    // (0.9.37, the owner's: "this cut doesn't work properly": teeth and slivers along the rounded edge) the display cuts
+    // it as one solid: the volume taken is the cove's, and no slivers are left on the part
+    {
+        using csg::P3;
+        auto box = [](P3 lo, P3 hi) {
+            std::vector<csg::Poly> o;
+            auto q = [&](P3 a, P3 b, P3 c, P3 d) { o.push_back(csg::makePoly({{a, {}}, {b, {}}, {c, {}}, {d, {}}})); };
+            q({lo.x, lo.y, lo.z}, {lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, lo.y, lo.z});
+            q({lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z});
+            q({lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {lo.x, lo.y, hi.z});
+            q({lo.x, hi.y, lo.z}, {lo.x, hi.y, hi.z}, {hi.x, hi.y, hi.z}, {hi.x, hi.y, lo.z});
+            q({lo.x, lo.y, lo.z}, {lo.x, lo.y, hi.z}, {lo.x, hi.y, hi.z}, {lo.x, hi.y, lo.z});
+            q({hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {hi.x, lo.y, hi.z});
+            return o;
+        };
+        auto vol = [](const std::vector<csg::Poly>& ps) {
+            double v = 0;
+            for (auto& p : ps) for (size_t i = 1; i + 1 < p.v.size(); i++) v += csg::dot(p.v[0].p, csg::cross(p.v[i].p, p.v[i + 1].p)) / 6;
+            return v;
+        };
+        auto slivers = [](const std::vector<csg::Poly>& ps) {
+            int n = 0;
+            for (auto& p : ps) {
+                double a = 0;
+                for (size_t i = 1; i + 1 < p.v.size(); i++) { auto c = csg::cross(p.v[i].p - p.v[0].p, p.v[i + 1].p - p.v[0].p); a += std::sqrt(csg::dot(c, c)) / 2; }
+                if (a < 1e-4) n++;
+            }
+            return n;
+        };
+        auto solid = box({0, 0, -10}, {100, 40, 10});
+        auto one = csg::subtract(solid, carve::cutPolys(c, b));
+        std::vector<csg::Poly> wedges;
+        for (auto& pr : carve::prisms(c, b)) { auto w = carve::prismPolys(pr, c); wedges.insert(wedges.end(), w.begin(), w.end()); }
+        auto old = solid;
+        for (auto& pr : carve::prisms(c, b)) old = csg::subtract(old, carve::prismPolys(pr, c));
+        std::printf("  (faces left on the part: one solid %zu, as wedges %zu)\n", one.size(), old.size());
+        double taken = vol(solid) - vol(one), want = (400 - 3.14159265 * 100) * 20;
+        std::printf("  (display: %.1f mm3 taken, a true cove %.1f; slivers %d, cut as wedges %d)\n", taken, want, slivers(one), slivers(old));
+        CHECK(std::fabs(taken - want) < want * 0.05, "the display takes the cove's volume");
+        CHECK(slivers(one) == 0, "no slivers left along the rounded edge");
+    }
 }
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)

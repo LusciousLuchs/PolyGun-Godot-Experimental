@@ -88,18 +88,14 @@ std::vector<Prism> prisms(const CarveDef& c, const BodyDef& b) {
     return out;
 }
 
-std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c) {
+std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c, bool fanCaps) {
     P3 u, v, d;
     frame(c, u, v, d);
     size_t n = p.lo.size();
-    P3 mid{0, 0, 0};
-    for (size_t i = 0; i < n; i++) mid = mid + (p.lo[i] + p.hi[i]) * (0.5 / n);
     std::vector<csg::Poly> out;
-    auto add = [&](std::vector<csg::Vert> vs) {
+    auto add = [&](std::vector<csg::Vert> vs, P3 want) {   // faced along `want` (outward)
         csg::Poly q = csg::makePoly(vs);
-        P3 cc{0, 0, 0};
-        for (auto& x : q.v) cc = cc + x.p * (1.0 / q.v.size());
-        if (dot(q.pn, cc - mid) < 0) {  // face it outward
+        if (dot(q.pn, want) < 0) {
             std::reverse(vs.begin(), vs.end());
             q = csg::makePoly(vs);
         }
@@ -107,17 +103,24 @@ std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c) {
     };
     std::vector<csg::Vert> lo, hi;
     for (size_t i = 0; i < n; i++) { lo.push_back({p.lo[i], d * -1}); hi.push_back({p.hi[i], d}); }
-    add(lo); add(hi);
-    // side walls: smooth where the outline turns only a little (round cutters), flat across corners
+    if (fanCaps)   // a concave outline that is star-shaped from its first corner (the cove): the ends as fans from it
+        for (size_t i = 1; i + 1 < n; i++) { add({lo[0], lo[i], lo[i + 1]}, d * -1); add({hi[0], hi[i], hi[i + 1]}, d); }
+    else { add(lo, d * -1); add(hi, d); }
+    // side walls: outward from the outline's winding in the cutter's own plane (0.9.37: the old test against the middle
+    // point turned a concave cove's arc walls inward), smooth where the outline turns only a little (round cutters),
+    // flat across corners
+    double area2 = 0;
+    for (size_t i = 0; i < n; i++) {
+        const P3 &a = p.lo[i], &b = p.lo[(i + 1) % n];
+        area2 += dot(a, u) * dot(b, v) - dot(b, u) * dot(a, v);
+    }
     std::vector<P3> fn(n);
     for (size_t i = 0; i < n; i++) {
         P3 e = p.lo[(i + 1) % n] - p.lo[i];
-        P3 nn = unit(cross(e, d));
-        P3 em = (p.lo[i] + p.lo[(i + 1) % n]) * 0.5;
-        P3 cl{0, 0, 0};
-        for (auto& x : p.lo) cl = cl + x * (1.0 / n);
-        if (dot(nn, em - cl) < 0) nn = nn * -1;
-        fn[i] = nn;
+        double eu = dot(e, u), ev = dot(e, v);
+        P3 nn = u * ev - v * eu;   // right of the edge: outward when the outline runs counter-clockwise
+        if (area2 < 0) nn = nn * -1;
+        fn[i] = unit(nn);
     }
     auto vn = [&](size_t edge, size_t vert) {
         size_t other = vert == edge ? (edge + n - 1) % n : (edge + 1) % n;  // the wall on the other side of that corner
@@ -127,9 +130,15 @@ std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c) {
     };
     for (size_t i = 0; i < n; i++) {
         size_t j = (i + 1) % n;
-        add({{p.lo[i], vn(i, i)}, {p.lo[j], vn(i, j)}, {p.hi[j], vn(i, j)}, {p.hi[i], vn(i, i)}});
+        add({{p.lo[i], vn(i, i)}, {p.lo[j], vn(i, j)}, {p.hi[j], vn(i, j)}, {p.hi[i], vn(i, i)}}, fn[i]);
     }
     return out;
+}
+
+std::vector<csg::Poly> cutPolys(const CarveDef& c, const BodyDef& b) {
+    // (0.9.37) a cove is cut as one solid: cutting it as fanned wedges one after another left slivers and teeth along
+    // the rounded edge where the wedges' shared faces met the part
+    return prismPolys(prism(c, b), c, c.shape == "cove");
 }
 
 static std::vector<V2> hull2(std::vector<V2> p) {

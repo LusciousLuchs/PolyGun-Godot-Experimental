@@ -12,6 +12,7 @@ The version is set in one place, at the top of `CMakeLists.txt`.
 
 - **Pins hold as many parts as you like.** Click with the Pin tool and every part under the mouse goes on one pin. The pin's panel adds or removes parts. Deleting a part keeps the pin on the rest.
 - **Tracks slide the right part.** The Track tool picks the part that can move, not the frame drawn over it. Before, a bolt under the frame could get a track that let it slide only a few millimetres. Older tracks set up that way get a warning and a button to fix them.
+- **Round-over cuts are clean.** They used to leave jagged teeth and slivers along the rounded edge.
 
 ## 0.9.36-alpha
 

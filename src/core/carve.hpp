@@ -25,7 +25,9 @@ struct Prism { std::vector<P3> lo, hi; };
 Prism prism(const CarveDef& c, const BodyDef& b);
 std::vector<Prism> prisms(const CarveDef& c, const BodyDef& b);   // convex pieces (a cove: wedges)
 // Its outward-facing polygons (with smooth normals round curves), for csg::subtract.
-std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c);
+std::vector<csg::Poly> prismPolys(const Prism& p, const CarveDef& c, bool fanCaps = false);
+// the display's cutter for a carve: one closed solid (a cove too)
+std::vector<csg::Poly> cutPolys(const CarveDef& c, const BodyDef& b);
 // Where the cutter crosses the side-view plane at depth z: a convex polygon (design mm), or empty.
 std::vector<V2> section(const Prism& p, double z);
 

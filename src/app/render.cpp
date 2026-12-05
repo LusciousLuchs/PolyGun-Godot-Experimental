@@ -257,7 +257,7 @@ static std::vector<std::vector<csg::Poly>> partCutters(const BodyDef& d, V2 c) {
     }
     for (auto& cv : cuts) {
         std::vector<csg::Poly> ps;
-        for (auto& pr : carve::prisms(cv, d)) for (auto& q : carve::prismPolys(pr, cv)) {
+        for (auto& q : carve::cutPolys(cv, d)) {
             std::vector<csg::Vert> vs;
             for (auto it = q.v.rbegin(); it != q.v.rend(); ++it)  // mirroring y turns the winding round
                 vs.push_back({{it->p.x - c.x, -(it->p.y - c.y), it->p.z - d.z}, {it->n.x, -it->n.y, it->n.z}});
@@ -358,7 +358,7 @@ static void rememberCut(const std::string& id, const std::string& base, const st
 // everything it was made from; the file holds that whole description too, so a hash collision is never taken for it.
 // Opening a gun reads its parts back instead of cutting every hole again. Kept under 300 MB, oldest used first out.
 namespace meshdisk {
-static const char* VERSION = "cut1";   // (bump when cutting itself changes: older files are then never matched)
+static const char* VERSION = "cut2";   // (bump when cutting itself changes: older files are then never matched)
 std::string folder() { return appFolder() + "/MeshCache"; }
 std::string fileFor(const std::string& key) {
     unsigned long long h = 1469598103934665603ULL;
