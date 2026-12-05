@@ -504,7 +504,7 @@ static bool combineSection(BodyDef& b) {
                 std::string me = b.id, oid = o.id, oname = o.name;
                 if (!keepOther) {
                     D.bodies.erase(D.bodies.begin() + oi);
-                    D.joints.erase(std::remove_if(D.joints.begin(), D.joints.end(), [&](const JointDef& j) { return j.a == oid || j.b == oid || j.rel == oid; }), D.joints.end());
+                    dropPartJoints(D, oid);
                     for (HandHold* h : {&D.pose.firing, &D.pose.support, &D.pose.butt}) if (h->part == oid) h->part = me;
                 }
                 A.sel = {1, D.bodyIndex(me), -1}; A.selVs.clear(); A.selCarve = -1;
@@ -1833,7 +1833,38 @@ static void inspectJoint(JointDef& j) {
     ImGui::PopFont();
     muted("%s", jointDesc(j).c_str());
     ImGui::Dummy({0, 2 * S()});
-    if (j.type == "pin") { pBody("Part", j.a, false); pBody("Joined to", j.b, true); }
+    if (j.type == "pin") {
+        pBody("Part", j.a, false); pBody("Joined to", j.b, true);
+        // (0.9.37, the owner's: "a pin can pin two or more pieces as needed") further parts on the same pin
+        for (size_t k = 0; k < j.more.size(); k++) {
+            ImGui::PushID((int)k + 7100);
+            std::string lab = "Also " + std::to_string(k + 1);
+            prop(lab.c_str());
+            float w = ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x;
+            ImGui::SetNextItemWidth(w);
+            if (bodyCombo("##more", j.more[k], false)) editedAny = true;
+            ImGui::SameLine();
+            if (ImGui::Button(ICON_FA_XMARK, {ImGui::GetFrameHeight(), 0})) { j.more.erase(j.more.begin() + k); editedAny = true; ImGui::PopID(); break; }
+            if (tipHover()) ImGui::SetTooltip("Take this part off the pin.");
+            ImGui::PopID();
+        }
+        if (ImGui::Button(ICON_FA_PLUS "  Add a part to this pin", {-1, 0})) {
+            // the nearest part over the pin's spot not already on it, else any part not on it
+            std::string pick;
+            auto on = jointParts(j);
+            for (auto& o : D.bodies) {
+                if (std::find(on.begin(), on.end(), o.id) != on.end() || o.magazine) continue;
+                if (pick.empty()) pick = o.id;
+                bool in = false;
+                for (size_t a = 0, b = o.pts.size() - 1; a < o.pts.size(); b = a++)
+                    if ((o.pts[a].y > j.p.y) != (o.pts[b].y > j.p.y) &&
+                        j.p.x < (o.pts[b].x - o.pts[a].x) * (j.p.y - o.pts[a].y) / (o.pts[b].y - o.pts[a].y) + o.pts[a].x) in = !in;
+                if (in) { pick = o.id; break; }
+            }
+            if (!pick.empty()) { j.more.push_back(pick); editedAny = true; }
+        }
+        if (tipHover()) ImGui::SetTooltip("Pins as many parts as you like: each turns on this same spot. Pick which in the row it adds.");
+    }
     if (j.type == "pin") {
         pNumU("Diameter", j.pinDia, 0.5, Q::Length, -1, "How thick the pin is drawn. The parts pivot about its centre either way.");
         j.pinDia = std::clamp(j.pinDia, 0.3, 40.0);
@@ -1845,7 +1876,7 @@ static void inspectJoint(JointDef& j) {
             if (autoLen) j.pinLen = 0;
             else {   // start from the length it has now
                 double z0 = 1e9, z1 = -1e9;
-                for (const std::string* id : {&j.a, &j.b}) { int bi = D.bodyIndex(*id); if (bi < 0) continue; const auto& o = D.bodies[bi]; z0 = std::min(z0, o.z - o.thick / 2); z1 = std::max(z1, o.z + o.thick / 2); }
+                for (const std::string& pid : jointParts(j)) for (const std::string* id : {&pid}) { int bi = D.bodyIndex(*id); if (bi < 0) continue; const auto& o = D.bodies[bi]; z0 = std::min(z0, o.z - o.thick / 2); z1 = std::max(z1, o.z + o.thick / 2); }
                 j.pinLen = z1 > z0 ? z1 - z0 : 10;
             }
             editedAny = true;

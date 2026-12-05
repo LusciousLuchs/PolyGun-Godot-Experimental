@@ -1023,6 +1023,24 @@ std::vector<int> weldedWith(const Design& d, int i) {
     for (int k = 0; k < (int)d.bodies.size(); k++) if (d.bodies[k].weld == d.bodies[i].weld) out.push_back(k);
     return out;
 }
+std::vector<std::string> jointParts(const JointDef& j) {
+    std::vector<std::string> r;
+    for (const std::string* id : {&j.a, &j.b}) if (!id->empty() && *id != "world") r.push_back(*id);
+    if (j.type == "pin") for (auto& m : j.more) if (!m.empty() && m != "world") r.push_back(m);
+    return r;
+}
+
+void dropPartJoints(Design& d, const std::string& id) {
+    for (auto& j : d.joints) {
+        if (j.type != "pin" || j.more.empty()) continue;
+        j.more.erase(std::remove(j.more.begin(), j.more.end(), id), j.more.end());
+        if (j.more.empty()) continue;
+        if (j.a == id) { j.a = j.more.front(); j.more.erase(j.more.begin()); }
+        else if (j.b == id) { j.b = j.more.front(); j.more.erase(j.more.begin()); }
+    }
+    d.joints.erase(std::remove_if(d.joints.begin(), d.joints.end(), [&](const JointDef& j) { return j.a == id || j.b == id || j.rel == id; }), d.joints.end());
+}
+
 void weldParts(Design& d, const std::string& a, const std::string& b) {
     int ia = d.bodyIndex(a), ib = d.bodyIndex(b);
     if (ia < 0 || ib < 0 || ia == ib) return;
@@ -1239,6 +1257,7 @@ std::string designToJson(const Design& d, bool pretty) {
         if (j.type == "pin" && j.pinHead != 0) jj["head"] = j.pinHead;
         if (j.type == "pin" && j.pinLen > 0) jj["len"] = j.pinLen;
         if (j.type == "pin" && !j.pinColor.empty()) jj["color"] = j.pinColor;
+        if (j.type == "pin" && !j.more.empty()) jj["more"] = j.more;
         if (j.type == "track" || j.type == "magwell") {
             jj["p"] = v2j(j.p);
             json p = json::array();
@@ -1666,6 +1685,8 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             j.pinHead = std::clamp(opt<int>(jj, "head", 0), 0, 4);
             j.pinLen = std::max(0.0, opt<double>(jj, "len", 0));
             j.pinColor = opt<std::string>(jj, "color", "");
+            if (jj.contains("more") && jj["more"].is_array())
+                for (auto& m : jj["more"]) if (m.is_string()) j.more.push_back(m.get<std::string>());
         }
         if (j.type == "spring") {
             j.springColor = opt<std::string>(jj, "color", "");

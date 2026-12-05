@@ -86,7 +86,7 @@ int insertKit(Design& D, const Design& kitIn, V2 at) {
         names.insert(b.name);
         D.bodies.push_back(b);
     }
-    for (auto j : kit.joints) { ren(j.a); ren(j.b); ren(j.guide); ren(j.rel); D.joints.push_back(j); }
+    for (auto j : kit.joints) { ren(j.a); ren(j.b); ren(j.guide); ren(j.rel); for (auto& m : j.more) ren(m); D.joints.push_back(j); }
     BreechDef br = kit.breech;
     ren(br.breech); ren(br.chamber); ren(br.striker);
     for (auto& c : br.more) { ren(c.breech); ren(c.chamber); }

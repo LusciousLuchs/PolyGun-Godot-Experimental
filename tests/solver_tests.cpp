@@ -1544,6 +1544,43 @@ static Design farChamber(double D) {
     d.breech.face.x += D; d.breech.muzzle.x += D; if (d.breech.strikerTip.x >= 99) d.breech.strikerTip.x += D;
     return d;
 }
+// (0.9.37, the owner's: "a pin can pin two or more pieces as needed") one pin through four parts
+static void multiPin() {
+    std::printf("One pin holds any number of parts\n");
+    auto plate = [](const char* id, double z, double len, bool fixed) {
+        BodyDef b; b.id = id; b.name = id; b.z = z; b.thick = 4; b.fixed = fixed;
+        b.pts = {{-10, -5}, {len, -5}, {len, 5}, {-10, 5}};
+        return b;
+    };
+    Design d;
+    d.bodies = {plate("frame", -6, 30, true), plate("l1", 0, 60, false), plate("l2", 6, 80, false), plate("l3", 12, 50, false)};
+    JointDef pj; pj.type = "pin"; pj.a = "l1"; pj.b = "frame"; pj.p = {0, 0}; pj.more = {"l2", "l3"};
+    d.joints = {pj};
+    Design rd;
+    CHECK(designFromJson(designToJson(d), rd) && rd.joints.size() == 1 && rd.joints[0].more.size() == 2 && rd.joints[0].more[1] == "l3",
+          "the further parts on a pin are saved");
+    std::string plain; { Design p2 = d; p2.joints[0].more.clear(); plain = designToJson(p2); }
+    CHECK(plain.find("\"more\"") == std::string::npos, "a two-part pin saves as before");
+    auto S = sim::build(d);
+    auto* l3 = S->find("l3");
+    S->hand = {true, l3, {0.04, 0}, {0.0, 0.05}};   // swing l3's end straight up
+    sim::run(*S, 0.6); S->hand.on = false; sim::run(*S, 0.3);   // (let go, settled)
+    V2 pivot{0, 0};
+    double worst = 0;
+    for (const char* id : {"l1", "l2", "l3"}) {
+        auto* b = S->find(id);
+        V2 w = wpt(*b, {pivot.x - b->x0, pivot.y - b->y0});
+        worst = std::max(worst, std::hypot(w.x, w.y) * 1000);
+    }
+    std::printf("  (l3 turned %.0f degrees, l1 %.0f; the pin spots at most %.2f mm apart)\n", S->find("l3")->a / sim::D2R, S->find("l1")->a / sim::D2R, worst);
+    CHECK(worst < 0.3, "every part stays on the pin's spot");
+    CHECK(S->find("l3")->a > 40 * sim::D2R, "a part on the pin turns about it");
+    // a part deleted: the pin keeps the rest
+    Design e = d; dropPartJoints(e, "l1");
+    CHECK(e.joints.size() == 1 && e.joints[0].a == "l2" && e.joints[0].more.size() == 1, "taking a part away keeps the pin on the others");
+    dropPartJoints(e, "l3"); dropPartJoints(e, "frame");
+    CHECK(e.joints.empty(), "down to one part, the pin goes");
+}
 static void feedTravel() {
     for (double D : {20.0, 30.0}) {
         Design d = farChamber(D);
@@ -4464,7 +4501,7 @@ int main() {
         else if (o == "cheats") cheatsTest();
         else if (o == "furniture") furnitureTest();
         else if (o == "feedmeasure") feedMeasure();
-        else if (o == "feedtravel") feedTravel();
+        else if (o == "feedtravel") { multiPin(); feedTravel(); }
         else if (o == "failsafe") physicsFailsafe();
         else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); }
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
@@ -4498,7 +4535,7 @@ int main() {
     roundOverCut();
     physicalLugs();
     magazines();
-    feedTravel();
+    multiPin(); feedTravel();
     controlsAndSprings();
     acrossTest();
     feedAndCartridges();

@@ -1520,7 +1520,7 @@ static void drawSceneImpl(bool gunOnly) {
             if (j.pinHead == 4 && !selJ) continue;   // hidden
             V2 p = curMM(j.a, j.p);
             float z0 = 1e9f, z1 = -1e9f;
-            for (const std::string* id : {&j.a, &j.b}) {
+            for (const std::string& pid : jointParts(j)) for (const std::string* id : {&pid}) {
                 int bi = D.bodyIndex(*id);
                 if (bi < 0) continue;
                 float c = bodyZ(bi), h = bodyDepth(D.bodies[bi]) / 2;

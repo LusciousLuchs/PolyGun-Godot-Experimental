@@ -18,6 +18,7 @@
 #include "app/gizmo.hpp"
 
 #include <algorithm>
+#include <set>
 #include <cstdio>
 #include <cmath>
 #include <string>
@@ -52,7 +53,7 @@ int jointUnderMouse(Vector2 m) {
             if (j.pinHead == 4) continue;   // (hidden: picked from its dot or the list)
             V2 p = curMM(j.a, j.p);
             float z0 = 1e9f, z1 = -1e9f;
-            for (const std::string* id : {&j.a, &j.b}) { int bi = D.bodyIndex(*id); if (bi < 0) continue; float c = bodyZ(bi), h = bodyDepth(D.bodies[bi]) / 2; z0 = std::min(z0, c - h); z1 = std::max(z1, c + h); }
+            for (const std::string& pid : jointParts(j)) for (const std::string* id : {&pid}) { int bi = D.bodyIndex(*id); if (bi < 0) continue; float c = bodyZ(bi), h = bodyDepth(D.bodies[bi]) / 2; z0 = std::min(z0, c - h); z1 = std::max(z1, c + h); }
             if (z0 > z1) continue;
             a = toScreen(W3(p, z0)); b = toScreen(W3(p, z1));
             Vector2 e = toScreen(W3({p.x, p.y + j.pinDia / 2}, z1));
@@ -434,7 +435,7 @@ void deleteSel() {
         else {
             std::string id = d.id;
             D.bodies.erase(D.bodies.begin() + A.sel.idx);
-            D.joints.erase(std::remove_if(D.joints.begin(), D.joints.end(), [&](const JointDef& j) { return j.a == id || j.b == id || j.rel == id; }), D.joints.end());
+            dropPartJoints(D, id);
             for (HandHold* h : {&D.pose.firing, &D.pose.support, &D.pose.butt}) if (h->part == id) h->on = false;  // nothing left to hold
             A.sel = {};
         }
@@ -774,10 +775,20 @@ void buildInput(bool overUI) {
         case Tool::Pin: {
             auto hits = bodiesUnderMouse();
             if (hits.empty()) { toast("Click on a part."); return; }
+            // (0.9.37) every part under the mouse goes on the pin, one per welded piece: a pin through three plates holds all three
             JointDef j; j.type = "pin";
-            j.a = A.design.bodies[hits[0].body].id;
-            j.b = hits.size() > 1 ? A.design.bodies[hits[1].body].id : "world";
+            std::vector<std::string> ids;
+            std::set<int> pieceTaken;
+            for (auto& h : hits) {
+                if (pieceTaken.count(h.body)) continue;
+                for (int k : weldedWith(A.design, h.body)) pieceTaken.insert(k);
+                ids.push_back(A.design.bodies[h.body].id);
+            }
+            j.a = ids[0];
+            j.b = ids.size() > 1 ? ids[1] : "world";
+            for (size_t k = 2; k < ids.size(); k++) j.more.push_back(ids[k]);
             j.p = w;
+            if (ids.size() > 2) toast(TextFormat("One pin through %d parts.", (int)ids.size()));
             A.design.joints.push_back(j); A.sel = {2, (int)A.design.joints.size() - 1, -1}; commit();
             return;
         }

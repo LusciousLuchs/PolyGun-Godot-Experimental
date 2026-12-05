@@ -26,7 +26,11 @@ std::string pieceText(int bi) {
     for (int k : weldedWith(D, bi)) { sub.bodies.push_back(D.bodies[k]); ids.insert(D.bodies[k].id); }
     for (auto& j : D.joints) {  // the joints inside the piece (and pins or slots to the world)
         bool a = ids.count(j.a), b = ids.count(j.b) || j.b == "world";
-        if (a && b) { JointDef c = j; if (!c.rel.empty() && !ids.count(c.rel)) c.rel.clear(); sub.joints.push_back(c); }
+        if (a && b) {
+            JointDef c = j; if (!c.rel.empty() && !ids.count(c.rel)) c.rel.clear();
+            c.more.erase(std::remove_if(c.more.begin(), c.more.end(), [&](const std::string& m) { return !ids.count(m); }), c.more.end());
+            sub.joints.push_back(c);
+        }
     }
     sub.name = D.bodies[bi].name;
     json o = json::parse(designToJson(sub));
@@ -74,6 +78,7 @@ bool insertPiece(const std::string& text, double dx, double dy) {
         j.a = nid.count(j.a) ? nid[j.a] : j.a;
         j.b = nid.count(j.b) ? nid[j.b] : j.b;
         if (!j.rel.empty()) j.rel = nid.count(j.rel) ? nid[j.rel] : "";
+        for (auto& m : j.more) m = nid.count(m) ? nid[m] : m;
         mv(j.p); mv(j.pa); mv(j.pb);
         for (auto& q : j.path) mv(q);
         D.joints.push_back(j);

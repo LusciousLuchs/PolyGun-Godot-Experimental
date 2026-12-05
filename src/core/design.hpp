@@ -330,6 +330,9 @@ struct JointDef {
     int pinHead = 0;
     double pinLen = 0;
     std::string pinColor;
+    // pin (0.9.37): further parts on the same pin, beyond a and b, as many as wanted. Each turns on the same point
+    // (JSON "more" only when any)
+    std::vector<std::string> more;
     double k = 1, rest = 0, damp = 0;    // spring: N/mm, mm, N*s/m
     std::string kind = "coil";           // spring: coil or leaf
     std::string guide;                   // coil: guide rod part ("" = none, it can buckle)
@@ -793,6 +796,10 @@ int splitEdge(BodyDef& b, int edge);                             // add a vertex
 // welded to); unweld takes one part out of its piece. weldJointsToTags turns the weld joints older blueprints used
 // into tags (a part welded to the ground becomes fixed).
 void weldParts(Design& d, const std::string& a, const std::string& b);
+// Every part a joint holds (a pin: a, b and its further parts; "world" left out)
+std::vector<std::string> jointParts(const JointDef& j);
+// A part is gone: joints on it go, except a pin that still holds two or more parts, which just lets it go
+void dropPartJoints(Design& d, const std::string& id);
 void unweld(Design& d, const std::string& id);
 std::vector<int> weldedWith(const Design& d, int i);   // the parts in i's piece (including i)
 void weldJointsToTags(Design& d);

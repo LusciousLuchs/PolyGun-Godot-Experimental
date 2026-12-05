@@ -232,7 +232,9 @@ std::string jointDesc(const JointDef& j) {
     if (j.type == "lug") return bname(j.a) + " locks into " + bname(j.b);
     if (j.type == "latch") return bname(j.a) + " held, released by " + bname(j.rel);
     if (j.type == "magwell") return bname(j.a) + " seats in " + bname(j.b);
-    return bname(j.a) + " + " + bname(j.b);
+    std::string r = bname(j.a) + " + " + bname(j.b);
+    if (j.type == "pin") for (auto& m : j.more) r += " + " + bname(m);
+    return r;
 }
 
 void panelHeader() {

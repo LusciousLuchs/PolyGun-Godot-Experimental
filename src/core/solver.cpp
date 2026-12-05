@@ -451,6 +451,15 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
             if (J.type == JT::Latch) { J.R = s.find(j.rel); if (J.R == &s.world) J.R = nullptr; if (J.R) { J.relR0 = rel(*B, *J.R); J.relRA0 = rel(*A, *J.R); } }
         } else continue;
         s.joints.push_back(J);
+        if (j.type == "pin")   // further parts on this pin: each held to the first part at the same point
+            for (auto& m : j.more) {
+                Body* C = s.find(m);
+                if (!C || C == A) continue;
+                Joint K = J; K.B = C; K.lb = anc(*C, j.p);
+                s.joints.push_back(K);
+                for (Body* X : {A, B, C}) for (Body* Y : {A, B, C}) if (X != Y) welded.insert(X->id + "|" + Y->id);
+                for (auto& m2 : j.more) if (Body* E = s.find(m2)) if (E != C) welded.insert(C->id + "|" + E->id);
+            }
     }
     // (0.9.7) A bolt that turns locks when it's turned shut, whatever else is drawn: it holds at home and can't be pulled
     // back (or blown back by a shot) until it has turned far enough to free its lugs, and it can't be turned shut
