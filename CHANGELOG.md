@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.8-alpha
+
+### A better icon
+
+- The PolyGun icon is redone: a faceted orange gem with a white crosshair on it, and POLYGUN under it. At small sizes, like the taskbar, it shows just the gem so it stays clear.
+
 ## 0.10.7-alpha
 
 ### A PolyGun icon
