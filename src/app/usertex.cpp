@@ -39,7 +39,7 @@ void scanUserTextures() {
 const std::vector<std::string>& userTextureFiles() { return FILES; }
 const std::vector<BuiltinTexture>& builtinTextures() {
     static std::vector<BuiltinTexture> list;
-    if (list.empty()) for (auto& b : BUILTIN_TEX) list.push_back({std::string("builtin:") + b.id, b.name, b.scale});
+    if (list.empty()) for (auto& b : BUILTIN_TEX) list.push_back({std::string("builtin:") + b.id, b.name, b.scale, b.group});
     return list;
 }
 std::string textureName(const std::string& file) {

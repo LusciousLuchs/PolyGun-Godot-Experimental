@@ -151,6 +151,245 @@ def pebble():
     return 1.2 * cells + 0.4 * n + 0.3 * noise(42, 4)
 
 
+# ---- (0.10.3, the owner's: "more metallic, rubber and polymer ones") -----------------------------------------------
+def emboss(h, k=1.0):
+    """A height map shaded as if lit from the top left (the light baked into the picture, as the grains are)."""
+    gx = np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)
+    gy = np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)
+    g = -(gx + gy)
+    return 0.35 * (h - h.mean()) / (h.std() + 1e-9) + k * g / (g.std() + 1e-9)
+
+
+def wrapd(cx, cy):
+    """Distances (dx, dy) from every pixel to a point, the shortest way round the tile."""
+    return (x - cx + 0.5) % 1 - 0.5, (y - cy + 0.5) % 1 - 0.5
+
+
+def worley(seed, n, jitter=1.0, grid=True):
+    """Distance to the nearest of n scattered points, and to the second nearest (cells: hammer marks, cobbles)."""
+    r = np.random.default_rng(seed)
+    pts = []
+    if grid:
+        m = int(round(np.sqrt(n)))
+        for i in range(m):
+            for j in range(m):
+                pts.append(((i + 0.5 + jitter * (r.random() - 0.5)) / m, (j + 0.5 + jitter * (r.random() - 0.5)) / m))
+    else:
+        pts = [(r.random(), r.random()) for _ in range(n)]
+    d1 = np.full((N, N), 9.0)
+    d2 = np.full((N, N), 9.0)
+    for cx, cy in pts:
+        dx, dy = wrapd(cx, cy)
+        d = np.hypot(dx, dy)
+        d2 = np.where(d < d1, d1, np.minimum(d2, d))
+        d1 = np.minimum(d1, d)
+    return d1, d2
+
+
+def tri(v):
+    """A triangle wave 0..1..0 with period 1."""
+    return 1 - 2 * np.abs(np.mod(v, 1.0) - 0.5)
+
+
+# metals
+def bead_blasted():
+    return noise(50, 220) + 0.6 * noise(51, 120) + 0.25 * noise(52, 4)
+
+
+def parkerized():
+    c = np.abs(noise(53, 140))
+    return 1.0 * c + 0.5 * noise(54, 70) + 0.5 * noise(55, 6)
+
+
+def cerakote():
+    return 0.7 * noise(56, 28) + 0.35 * noise(57, 90) + 0.3 * noise(58, 3)
+
+
+def flycut():
+    # a fly cutter's overlapping arcs: the tool swept round while the work moved along
+    s = 36 * x + 5 * np.cos(TAU * y)
+    return 0.9 * np.sin(TAU * s) + 0.35 * noise(59, 2, 200) + 0.3 * noise(60, 3)
+
+
+def turned():
+    # lathe-turned: fine, very regular lines round the part, a little chatter
+    return np.sin(TAU * (140 * y + 0.3 * noise(61, 2, 1))) + 0.4 * noise(62, 1.5, 250) + 0.5 * np.cos(TAU * 2 * y)
+
+
+def jeweled():
+    # engine turning: overlapping spots, each polished in a circle so it catches the light on one side
+    v = np.zeros((N, N))
+    m = 8
+    for j in range(m):
+        for i in range(m):
+            cx, cy = (i + 0.5 * (j % 2)) / m, j / m
+            dx, dy = wrapd(cx, cy)
+            d = np.hypot(dx, dy)
+            inside = d < 0.62 / m
+            th = np.arctan2(dy, dx)
+            spot = np.cos(th - 0.8) * (0.5 + 0.5 * d * m / 0.62) + 0.25 * np.sin(TAU * d * 90)
+            v = np.where(inside, spot, v)
+    return v + 0.15 * noise(63, 60)
+
+
+def knurled():
+    h = -np.abs(np.sin(np.pi * 16 * (x + y))) - np.abs(np.sin(np.pi * 16 * (x - y)))
+    return emboss(h, 1.2) + 0.15 * noise(64, 90)
+
+
+def damascus():
+    s = 14 * y + 0.9 * np.sin(TAU * (2 * x + 0.4 * noise(65, 2))) + 0.7 * noise(66, 3, 2)
+    s = warp(s, 0.03 * noise(67, 4), 0.02 * noise(68, 5))
+    return np.tanh(2.2 * np.sin(TAU * s)) + 0.15 * noise(69, 80)
+
+
+def case_hardened():
+    b = noise(70, 7)
+    for k in range(2):
+        b = warp(b, 0.06 * noise(71 + k, 3), 0.06 * noise(73 + k, 3))
+    return 1.2 * np.tanh(1.5 * np.sin(2.4 * b)) + 0.6 * noise(75, 14) + 0.2 * noise(76, 90)
+
+
+def hammered():
+    d1, d2 = worley(77, 100, 0.9)
+    h = -(d1 * 10) ** 2
+    return emboss(h, 1.1) + 0.2 * noise(78, 100)
+
+
+def cast():
+    pits = np.clip(noise(79, 160) - 2.0, 0, None)
+    return 0.8 * noise(80, 130) + 0.6 * noise(81, 40) + 0.3 * noise(82, 6) - 2.0 * pits
+
+
+def polished():
+    return 0.9 * np.cos(TAU * (x + y + 0.06 * noise(83, 2))) + 0.15 * noise(84, 2, 300)
+
+
+def diamond_plate():
+    # raised lozenges in a herringbone, as on a step
+    m = 5
+    gx, gy = np.mod(x * m, 1.0), np.mod(y * m, 1.0)
+    ci = np.floor(x * m) + np.floor(y * m)
+    a = np.where(np.mod(ci, 2) == 0, 1.0, -1.0)
+    u = (gx - 0.5) * 0.7071 + a * (gy - 0.5) * 0.7071
+    w = -a * (gx - 0.5) * 0.7071 + (gy - 0.5) * 0.7071
+    h = np.clip(1 - (u / 0.4) ** 2 - (w / 0.13) ** 2, 0, None) ** 0.5
+    return emboss(h, 1.3) + 0.3 * noise(85, 60)
+
+
+# polymers
+def poly_matte():
+    return noise(86, 160) + 0.3 * noise(87, 8)
+
+
+def poly_sand():
+    return np.abs(noise(88, 100)) + 0.5 * noise(89, 180)
+
+
+def grip_tape():
+    g = noise(90, 140)
+    return 1.6 * np.clip(g - 0.6, 0, None) - 0.8 * np.clip(-g - 0.6, 0, None) + 0.3 * noise(91, 200)
+
+
+def poly_checkered():
+    k = 12
+    h = -np.exp(-(np.sin(np.pi * k * (x + y)) / 0.18) ** 2) - np.exp(-(np.sin(np.pi * k * (x - y)) / 0.18) ** 2)
+    return emboss(h, 1.0) + 0.4 * noise(92, 140)
+
+
+def hexagons(m=8, rows=10):
+    """Distance to the nearest hexagon's edge (0 at the edge, ~0.5 at the middle, in cells)."""
+    best = np.full((N, N), 9.0)
+    edge = np.zeros((N, N))
+    for j in range(rows):
+        for i in range(m):
+            cx, cy = (i + 0.5 * (j % 2)) / m, (j + 0.5) / rows
+            dx, dy = wrapd(cx, cy)
+            dx, dy = dx * m, dy * rows * 0.866
+            hd = np.maximum(np.abs(dx), np.abs(dx) * 0.5 + np.abs(dy) * 0.866)
+            closer = hd < best
+            best = np.where(closer, hd, best)
+    return 0.5 - best
+
+
+def poly_hex():
+    e = hexagons()
+    h = np.clip(e / 0.06, 0, 1)
+    return emboss(h, 1.2) + 0.35 * noise(93, 150)
+
+
+def carbon_fibre():
+    # a 2x2 twill: tows across and down, each passing over two and under two, stepping one along each row
+    m = 16
+    i, j = np.floor(x * m), np.floor(y * m)
+    u, w = np.mod(x * m, 1.0), np.mod(y * m, 1.0)
+    across = np.mod(i + j, 4) < 2
+    cs = np.where(across, np.sin(np.pi * w), np.sin(np.pi * u))
+    fib = np.where(across, noise(94, 3, 250), noise(95, 250, 3))
+    sheen = np.where(across, 0.6, -0.6)
+    return 1.0 * cs + 0.35 * fib + sheen
+
+
+def serrated():
+    h = tri(28 * y) ** 1.5
+    return emboss(h, 1.4) + 0.3 * noise(96, 120)
+
+
+def dimpled():
+    m, rows = 12, 12
+    h = np.zeros((N, N))
+    for j in range(rows):
+        for i in range(m):
+            dx, dy = wrapd((i + 0.5 * (j % 2)) / m, (j + 0.5) / rows)
+            h -= np.exp(-((np.hypot(dx, dy) * m) / 0.3) ** 2)
+    return emboss(h, 1.1) + 0.3 * noise(97, 150)
+
+
+# rubbers
+def rubber_matte():
+    return 0.6 * noise(98, 60) + 0.4 * noise(99, 200) + 0.4 * noise(100, 5)
+
+
+def rubber_ribbed():
+    h = np.sin(np.pi * np.mod(10 * y, 1.0)) ** 0.6
+    return emboss(h, 1.5) + 0.25 * noise(101, 90)
+
+
+def rubber_waffle():
+    m = 10
+    u, w = np.mod(x * m, 1.0), np.mod(y * m, 1.0)
+    h = np.clip(np.minimum(np.minimum(u, 1 - u), np.minimum(w, 1 - w)) / 0.12, 0, 1)
+    return emboss(h, 1.3) + 0.25 * noise(102, 120)
+
+
+def rubber_cobble():
+    d1, d2 = worley(103, 64, 0.8)
+    h = np.clip((d2 - d1) * 14, 0, 1) ** 0.5
+    return emboss(h, 1.2) + 0.3 * noise(104, 120)
+
+
+def rubber_diamond():
+    k = 7
+    h = np.clip(np.minimum(tri(k * (x + y)), tri(k * (x - y))) / 0.25, 0, 1)
+    return emboss(h, 1.3) + 0.25 * noise(105, 120)
+
+
+def rubber_honeycomb():
+    e = hexagons(10, 12)
+    h = -np.clip((e - 0.07) / 0.05, 0, 1)    # cells sunk in, thin walls left standing
+    return emboss(h, 1.2) + 0.25 * noise(106, 120)
+
+
+def rubber_dots():
+    m, rows = 10, 10
+    h = np.zeros((N, N))
+    for j in range(rows):
+        for i in range(m):
+            dx, dy = wrapd((i + 0.5 * (j % 2)) / m, (j + 0.5) / rows)
+            h += np.clip(1 - ((np.hypot(dx, dy) * m) / 0.28) ** 2, 0, None) ** 0.5
+    return emboss(h, 1.3) + 0.25 * noise(107, 120)
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     save('grain_straight.jpg', straight(), 216, 20)
@@ -165,3 +404,20 @@ if __name__ == '__main__':
     save('brushed_metal.jpg', brushed(), 214, 16)
     save('stippled_polymer.jpg', stipple(), 210, 16)
     save('pebbled_grain.jpg', pebble(), 212, 16)
+    for name, f, mean, spread in [
+            ('metal_bead_blasted.jpg', bead_blasted, 212, 12), ('metal_parkerized.jpg', parkerized, 200, 16),
+            ('metal_cerakote.jpg', cerakote, 214, 9), ('metal_flycut.jpg', flycut, 214, 16),
+            ('metal_turned.jpg', turned, 214, 14), ('metal_jeweled.jpg', jeweled, 210, 24),
+            ('metal_knurled.jpg', knurled, 200, 30), ('metal_damascus.jpg', damascus, 196, 36),
+            ('metal_case_hardened.jpg', case_hardened, 200, 30), ('metal_hammered.jpg', hammered, 208, 22),
+            ('metal_cast.jpg', cast, 204, 18), ('metal_polished.jpg', polished, 222, 14),
+            ('metal_diamond_plate.jpg', diamond_plate, 204, 26),
+            ('poly_matte.jpg', poly_matte, 214, 8), ('poly_sand.jpg', poly_sand, 210, 14),
+            ('poly_grip_tape.jpg', grip_tape, 200, 26), ('poly_checkered.jpg', poly_checkered, 206, 24),
+            ('poly_hex.jpg', poly_hex, 206, 22), ('poly_carbon.jpg', carbon_fibre, 200, 30),
+            ('poly_serrated.jpg', serrated, 206, 24), ('poly_dimpled.jpg', dimpled, 210, 18),
+            ('rubber_matte.jpg', rubber_matte, 212, 10), ('rubber_ribbed.jpg', rubber_ribbed, 204, 28),
+            ('rubber_waffle.jpg', rubber_waffle, 204, 26), ('rubber_cobble.jpg', rubber_cobble, 204, 26),
+            ('rubber_diamond.jpg', rubber_diamond, 204, 26), ('rubber_honeycomb.jpg', rubber_honeycomb, 204, 26),
+            ('rubber_dots.jpg', rubber_dots, 206, 24)]:
+        save(name, f(), mean, spread)

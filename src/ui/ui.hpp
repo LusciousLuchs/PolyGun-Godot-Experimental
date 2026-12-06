@@ -21,7 +21,7 @@ bool numFieldU(const char* label, double& v, double step, Q q, int decimals = -1
 void typeable();
 bool unitsSwitch(float height);   // mm | in buttons for the toolbars
 bool texturePicker(std::string& file);
-bool finishTiles(std::string& file, unsigned int tint);   // the finishes as big swatches in the part's colour (tint: ImU32)  // "Plain" or one of the pictures in user/textures, with add / open folder
+bool finishTiles(std::string& file, unsigned int tint, const char* prefer = nullptr);   // prefer: the tab to open on (Metal/Wood/Polymer/Rubber)   // the finishes as big swatches in the part's colour (tint: ImU32)  // "Plain" or one of the pictures in user/textures, with add / open folder
                  // after a slider: double-click it to type a value
 bool tipHover();                 // hovered, and tooltips are on
 ImVec4 colGood(); ImVec4 colBad(); ImVec4 colWarn(); ImVec4 colAccent();

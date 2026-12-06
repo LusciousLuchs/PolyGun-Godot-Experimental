@@ -12,7 +12,7 @@ Texture2D userTexture(const std::string& file);
 Texture2D wornTexture(const std::string& picture, Color base, int kind, double wear, const std::string& seed);
 extern const Color WEAR_TINT;       // loaded once; a checkerboard if the file is missing or unreadable
 // The game's own textures (real gun finishes), always there: saved in blueprints as "builtin:<id>"; userTexture loads them.
-struct BuiltinTexture { std::string file, name; double scale; };   // file: "builtin:<id>"; scale: a natural repeat (mm)
+struct BuiltinTexture { std::string file, name; double scale; std::string group; };   // file: "builtin:<id>"; scale: a natural repeat (mm); group: Metal, Wood, Polymer, Rubber
 const std::vector<BuiltinTexture>& builtinTextures();
 std::string textureName(const std::string& file);      // what to call it in the game: its name, or the file name
 bool isImageFile(const std::string& path);

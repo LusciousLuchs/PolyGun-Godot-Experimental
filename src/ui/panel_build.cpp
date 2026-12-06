@@ -1555,9 +1555,11 @@ static void inspectPart(BodyDef& b) {
                 }
                 tutAnchor("part:surface");
                 bool picked = false;
-                ImGui::SetNextWindowSize({340 * S(), 0});
+                ImGui::SetNextWindowSize({360 * S(), 0});
                 if (ImGui::BeginPopup("##finishpop")) {
-                    picked = finishTiles(b.texture, IM_COL32(pc.r, pc.g, pc.b, 255));
+                    int wk = wearKind(b.material);   // (the tab to open on: what it's made of)
+                    const char* grp = wk <= 2 ? "Metal" : wk == 3 ? "Wood" : b.material == "rubber" ? "Rubber" : "Polymer";
+                    picked = finishTiles(b.texture, IM_COL32(pc.r, pc.g, pc.b, 255), grp);
                     if (picked) ImGui::CloseCurrentPopup();
                     ImGui::EndPopup();
                 }

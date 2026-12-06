@@ -88,14 +88,17 @@ bool texturePicker(std::string& file) {
     std::string shown = textureName(file);
     if (ImGui::BeginCombo("##tex", file.empty() ? "Plain (just the colour)" : shown.c_str())) {
         if (ImGui::Selectable("Plain (just the colour)", file.empty())) { file.clear(); ch = true; }
-        ImGui::SeparatorText("Gun finishes");
-        for (auto& b : builtinTextures()) {
-            Texture2D t = userTexture(b.file);
-            ImGui::PushID(b.file.c_str());
-            rlImGuiImageSize(&t, (int)(18 * CFG.uiScale), (int)(18 * CFG.uiScale));
-            ImGui::SameLine();
-            if (ImGui::Selectable(b.name.c_str(), b.file == file)) { file = b.file; ch = true; }
-            ImGui::PopID();
+        for (const char* g : {"Metal", "Wood", "Polymer", "Rubber"}) {   // (0.10.3) grouped as the finish tabs are
+            ImGui::SeparatorText(g);
+            for (auto& b : builtinTextures()) {
+                if (b.group != g) continue;
+                Texture2D t = userTexture(b.file);
+                ImGui::PushID(b.file.c_str());
+                rlImGuiImageSize(&t, (int)(18 * CFG.uiScale), (int)(18 * CFG.uiScale));
+                ImGui::SameLine();
+                if (ImGui::Selectable(b.name.c_str(), b.file == file)) { file = b.file; ch = true; }
+                ImGui::PopID();
+            }
         }
         if (!files.empty()) ImGui::SeparatorText("Your pictures");
         for (auto& f : files) {
@@ -120,11 +123,11 @@ bool texturePicker(std::string& file) {
 }
 // (0.9.32, the owner's: "the finish stuff is very hard to read"): the finishes as big swatches in the part's own
 // colour, each with its name under it, the picked one ringed; the player's own pictures after them, then the buttons.
-bool finishTiles(std::string& file, unsigned int tint) {
+bool finishTiles(std::string& file, unsigned int tint, const char* prefer) {
+    // (0.10.3, the owner's: "group the built-in textures under rubber, polymer, wood, metal") a tab per group, opening
+    // on the group of the finish it has, else the one its material suggests; the player's own pictures in the last tab
     bool ch = false;
     struct T { std::string file, name, label; };
-    std::vector<T> tiles;
-    tiles.push_back({"", "Plain: just the colour", "Plain"});
     auto shortName = [](std::string n) {
         size_t c = n.find(": "); if (c != std::string::npos) n = n.substr(c + 2);
         size_t b = n.find(" ("); if (b != std::string::npos) n = n.substr(0, b);
@@ -132,44 +135,68 @@ bool finishTiles(std::string& file, unsigned int tint) {
         size_t g = n.find(" grain"); if (g != std::string::npos && g > 0) n = n.substr(0, g);
         if (n == "Brushed metal") n = "Brushed";
         if (n == "Stained wood") n = "Stained";
-        if (n == "Black polymer") n = "Polymer";
+        if (n == "Black polymer") n = "Black";
         if (n == "quartersawn") n = "Quarter";
         if (!n.empty()) n[0] = (char)std::toupper((unsigned char)n[0]);
         return n;
     };
-    for (auto& b : builtinTextures()) tiles.push_back({b.file, b.name, shortName(b.name)});
-    for (auto& f : userTextureFiles()) tiles.push_back({f, f, shortName(f.substr(0, f.find_last_of('.')))});
+    static const char* GROUPS[4] = {"Metal", "Wood", "Polymer", "Rubber"};
+    std::string open = prefer ? prefer : "Metal";
+    for (auto& b : builtinTextures()) if (b.file == file) open = b.group;
+    if (!file.empty() && file.rfind("builtin:", 0) != 0) open = "Yours";
     ImGui::TextColored(colAccent(), "%s", file.empty() ? "Plain: just the colour" : textureName(file).c_str());
-    const float sc = CFG.uiScale, gap = 6 * sc;
-    const float avail = ImGui::GetContentRegionAvail().x;
-    int cols = std::max(2, (int)((avail + gap) / (74 * sc + gap)));
-    float side = (avail - gap * (cols - 1)) / cols;
-    float lineH = ImGui::GetTextLineHeight();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImU32 accent = ImGui::GetColorU32(colAccent());
-    for (size_t i = 0; i < tiles.size(); i++) {
-        const T& t = tiles[i];
-        if (i % cols) ImGui::SameLine(0, gap);
-        ImGui::PushID((int)i);
-        ImVec2 p0 = ImGui::GetCursorScreenPos();
-        bool pressed = ImGui::InvisibleButton("##fin", {side, side + lineH + 2 * sc});
-        bool hov = ImGui::IsItemHovered(), on = t.file == file;
-        ImVec2 p1{p0.x + side, p0.y + side};
-        if (t.file.empty()) dl->AddRectFilled(p0, p1, tint, 4 * sc);
-        else {
-            Texture2D tex = userTexture(t.file);
-            bool own = t.file == "builtin:stained_wood" || t.file == "builtin:black_polymer" || t.file == "builtin:blued_steel";   // (coloured pictures: shown as they are)
-            dl->AddImageRounded(ImTextureID(tex.id), p0, p1, {0, 0}, {1, 1}, own ? IM_COL32_WHITE : tint, 4 * sc);
+    const bool appearing = ImGui::IsWindowAppearing();
+    auto grid = [&](const std::vector<T>& tiles) {
+        const float sc = CFG.uiScale, gap = 6 * sc;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        int cols = std::max(2, (int)((avail + gap) / (74 * sc + gap)));
+        float side = (avail - gap * (cols - 1)) / cols;
+        float lineH = ImGui::GetTextLineHeight();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImU32 accent = ImGui::GetColorU32(colAccent());
+        for (size_t i = 0; i < tiles.size(); i++) {
+            const T& t = tiles[i];
+            if (i % cols) ImGui::SameLine(0, gap);
+            ImGui::PushID(t.file.empty() ? "plain" : t.file.c_str());
+            ImVec2 p0 = ImGui::GetCursorScreenPos();
+            bool pressed = ImGui::InvisibleButton("##fin", {side, side + lineH + 2 * sc});
+            bool hov = ImGui::IsItemHovered(), on = t.file == file;
+            ImVec2 p1{p0.x + side, p0.y + side};
+            if (t.file.empty()) dl->AddRectFilled(p0, p1, tint, 4 * sc);
+            else {
+                Texture2D tex = userTexture(t.file);
+                bool own = t.file == "builtin:stained_wood" || t.file == "builtin:black_polymer" || t.file == "builtin:blued_steel";   // (coloured pictures: shown as they are)
+                dl->AddImageRounded(ImTextureID(tex.id), p0, p1, {0, 0}, {1, 1}, own ? IM_COL32_WHITE : tint, 4 * sc);
+            }
+            dl->AddRect(p0, p1, on ? accent : hov ? IM_COL32(255, 255, 255, 200) : IM_COL32(0, 0, 0, 120), 4 * sc, 0, on ? 3 * sc : 1.5f * sc);
+            std::string lab = t.label;   // the name under it, cut to fit
+            while (lab.size() > 2 && ImGui::CalcTextSize(lab.c_str()).x > side) lab = lab.substr(0, lab.size() - 2) + ".";
+            float tw = ImGui::CalcTextSize(lab.c_str()).x;
+            dl->AddText({p0.x + (side - tw) / 2, p1.y + 1 * sc}, on ? accent : ImGui::GetColorU32(hov ? ImGuiCol_Text : ImGuiCol_TextDisabled), lab.c_str());
+            if (hov) ImGui::SetTooltip("%s", t.name.c_str());
+            if (pressed && !on) { file = t.file; ch = true; }
+            ImGui::PopID();
         }
-        dl->AddRect(p0, p1, on ? accent : hov ? IM_COL32(255, 255, 255, 200) : IM_COL32(0, 0, 0, 120), 4 * sc, 0, on ? 3 * sc : 1.5f * sc);
-        // the name under it, cut to fit
-        std::string lab = t.label;
-        while (lab.size() > 2 && ImGui::CalcTextSize(lab.c_str()).x > side) lab = lab.substr(0, lab.size() - 2) + ".";
-        float tw = ImGui::CalcTextSize(lab.c_str()).x;
-        dl->AddText({p0.x + (side - tw) / 2, p1.y + 1 * sc}, on ? accent : ImGui::GetColorU32(hov ? ImGuiCol_Text : ImGuiCol_TextDisabled), lab.c_str());
-        if (hov) ImGui::SetTooltip("%s", t.name.c_str());
-        if (pressed && !on) { file = t.file; ch = true; }
-        ImGui::PopID();
+    };
+    if (ImGui::BeginTabBar("##fingroups")) {
+        for (const char* g : GROUPS) {
+            ImGuiTabItemFlags fl = appearing && open == g ? ImGuiTabItemFlags_SetSelected : 0;
+            if (ImGui::BeginTabItem(g, nullptr, fl)) {
+                std::vector<T> tiles{{"", "Plain: just the colour", "Plain"}};
+                for (auto& b : builtinTextures()) if (b.group == g) tiles.push_back({b.file, b.name, shortName(b.name)});
+                grid(tiles);
+                ImGui::EndTabItem();
+            }
+        }
+        ImGuiTabItemFlags fl = appearing && open == "Yours" ? ImGuiTabItemFlags_SetSelected : 0;
+        if (ImGui::BeginTabItem("Yours", nullptr, fl)) {
+            std::vector<T> tiles{{"", "Plain: just the colour", "Plain"}};
+            for (auto& f : userTextureFiles()) tiles.push_back({f, f, shortName(f.substr(0, f.find_last_of('.')))});
+            grid(tiles);
+            if (userTextureFiles().empty()) ImGui::TextDisabled("Your own pictures go here: add one below,\nor drag pictures onto the game window.");
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
     }
     float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     if (ImGui::Button("Add a picture...", {w2, 0})) {

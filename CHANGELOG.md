@@ -8,6 +8,16 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.3-alpha
+
+More finishes:
+
+- **Finishes are grouped** into Metal, Wood, Polymer and Rubber tabs. The picker opens on the tab that suits what the part is made of. Your own pictures have their own tab.
+- **13 new metal finishes:** polished, bead blasted, parkerized, Cerakote, lathe turned, fly-cut, jeweled (engine turned), knurled, Damascus, case hardened, hammered, sand cast and diamond plate.
+- **8 new polymer finishes:** matte, sand texture, grip tape, checkered, hex pattern, carbon fibre, serrated and dimpled.
+- **7 new rubber finishes:** soft rubber, ribbed (recoil pad), waffle, cobblestone, diamond grip, honeycomb and raised dots. Pebbled grain moved into Rubber.
+- Like the wood grains, they all take the part's colour.
+
 ## 0.10.2-alpha
 
 Muzzle loaders, percussion caps and paper cartridges:
