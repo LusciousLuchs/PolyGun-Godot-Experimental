@@ -342,6 +342,23 @@ bool section(const char* name, bool open) {
     if (r) ImGui::Dummy({0, 2 * s});
     return r;
 }
+// A header that looks like an open section's but doesn't fold (0.10.9: the attachment tab's headings)
+void headingBar(const char* t) {
+    float s = CFG.uiScale;
+    ImGui::Dummy({0, 6 * s});
+    ImVec2 a = ImGui::GetCursorScreenPos();
+    float w = ImGui::GetContentRegionAvail().x, h = 16.0f * s + 12 * s;
+    auto* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, {a.x + w, a.y + h}, ImGui::GetColorU32(ImVec4(1, 1, 1, 0.055f)));
+    ImVec4 ac = colAccent(); ac.w = 0.95f;
+    dl->AddRectFilled(a, {a.x + 3 * s, a.y + h}, ImGui::GetColorU32(ac));
+    ImGui::SetCursorScreenPos({a.x + 10 * s, a.y + 6 * s});
+    ImGui::PushFont(gFontBold, 16.0f);
+    ImGui::TextUnformatted(t);
+    ImGui::PopFont();
+    ImGui::SetCursorScreenPos({a.x, a.y + h});
+    ImGui::Dummy({0, 4 * s});
+}
 // A big option tile (0.10.9): an icon and a name, two to a row, lit when it's what the part does now
 bool tileButton(const char* icon, const char* label, float w, bool on) {
     float s = CFG.uiScale, h = 46 * s;

@@ -8,6 +8,14 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.10-alpha
+
+### The attachment designer catches up
+
+- Everything new in 0.10.9 works when designing attachments too: the bottom-left bar, the Look tab with bumpy finishes, mirror planes, read-only sizes and two-click holes. Attachments fitted to a gun show their relief on the bench and the range.
+- A magazine attachment's settings are under its Attachment tab now, instead of a separate Mag tab.
+- The Attachment tab has the same clear section headers as the rest of the panel, and the Look tab says "attachment" instead of "gun" there.
+
 ## 0.10.9-alpha
 
 ### A cleaner designer

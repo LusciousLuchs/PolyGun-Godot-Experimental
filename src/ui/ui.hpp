@@ -47,6 +47,7 @@ bool pBody(const char* label, std::string& id, bool withWorld);
 bool section(const char* name, bool open);   // a fold-away heading (a bar with an accent edge)
 bool tileButton(const char* icon, const char* label, float w, bool on = false);   // a big option tile (icon + name)
 void heading(const char* t);                 // a quiet fixed heading
+void headingBar(const char* t);   // (0.10.9) a section-style header that doesn't fold
 bool dangerButton(const char* label, ImVec2 size = {0, 0});
 void hintOverlay();
 void layerStrip();

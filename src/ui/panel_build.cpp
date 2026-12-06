@@ -2583,7 +2583,7 @@ static void attachmentTab() {
     auto& D = A.design;
     auto& a = D.attach;
     autoAttach(D);
-    heading("What it is");
+    headingBar("What it is");
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo("##job", attachJobName(a.job))) {
         for (auto& j : attachJobs()) if (ImGui::Selectable(attachJobName(j.c_str()), a.job == j)) { a.job = j; editedAny = true; }
@@ -2642,7 +2642,7 @@ static void attachmentTab() {
             if (ImGui::SmallButton("Green")) { a.beamColor = 0x30FF50FFu; editedAny = true; }
         }
     }
-    heading("How it mounts");
+    headingBar("How it mounts");
     bool pic = a.mount == "Picatinny";
     if (accentButton("Picatinny clamp", pic)) { a.mount = "Picatinny"; editedAny = true; }
     ImGui::SameLine(0, 2 * S());
@@ -2683,7 +2683,7 @@ static void attachmentTab() {
     if (a.atSet && ImGui::SmallButton(TextFormat("Back to %s", spotName[sfi]))) { a.atSet = false; editedAny = true; }
     if (a.job == "optic") {
         auto& op = a.optic;
-        heading("The sight");
+        headingBar("The sight");
         bool refl = op.kind == "reflex";
         if (accentButton("Reflex sight", refl)) { if (!refl) { op.kind = "reflex"; op.mag = 1; op.magMax = 0; op.reticle = defaultReticle("reflex"); } editedAny = true; }
         if (tipHover()) ImGui::SetTooltip("A lit dot on a window: no magnification, your eye can be anywhere behind it.");
@@ -2709,12 +2709,12 @@ static void attachmentTab() {
         if (lm) op.lensSet = true;
         if (op.lensSet && ImGui::SmallButton("Back to its ends")) { op.lensSet = false; editedAny = true; }
         muted("On a gun, aiming puts your eye on this line (behind it by the eye relief), whatever the gun's pose says.");
-        heading("Reticle");
+        headingBar("Reticle");
         reticleEditor(op);
     }
     if (a.job == "light" || a.job == "laser") {
         auto& op = a.optic;
-        heading("Its beam line");
+        headingBar("Its beam line");
         ImGui::TextDisabled(op.lensSet ? "Set by hand:" : "Through its longest part, end to end (it comes out of the front).");
         double ry = -op.rear.y, fy = -op.front.y;
         bool lm = pNumU("Back X##beam", op.rear.x, 0.5, Q::Length, -1, nullptr, SIGNED);
@@ -3920,10 +3920,11 @@ static void lookTab() {
         muted("Click a part to choose its colour, material, finish, wear and glow.");
         bool anyWorn = false;
         for (auto& q : D.bodies) anyWorn |= q.wear > 0;
-        if (section("The whole gun", true)) {
+        const char* what = D.attach.on ? "attachment" : "gun";   // (0.10.9: the attachment designer has this tab too)
+        if (section(D.attach.on ? "The whole attachment" : "The whole gun", true)) {
             if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES "  Smooth shading on every part", {-1, 0})) { for (auto& q : D.bodies) if (q.shade <= 0) q.shade = 40; editedAny = true; }
             ImGui::BeginDisabled(!anyWorn);
-            if (ImGui::Button(ICON_FA_SOAP "  Clean the gun (no rust or grime)", {-1, 0})) { for (auto& q : D.bodies) q.wear = 0; editedAny = true; toast("Cleaned: every part like new."); }
+            if (ImGui::Button(TextFormat(ICON_FA_SOAP "  Clean the %s (no rust or grime)", what), {-1, 0})) { for (auto& q : D.bodies) q.wear = 0; editedAny = true; toast("Cleaned: every part like new."); }
             ImGui::EndDisabled();
         }
         return;
@@ -4015,10 +4016,10 @@ static void lookTab() {
         if (ImGui::Button("Whole piece##wrp", {w3, 0})) { for (int k : piece) D.bodies[k].wear = b.wear; editedAny = true; }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Whole gun##wrg", {w3, 0})) { for (auto& q : D.bodies) q.wear = b.wear; editedAny = true; }
-        if (tipHover()) ImGui::SetTooltip("Every part of the gun as worn as this one");
+        if (ImGui::Button(D.attach.on ? "All of it##wrg" : "Whole gun##wrg", {w3, 0})) { for (auto& q : D.bodies) q.wear = b.wear; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip(D.attach.on ? "Every part of the attachment as worn as this one" : "Every part of the gun as worn as this one");
         ImGui::SameLine();
-        if (ImGui::Button("Clean gun##wrc", {w3, 0})) {
+        if (ImGui::Button(D.attach.on ? "Clean it all##wrc" : "Clean gun##wrc", {w3, 0})) {
             int n = 0;
             for (auto& q : D.bodies) if (q.wear > 0) { q.wear = 0; n++; }
             if (n) { editedAny = true; toast("Cleaned: " + std::to_string(n) + " parts like new."); }
@@ -4080,7 +4081,7 @@ void buildPanel() {
     // (0.10.9, the owner's friend) tabs: Part (what it is, how it moves, size, mirror), Look (colour, material, finish,
     // wear, glow), Operation (barrel, cartridge, feeding and the magazine, fire control, gas, sights), Bolt, Parts, Layers
     const bool magAttach = D.attach.on && D.attach.job == "magazine";
-    if (gPanelTab == 4 && !magAttach && !D.attach.on && !D.energy.on) gPanelTab = 2;   // (the magazine is in Operation now)
+    if (gPanelTab == 4 && !D.energy.on) gPanelTab = 2;   // (the magazine is in Operation, or an attachment's Attachment tab, now)   // (the magazine is in Operation now)
     static int curTab = 0;
     if (ImGui::BeginTabBar("##designtabs", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
         bool inspOpen = ImGui::BeginTabItem("Part###Inspect", nullptr, (newSel && curTab != 6 ? ImGuiTabItemFlags_SetSelected : 0) | tabFlag(0));
@@ -4116,8 +4117,11 @@ void buildPanel() {
             if (enOpen) { curTab = 2; ImGui::BeginChild("##energy", {0, 0}); energyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         } else if (D.attach.on) {   // an attachment: what it is and how it mounts, instead of a firing system
             bool attOpen = ImGui::BeginTabItem("Attachment", nullptr, tabFlag(2));
-            if (attOpen) { curTab = 2; ImGui::BeginChild("##attach", {0, 0}); attachmentTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (magAttach && ImGui::BeginTabItem("Mag###Magazine", nullptr, tabFlag(4))) { curTab = 4; ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (attOpen) {
+                curTab = 2; ImGui::BeginChild("##attach", {0, 0}); attachmentTab();
+                if (magAttach && section("Magazine", true)) magazineTab();   // (0.10.9: its own Mag tab before; one place, as a gun's Operation tab)
+                ImGui::EndChild(); ImGui::EndTabItem();
+            }
         } else {
             bool fireOpen = ImGui::BeginTabItem("Operation###Firing", nullptr, tabFlag(2)); tutAnchor("tab:Firing");
             if (fireOpen) { curTab = 2; ImGui::BeginChild("##firing", {0, 0}); firingTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
