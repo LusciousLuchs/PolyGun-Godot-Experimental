@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.7-alpha
+
+### A PolyGun icon
+
+- The game's icon (the window, the taskbar, shortcuts, the installer and the Linux menu) is now a PolyGun one: a low-poly pistol on a steel plate with an orange rim, and POLYGUN under it. It's a stand-in until your own icon art is ready.
+
 ## 0.10.6-alpha
 
 The Alpha 10 to-do list.
