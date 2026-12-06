@@ -2,6 +2,15 @@
 
 Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the top of each list.
 
+## The owner's roadmap (set after 0.10.0)
+
+- **Alpha 10 (0.10.x): finalize the gun editor.** Only refining: make it less clunky, no new systems.
+- **Alpha 11: the NPC editor, the character editor and the level editor.**
+- **Alpha 12: polishing career mode.**
+- **Alpha 13: polishing Neon.**
+- **Alpha 14: new modes**, such as wave defense, and custom maps, so people can actually fight things.
+- **Alpha 15: multiplayer.**
+
 ## The owner's to-do list (0.9.33)
 
 - **Neon City map needs refinement** (the neon alley and shop).
