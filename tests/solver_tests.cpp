@@ -3715,8 +3715,9 @@ static void fittingAttachments() {
     std::vector<fit::Item> items;
     auto ss = fit::sites(gun, items);
     const fit::Site* rs = nullptr; const fit::Site* ls = nullptr;
-    for (auto& x : ss) { if (x.rail) rs = &x; else ls = &x; }
-    CHECK(rs && ls && ss.size() == 2, "the gun offers its rail and its bayonet lug");
+    int mounts = 0;
+    for (auto& x : ss) { if (x.mag) continue; mounts++; if (x.rail) rs = &x; else ls = &x; }   // (0.10.6: its magazine is a site too)
+    CHECK(rs && ls && mounts == 2, "the gun offers its rail and its bayonet lug");
     double mid = fit::snapAlong(*rs, 80);
     fit::Xf xf = fit::place(dot, *rs, mid);
     fit::P3 g = xf.apply({dot.attach.at.x, dot.attach.at.y, dot.attach.atZ}, {dot.attach.at.x, dot.attach.at.y, dot.attach.atZ});
