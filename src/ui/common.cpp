@@ -258,14 +258,17 @@ void panelHeader() {
 }
 
 // ---------------------------------------------------------------- property rows: label on the left, control on the right
-static float labelW() { return 118 * CFG.uiScale; }
+static float labelW() { return 126 * CFG.uiScale; }
 void prop(const char* label, const char* tip) {
+    const char* end = std::strstr(label, "##");   // "Depth##cut": shows "Depth", kept apart by the rest
+    // (0.10.1) a name too long for the column ran into its box: it gets its own line, the box goes under it
+    const bool own = ImGui::GetCursorPosX() + ImGui::CalcTextSize(label, end).x > labelW() - ImGui::GetStyle().ItemSpacing.x * 0.5f;
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.66f, 0.69f, 0.74f, 1));
-    ImGui::TextUnformatted(label, std::strstr(label, "##"));  // "Depth##cut": shows "Depth", kept apart by the rest
+    ImGui::TextUnformatted(label, end);
     ImGui::PopStyleColor();
     if (tip && tipHover()) ImGui::SetTooltip("%s", tip);
-    ImGui::SameLine(labelW());
+    if (!own) ImGui::SameLine(labelW());
     ImGui::SetNextItemWidth(-1);
 }
 static std::string pid(const char* label) { return std::string("##") + label; }

@@ -198,8 +198,12 @@ void drawOverlay() {
         }
         Color c = h.kind >= 9 ? Color{110, 230, 140, 255} : h.kind >= 5 ? Color{255, 122, 89, 255} : Color{255, 205, 60, 255};
         if (!strong) { c.a = 90; DrawCircleV(h.s, 2.5f, Color{20, 24, 32, 110}); DrawCircleLinesV(h.s, 2.5f, c); continue; }
-        DrawCircleV(h.s, hot ? 6.f : 4.f, Color{20, 24, 32, 220});
-        DrawCircleLinesV(h.s, hot ? 6.f : 4.f, c);
+        // (0.10.1) the picked joint's dots bigger: they're what you'll drag next
+        bool mine = A.sel.kind == 2 && A.sel.idx == h.i && h.kind < 5;
+        float r = (hot ? 6.f : 4.f) + (mine ? 2.f : 0.f);
+        DrawCircleV(h.s, r, Color{20, 24, 32, 220});
+        DrawCircleLinesV(h.s, r, c);
+        if (mine) DrawCircleLinesV(h.s, r + 3, Color{c.r, c.g, c.b, 120});
     }
     if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && A.tool != Tool::Faces && A.tool != Tool::Mesh && !meshShaped(D.bodies[A.sel.idx])) {   // (the Faces tool shows corners on both faces itself)
         auto& d = D.bodies[A.sel.idx];

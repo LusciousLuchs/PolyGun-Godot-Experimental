@@ -166,6 +166,7 @@ int main(int argc, char** argv) {
     setupUserFolders();  // (and files moved over from where older versions kept them)
     scanUserTextures();
     if (frames && !useSettings) CFG = Settings();  // automated screenshots use the defaults unless told otherwise
+    if (const char* r = std::getenv("GUNSMITH_RES")) std::sscanf(r, "%dx%d", &CFG.resW, &CFG.resH);   // (screenshots) window size
     if (const char* e = std::getenv("GUNSMITH_METRIC")) CFG.metricLen = std::clamp(std::atoi(e), 0, 4);   // (screenshots)
     if (const char* u = std::getenv("GUNSMITH_MAPUNIT")) CFG.mapUnit = std::clamp(std::atoi(u), 0, 4);   // (screenshots) the Level editor's unit
 #if defined(GUNSMITH_BGFX)

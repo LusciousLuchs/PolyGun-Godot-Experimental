@@ -921,9 +921,9 @@ void buildInput(bool overUI) {
         }
         if (auto* h = handleAt(m)) {
             Handle hh = *h;
-            // everything is picked with one press and moved with the next, so a point can be selected without moving it:
-            // a corner or edge of the selected part (its own selection), and any other handle (a joint's point, the
-            // breech face or muzzle, a magazine's round path point), which also selects its joint
+            // (0.10.1, the owner's: "the editor is clunky") one press picks a corner, an edge or any other handle (a joint's
+            // point, the breech face or muzzle, a magazine's round path point) and a drag from it moves it straight away;
+            // a click that doesn't move just picks it (nothing moves until the mouse has gone a few pixels)
             bool own = hh.kind == 0 || hh.kind == 7;
             if (own) {
                 auto& d = A.design.bodies[hh.i];
@@ -940,14 +940,13 @@ void buildInput(bool overUI) {
                 if (!picked) {
                     if (hh.kind == 0) { A.selVs = {hh.v}; A.sel.v = hh.v; }
                     else { A.selVs = {hh.v, (hh.v + 1) % n}; A.sel.v = -1; }
-                    A.armedKind = -1; A.dragKind = 0;
-                    return;
+                    A.armedKind = -1;
                 }
             } else if (!(A.armedKind == hh.kind && A.armedI == hh.i && A.armedV == hh.v)) {
-                A.armedKind = hh.kind; A.armedI = hh.i; A.armedV = hh.v; A.dragKind = 0;
+                A.armedKind = hh.kind; A.armedI = hh.i; A.armedV = hh.v;
                 if (hh.kind >= 1 && hh.kind <= 4 && hh.i >= 0) { A.sel = {2, hh.i, -1}; A.selVs.clear(); }
-                return;
             }
+            A.dragStart = w;   // (a point keeps its offset from the mouse: it doesn't jump onto the cursor)
             A.dragKind = 1; A.dragH = hh; A.dragMoved = false; A.dragPress = m; A.dragLive = false; A.dragExtrude = false;
             if (hh.kind == 8 && hh.i >= 0 && hh.i < (int)A.design.bodies.size() && A.design.bodies[hh.i].roundPath.size() < 2)
                 A.design.bodies[hh.i].roundPath = autoRoundPath(A.design.bodies[hh.i], A.design.breech.cart);   // moving an automatic layout: from here on it's yours
@@ -1004,9 +1003,14 @@ void buildInput(bool overUI) {
                 A.dragKind = 2; A.dragStart = w; A.dragLast = {0, 0}; A.dragMoved = false; A.dragPress = m; A.dragLive = false;
                 A.pressNext = hits.size() > 1 ? hits[(pos + 1) % hits.size()].body : -1;
             } else {
+                // (0.10.1) picked, and a drag from it moves it at once (it used to take a second press); a click that doesn't
+                // move just picks it, and clicking it again picks the part behind
                 A.sel = {1, hits[0].body, -1}; A.selVs.clear(); A.selCarve = -1;
-                A.dragKind = 0;
-                if (hits.size() > 1) toast("Selected " + A.design.bodies[hits[0].body].name + ". Alt-click it for the part behind it (" + std::to_string(hits.size()) + " here). Drag to move it.");
+                A.pressFace = {};
+                A.dragKind = 2; A.dragStart = w; A.dragLast = {0, 0}; A.dragMoved = false; A.dragPress = m; A.dragLive = false;
+                A.pressNext = -1;
+                static bool told = false;
+                if (hits.size() > 1 && !told) { told = true; toast("Selected " + A.design.bodies[hits[0].body].name + ". Click it again for the part behind it (" + std::to_string(hits.size()) + " here)."); }
             }
             return;
         }
@@ -1247,12 +1251,13 @@ void buildInput(bool overUI) {
                 V2 p = w;
                 // (0.9.9) a point keeps to the X or Y lock like a part does, and Shift keeps it in a straight line from where
                 // it started (level, upright or 45 degrees): a track stays straight
-                static V2 p0; static int p0k = -100, p0i = -1, p0v = -1; static Vector2 p0press{};
+                static V2 p0, pressW; static int p0k = -100, p0i = -1, p0v = -1; static Vector2 p0press{};
                 if (h.kind != 0 && h.kind != 7) {
                     if (p0k != h.kind || p0i != h.i || p0v != h.v || p0press.x != A.dragPress.x || p0press.y != A.dragPress.y) {
                         if (!pointGet(h.kind, h.i, h.v, p0)) p0 = w;
-                        p0k = h.kind; p0i = h.i; p0v = h.v; p0press = A.dragPress;
+                        p0k = h.kind; p0i = h.i; p0v = h.v; p0press = A.dragPress; pressW = A.dragStart;
                     }
+                    p = {w.x + p0.x - pressW.x, w.y + p0.y - pressW.y};   // (0.10.1) moved by the mouse's way, from where it was
                     if (A.axisLock == 1) p.y = p0.y;
                     if (A.axisLock == 2) p.x = p0.x;
                     if (!A.axisLock && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) {

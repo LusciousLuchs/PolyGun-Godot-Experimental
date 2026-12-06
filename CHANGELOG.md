@@ -8,6 +8,17 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.1-alpha
+
+Designer clean-up, part 1:
+
+- **Press and drag.** Pressing on any part picks it and moves it in one go: no more clicking first, then dragging. Corners, spring ends, pins and slot points work the same way, and they no longer jump to the mouse when you grab them. Click a part again for the one behind it.
+- **Size and place** at the top of a part's panel: where it is (X, Y, Z), how big it is (length, height, thickness) and how it's turned, all typed or dragged in one small block.
+- **Corners and edges**: round the corners with one slider (only the picked corners if you've picked some), soften the edges, or bevel them.
+- **A tidier panel.** The tab names fit. A part's ticks (Fixed, Bolt, Fire control, Ammo counter, Glows, Heat sink) sit in two columns. The finish is one row that opens the swatches, and *Paint it as it looks* / *Whole piece* moved into the material list. A welded part says how many parts it's welded to instead of listing them all.
+- Long setting names get their own line instead of running into their boxes.
+- The picked spring or pin has bigger dots, so they're easier to grab.
+
 ## 0.10.0-alpha (Alpha 10)
 
 - **Sights.** Firing tab > *Sights*: a sight line from the rear sight to the front sight, with green dots to drag in the side view. It can sit off to the side of the gun, like a Bren's or a Chauchat's. Aiming puts your eye on it, in Pose and on the range, and the gun is sighted in so its bullets meet the line (100 m for two-handed guns, 25 m for one-handed, or a distance you set).

@@ -2688,7 +2688,7 @@ int magStackOf(const BodyDef& b) { return b.magStack ? b.magStack : (b.gen.on ? 
 bool hasFireControl(const Design& d, std::string* why) {
     if (!d.breech.on || !d.fcgRequired || d.breech.ignition == "striker") return true;
     for (auto& b : d.bodies) if (b.fcg) return true;
-    if (why) *why = "No fire control group: tick Fire control group on a part (the trigger, say), or draw the trigger, sear and hammer.";
+    if (why) *why = "No fire control group: tick Fire control on a part (Part tab) (the trigger, say), or draw the trigger, sear and hammer.";
     return false;
 }
 std::string nextSelector(const BreechDef& b) {
