@@ -3,6 +3,7 @@
 #include "app/refpics.hpp"
 #include "app/app.hpp"
 #include "mounts.hpp"
+#include "solver.hpp"
 #include "app/scaletool.hpp"
 #include "app/faces.hpp"
 #include "app/meshtool.hpp"
@@ -74,7 +75,7 @@ void drawOverlay() {
     drawMoveGuides();
     drawHoverHelp();
     drawMeshTool();
-    if (A.mode == Mode::Build) { partRingsDraw(); cornerArrowsDraw(); pointArrowsDraw(); refOverlay(); }
+    if (A.mode == Mode::Build) { partRingsDraw(); partArrowsDraw(); cornerArrowsDraw(); pointArrowsDraw(); refOverlay(); }
     auto& D = A.design;
     A.handles.clear();
     Vector2 m = GetMousePosition();
@@ -282,10 +283,29 @@ void drawOverlay() {
         DrawCircleLinesV(h.s, r, c);
         if (mine) DrawCircleLinesV(h.s, r + 3, Color{c.r, c.g, c.b, 120});
     }
+    // (0.10.11) in the Move tool what shows depends on what it picks (the panel's Part / Points / Edges / Faces): corners
+    // only for Points, edges only for Edges; a whole part shows neither, so a press on it never reshapes it
+    const bool selTool = A.tool == Tool::Select;
     if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && A.tool != Tool::Faces && A.tool != Tool::Mesh && !meshShaped(D.bodies[A.sel.idx])) {   // (the Faces tool shows corners on both faces itself)
         auto& d = D.bodies[A.sel.idx];
         float z = bodyFront(A.sel.idx);
-        for (size_t v = 0; v < d.pts.size(); v++) {
+        if (selTool && A.selMode == 2) {   // edges: picked ones thick, the one under the mouse lit
+            int hot = -1; float hd = 8;
+            for (size_t v = 0; v < d.pts.size(); v++) {
+                Vector2 a = toScreen(W3(d.pts[v], z)), b = toScreen(W3(d.pts[(v + 1) % d.pts.size()], z));
+                double d2; sim::closestOnSeg({m.x, m.y}, {a.x, a.y}, {b.x, b.y}, &d2);
+                if (std::sqrt(d2) < hd) { hd = (float)std::sqrt(d2); hot = (int)v; }
+            }
+            if (A.dragKind != 0 || ImGui::GetIO().WantCaptureMouse) hot = -1;
+            for (size_t v = 0; v < d.pts.size(); v++) {
+                bool picked = std::find(A.selEdges.begin(), A.selEdges.end(), (int)v) != A.selEdges.end();
+                if (!picked && (int)v != hot) continue;
+                Vector2 a = toScreen(W3(d.pts[v], z)), b = toScreen(W3(d.pts[(v + 1) % d.pts.size()], z));
+                DrawLineEx(a, b, picked ? 4.f : 3.f, picked ? Color{255, 160, 40, 255} : Color{120, 230, 200, 230});
+            }
+            if (hot >= 0 && A.selEdges.size() < 2) viewText("Click: pick this edge   Shift: add it   Drag: move it", m.x + 14, m.y + 14, 12, Color{120, 230, 200, 230});
+        }
+        for (size_t v = 0; v < d.pts.size() && (!selTool || A.selMode == 1); v++) {
             Vector2 s = toScreen(W3(d.pts[v], z));
             bool hot = Vector2Distance(s, m) < 9;
             float r = hot ? 6.f : 4.5f;
@@ -294,7 +314,7 @@ void drawOverlay() {
             DrawRectangleLinesEx({s.x - r, s.y - r, 2 * r, 2 * r}, 1.5f, Color{255, 205, 60, 255});
             A.handles.insert(A.handles.begin(), {s, 0, A.sel.idx, (int)v});
         }
-        if (A.tool == Tool::Select) for (size_t v = 0; v < d.pts.size(); v++) {  // edge handles: drag to move an edge, Shift-drag to extrude it
+        if (selTool && A.selMode == 2) for (size_t v = 0; v < d.pts.size(); v++) {  // edge handles: drag to move an edge, Shift-drag to extrude it
             V2 a = d.pts[v], b = d.pts[(v + 1) % d.pts.size()];
             Vector2 s = toScreen(W3({(a.x + b.x) / 2, (a.y + b.y) / 2}, z));
             bool hot = Vector2Distance(s, m) < 8;
@@ -307,7 +327,7 @@ void drawOverlay() {
         // side edges (each corner's line across the thickness): a press splits it in the middle, making the part a 3D
         // mesh with a new corner there to pull. Not looking straight at the side: there they sit on the corners.
         Vector3 fwd = Vector3Normalize(Vector3Subtract(A.cam.target, A.cam.position));
-        if (A.tool == Tool::Select && !A.ortho && std::fabs(fwd.z) < 0.97f && !d.round && d.tiltX == 0 && d.tiltY == 0) {
+        if (selTool && A.selMode == 2 && !A.ortho && std::fabs(fwd.z) < 0.97f && !d.round && d.tiltX == 0 && d.tiltY == 0) {
             std::vector<P3d> N, F;
             depthRings(d, N, F);
             for (size_t v = 0; v < N.size(); v++) {
@@ -350,6 +370,10 @@ void drawOverlay() {
             viewText(hh->kind == 20 ? "Drag: move the whole slot (snaps to corners, middles and holes; Alt: free)"
                                     : "Drag: turn the slot about its middle (Shift: 15\xc2\xb0 steps)", m.x + 14, m.y + 12, 12, Color{255, 205, 60, 230});
         }
+    }
+    if (A.boxing && A.tool == Tool::Select && A.selMode > 0) {   // (0.10.11) what a box picks
+        static const char* W[4] = {"", "Points inside the box", "Edges inside the box", "Side faces inside the box"};
+        viewText(W[A.selMode], m.x + 14, m.y + 14, 12, Color{255, 205, 60, 230});
     }
     if (A.boxing) {
         Rectangle r{std::min(A.boxStart.x, m.x), std::min(A.boxStart.y, m.y), std::fabs(m.x - A.boxStart.x), std::fabs(m.y - A.boxStart.y)};

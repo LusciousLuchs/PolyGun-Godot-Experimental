@@ -254,7 +254,7 @@ int main(int argc, char** argv) {
     if (sideArg) sideView();
     if (!selectArg.empty()) { int i = A.design.bodyIndex(selectArg); if (i >= 0) { A.sel = {1, i, -1}; if (std::getenv("GUNSMITH_MARKBOLT")) A.design.bodies[i].bolt = true; if (std::getenv("GUNSMITH_ACROSSPART")) { A.design.bodies[i].acrossMin = -3; A.design.bodies[i].acrossMax = 6; A.design.bodies[i].acrossK = 0.4; } } }   // (screenshots) marked as a bolt
     if (const char* c = std::getenv("GUNSMITH_SELVS"); c && A.sel.kind == 1) {   // (screenshots) "v,v,...": pick these corners of the selected part
-        A.selVs.clear(); for (const char* q = c; q; q = std::strchr(q, ',')) { if (*q == ',') q++; A.selVs.push_back(std::atoi(q)); }
+        A.selVs.clear(); A.selMode = 1; for (const char* q = c; q; q = std::strchr(q, ',')) { if (*q == ',') q++; A.selVs.push_back(std::atoi(q)); }
     }
     if (const char* c = std::getenv("GUNSMITH_PARTRING")) { int ax = 0; double dg = 0; A.rotateMode = true; if (std::sscanf(c, "%d,%lf", &ax, &dg) == 2) partRingTest(ax, dg); }   // (tests) the selected part's rings
     if (carveTool) A.tool = Tool::Carve;

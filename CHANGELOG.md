@@ -8,6 +8,16 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.11-alpha
+
+### Picking points, edges and faces
+
+- **Part, Points, Edges and Faces** buttons at the top of the right-hand panel set what a click in the view picks. Part is the usual: a press on a part only moves it. It no longer grabs a corner or an edge and reshapes it by mistake.
+- **Points**: click a corner, Shift-click for more, or drag a box over them. Drag a picked one to move them all.
+- **Edges**: click anywhere along an edge, Shift-click for more, or drag a box. Drag to move them all. Ctrl-drag one edge pulls out a new step.
+- **Faces**: click a face, Shift-click for more, or drag a box over its sides. Drag a picked face to push or pull them all together. Ctrl-drag extrudes one.
+- **Drag parts across the gun**: a selected part shows arrows. Red moves it along, green up, and blue across the gun (its Z offset), no typing needed. Z is also in *Size and place* with X and Y.
+
 ## 0.10.10-alpha
 
 ### The attachment designer catches up

@@ -291,7 +291,7 @@ void spawnSpareMag() {
 }
 
 const char* TOOL_HINT[] = {
-    "Move: press any part and drag it (click it again for the part behind). Drag a corner, a spring end or a track point the same way. X, Y or Z while dragging keeps one axis; type a number for an exact move.",
+    "Move: press any part and drag it (click it again for the part behind); its arrows move it along, up or across the gun. Springs, pins and track points drag too. X, Y or Z while dragging keeps one axis; type a number for an exact move. Points, Edges and Faces at the top of the panel pick those instead.",
     "Click to place corners. Click the first one again, or press Enter, to close the part.",
     "Click where two parts overlap to pin them so they pivot. Over one part, it pins it to the ground.",
     "Click one part, then another: they become one solid piece. Nothing is added to the gun.",

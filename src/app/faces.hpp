@@ -9,3 +9,4 @@ bool selectFacesInput(bool overUI);   // Select tool: the selected part's faces 
 #include "app/app.hpp"
 void facePushStart(const App::FacePick& f, bool extrude);   // start pushing (or extruding) that face; the mouse is down
 bool pushTypingOpen();          // a number can be typed for a push now (while dragging, or just after)
+void boxPickFaces(Rectangle r, bool add);   // (0.10.11) Faces: the selected part's side faces whose corners are all inside r (screen)

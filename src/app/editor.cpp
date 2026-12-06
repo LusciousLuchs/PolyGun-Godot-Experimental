@@ -170,7 +170,7 @@ Arrows gCornerA;
 std::vector<V2> gCornerOrig;
 std::vector<double> gCornerZn, gCornerZf;
 bool cornerArrowsShown() {
-    if (!(A.mode == Mode::Build && A.tool == Tool::Select && !A.rotateMode && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()
+    if (!(A.mode == Mode::Build && A.tool == Tool::Select && (A.selMode == 1 || A.selMode == 2) && !A.rotateMode && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()
           && !A.selVs.empty() && !A.faceDragging && !A.posing && CFG.editArrows)) return false;
     const BodyDef& d = A.design.bodies[A.sel.idx];
     return !meshShaped(d) && d.pts.size() >= 3;
@@ -225,6 +225,68 @@ void cornerArrowsDraw() {
     if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)A.design.bodies.size()) return;
     cornerArrowsSetup();   // (while dragging too: they follow the corners)
     arrowsDraw(gCornerA, [](Vector3 w) { return toScreen(w); }, "mm", 1 / U);
+}
+// ---------------------------------------------------------------- move arrows on a whole part (0.10.11)
+// The owner's: "not being able to move parts on offset by just dragging them; not everyone wants to type in a number".
+// Red along the gun, green up, blue across it (its Z offset): the whole welded piece moves; Ctrl or the snap steps.
+namespace {
+Arrows gPartA;
+double gPartAMoved = 0;   // mm already applied along the arrow being dragged
+bool partArrowsShown() {
+    return A.mode == Mode::Build && A.tool == Tool::Select && A.selMode == 0 && !A.rotateMode && A.sel.kind == 1 && A.sel.idx >= 0
+        && A.sel.idx < (int)A.design.bodies.size() && !A.faceDragging && !A.posing && CFG.editArrows && A.dragKind == 0 && !A.boxing
+        && partShown(A.design, A.design.bodies[A.sel.idx]);
+}
+void partArrowsSetup() {
+    int i = A.sel.idx;
+    gPartA.c = W3(centroidOf(A.design.bodies[i]), bodyFront(i));
+    gPartA.ax[0] = {1, 0, 0}; gPartA.ax[1] = {0, 1, 0}; gPartA.ax[2] = {0, 0, 1};
+    gPartA.label[0] = "Along"; gPartA.label[1] = "Up"; gPartA.label[2] = "Across (Z)";
+    arrowsFit(gPartA, [](Vector3 w) { return toScreen(w); }, 70);
+}
+}  // namespace
+bool partArrowsInput(bool overUI) {
+    ToScreen ts = [](Vector3 w) { return toScreen(w); };
+    if (gPartA.axis >= 0) {
+        int i = A.sel.idx;
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || A.sel.kind != 1 || i < 0 || i >= (int)A.design.bodies.size()) {
+            static const char* W[3] = {"along", "up", "across"};
+            if (std::fabs(gPartAMoved) > 1e-9 && i >= 0 && i < (int)A.design.bodies.size())
+                A.nextLabel = "Moved " + A.design.bodies[i].name + " " + W[gPartA.axis] + " " + fmtQ(Q::Length, gPartAMoved);
+            gPartA.axis = -1;
+            if (std::fabs(gPartAMoved) > 1e-9) commit();
+            return true;
+        }
+        bool snap = (A.snapOn && !IsKeyDown(KEY_LEFT_ALT)) || IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+        double mm = arrowsDrag(gPartA, GetMousePosition()) / U;
+        if (snap) mm = snapv(mm, true);
+        double d = mm - gPartAMoved;
+        if (d != 0) {
+            for (int k : weldedWith(A.design, i)) {
+                if (gPartA.axis == 0) moveBody(k, d, 0);
+                else if (gPartA.axis == 1) moveBody(k, 0, -d);   // (the designer's y runs down the screen)
+                else A.design.bodies[k].z += d;
+            }
+            gPartAMoved = mm;
+        }
+        gPartA.moved = mm * U;
+        return true;
+    }
+    gPartA.hot = -1;
+    if (!partArrowsShown()) return false;
+    partArrowsSetup();
+    gPartA.hot = overUI ? -1 : arrowsPick(gPartA, ts, GetMousePosition());
+    if (gPartA.hot < 0 || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return false;
+    gPartAMoved = 0;
+    arrowsBegin(gPartA, gPartA.hot, ts, GetMousePosition());
+    return true;
+}
+void partArrowsDraw() {
+    if (gPartA.axis < 0 && !partArrowsShown()) return;
+    if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)A.design.bodies.size()) return;
+    if (gPartA.axis < 0) partArrowsSetup();
+    else gPartA.c = W3(centroidOf(A.design.bodies[A.sel.idx]), bodyFront(A.sel.idx));   // (follows the part; the drag's own start stays)
+    arrowsDraw(gPartA, [](Vector3 w) { return toScreen(w); }, "mm", 1 / U);
 }
 // ---------------------------------------------------------------- points: joint dots, the breech face and muzzle, round paths
 // (0.9.9, the owner's: "no ability to lock the orientation or movement of tracks when moving them"; "the X Y Z movement
@@ -868,9 +930,15 @@ void buildInput(bool overUI) {
         static std::string selVsPart;
         std::string cur = (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()) ? A.design.bodies[A.sel.idx].id : "";
         static bool started = false;   // (the first frame's selection isn't a change: corners picked at start stay picked)
-        if (cur != selVsPart) { if (started) A.selVs.clear(); if (!selVsPart.empty()) { A.selCarve = -1; A.selMount = -1; } selVsPart = cur; }
+        if (cur != selVsPart) { if (started) { A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); } if (!selVsPart.empty()) { A.selCarve = -1; A.selMount = -1; } selVsPart = cur; }
         started = true;
-        if (!cur.empty()) { int n = (int)A.design.bodies[A.sel.idx].pts.size(); A.selVs.erase(std::remove_if(A.selVs.begin(), A.selVs.end(), [n](int v) { return v < 0 || v >= n; }), A.selVs.end()); }
+        if (!cur.empty()) {
+            int n = (int)A.design.bodies[A.sel.idx].pts.size();
+            A.selVs.erase(std::remove_if(A.selVs.begin(), A.selVs.end(), [n](int v) { return v < 0 || v >= n; }), A.selVs.end());
+            A.selEdges.erase(std::remove_if(A.selEdges.begin(), A.selEdges.end(), [n](int v) { return v < 0 || v >= n; }), A.selEdges.end());
+        }
+        if (A.tool != Tool::Select || A.selMode != 2) A.selEdges.clear();
+        if (A.tool != Tool::Select || A.selMode != 3) A.selFaces.clear();
     }
     {   // GUNSMITH_SHAPEDEMO: a rounded block, a wedge, a slotted block and a tube above the gun, one a frame from frame 15
         static int frames = 0, step = 0;
@@ -895,6 +963,7 @@ void buildInput(bool overUI) {
     if (A.tool == Tool::Scale) { scaleInput(overUI); return; }
     if (A.tool == Tool::Faces || (A.faceDragging && A.tool != Tool::Select)) { facesInput(overUI); return; }
     if (partRingsInput(overUI)) return;   // the selected part's rotation rings
+    if (partArrowsInput(overUI)) return;     // (0.10.11) a whole part's move arrows, across the gun too
     if (cornerArrowsInput(overUI)) return;   // the picked corners' move arrows
     if (pointArrowsInput(overUI)) return;    // ...and a picked point's (a track's end, a pin, a spring's end)
     if (selectFacesInput(overUI)) return;
@@ -1010,7 +1079,7 @@ void buildInput(bool overUI) {
         }
         case Tool::Select: break;
         }
-        if (dbl && A.sel.kind == 1) {  // insert vertex on an edge of the selected part
+        if (dbl && A.sel.kind == 1 && (A.selMode == 1 || A.selMode == 2)) {  // insert vertex on an edge of the selected part (picking points or edges)
             auto& d = A.design.bodies[A.sel.idx];
             if (auto* h = handleAt(m); h && h->kind == 7 && h->i == A.sel.idx) {  // on an edge's diamond: exactly halfway
                 if (!splitReady()) return;
@@ -1052,8 +1121,20 @@ void buildInput(bool overUI) {
             toast("Split the side edge: the part is a 3D mesh now. Drag the new corner (or its arrows) to shape it; Move goes back.");
             return;
         }
-        if (auto* h = handleAt(m)) {
-            Handle hh = *h;
+        const Handle* hp = handleAt(m);
+        Handle edgeH{};
+        if (!hp && A.tool == Tool::Select && A.selMode == 2 && A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()) {
+            // (0.10.11) Edges: anywhere along an edge of the selected part picks it, not just its middle diamond
+            const auto& d = A.design.bodies[A.sel.idx];
+            float z = bodyFront(A.sel.idx), bd = 8;
+            for (size_t k = 0; k < d.pts.size(); k++) {
+                Vector2 a = toScreen(W3(d.pts[k], z)), b = toScreen(W3(d.pts[(k + 1) % d.pts.size()], z));
+                double d2; sim::closestOnSeg({m.x, m.y}, {a.x, a.y}, {b.x, b.y}, &d2);
+                if (std::sqrt(d2) < bd) { bd = (float)std::sqrt(d2); edgeH = {m, 7, A.sel.idx, (int)k}; hp = &edgeH; }
+            }
+        }
+        if (hp) {
+            Handle hh = *hp;
             // (0.10.1, the owner's: "the editor is clunky") one press picks a corner, an edge or any other handle (a joint's
             // point, the breech face or muzzle, a magazine's round path point) and a drag from it moves it straight away;
             // a click that doesn't move just picks it (nothing moves until the mouse has gone a few pixels)
@@ -1062,8 +1143,20 @@ void buildInput(bool overUI) {
                 auto& d = A.design.bodies[hh.i];
                 int n = (int)d.pts.size();
                 bool picked = hh.kind == 0 ? std::find(A.selVs.begin(), A.selVs.end(), hh.v) != A.selVs.end()
-                                           : A.sel.v == -1 && A.selVs.size() == 2 && std::find(A.selVs.begin(), A.selVs.end(), hh.v) != A.selVs.end() &&
-                                                 std::find(A.selVs.begin(), A.selVs.end(), (hh.v + 1) % n) != A.selVs.end();
+                                           : std::find(A.selEdges.begin(), A.selEdges.end(), hh.v) != A.selEdges.end();
+                auto edgeCorners = [&]() {   // every picked edge's two corners: what a drag moves
+                    A.selVs.clear();
+                    for (int e : A.selEdges)
+                        for (int v : {e, (e + 1) % n})
+                            if (std::find(A.selVs.begin(), A.selVs.end(), v) == A.selVs.end()) A.selVs.push_back(v);
+                };
+                if (hh.kind == 7 && shift) {   // Shift-click adds an edge to the picked ones, or takes it out
+                    auto it = std::find(A.selEdges.begin(), A.selEdges.end(), hh.v);
+                    if (it != A.selEdges.end()) A.selEdges.erase(it); else A.selEdges.push_back(hh.v);
+                    edgeCorners();
+                    A.sel.v = -1; A.dragKind = 0;
+                    return;
+                }
                 if (hh.kind == 0 && shift) {   // Shift-click adds a corner to the selection, or takes it out
                     auto it = std::find(A.selVs.begin(), A.selVs.end(), hh.v);
                     if (it != A.selVs.end()) A.selVs.erase(it); else A.selVs.push_back(hh.v);
@@ -1072,9 +1165,9 @@ void buildInput(bool overUI) {
                 }
                 if (!picked) {
                     if (hh.kind == 0) { A.selVs = {hh.v}; A.sel.v = hh.v; }
-                    else { A.selVs = {hh.v, (hh.v + 1) % n}; A.sel.v = -1; }
+                    else { A.selEdges = {hh.v}; A.selVs = {hh.v, (hh.v + 1) % n}; A.sel.v = -1; }
                     A.armedKind = -1;
-                }
+                } else if (hh.kind == 7) edgeCorners();
             } else if (!(A.armedKind == hh.kind && A.armedI == hh.i && A.armedV == hh.v)) {
                 A.armedKind = hh.kind; A.armedI = hh.i; A.armedV = hh.v;
                 if (hh.kind >= 1 && hh.kind <= 4 && hh.i >= 0) { A.sel = {2, hh.i, -1}; A.selVs.clear(); }
@@ -1090,10 +1183,12 @@ void buildInput(bool overUI) {
                 if (hh.kind == 0) {
                     A.sel.v = hh.v;
                 } else {
-                    int n = (int)d.pts.size(), v = hh.v;
-                    if (shift && n + 2 > MAX_CORNERS) { cornerLimitToast(); shift = false; }  // too many corners: just move the edge
-                    A.selVs = {v, (v + 1) % n};
-                    A.dragExtrude = shift;   // extrude: the edge's two corners are copied once the drag really starts
+                    int n = (int)d.pts.size();
+                    // (0.10.11: Shift picks several now; Ctrl-drag on one edge pulls out a new step)
+                    bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+                    if (ctrl && n + 2 > MAX_CORNERS) { cornerLimitToast(); ctrl = false; }  // too many corners: just move the edge
+                    (void)n;
+                    A.dragExtrude = ctrl && A.selEdges.size() <= 1;   // extrude: the edge's two corners are copied once the drag really starts
                     A.sel.v = -1;
                 }
                 A.dragOrig = d.pts;
@@ -1110,6 +1205,16 @@ void buildInput(bool overUI) {
             bool there = false;
             for (auto& h : hits) if (h.body == A.sel.idx) there = true;
             if (!there) hits.insert(hits.begin(), Hit{A.sel.idx, 0.f, w});
+        }
+        if (!hits.empty() && A.tool == Tool::Select && A.selMode != 0) {
+            // (0.10.11) picking points, edges or faces: a press on the selected part never moves it. It starts a box (what's
+            // inside is picked); a press on another part selects that one
+            bool onSel = false;
+            for (auto& h : hits) onSel |= A.sel.kind == 1 && h.body == A.sel.idx;
+            A.armedKind = -1;
+            if (onSel) { A.boxing = true; A.boxStart = m; return; }
+            A.sel = {1, hits[0].body, -1}; A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); A.selCarve = -1; A.dragKind = 0;
+            return;
         }
         if (!hits.empty()) {
             // the selected part (or its welded piece) under the cursor: a drag moves it, and a plain click picks the
@@ -1159,8 +1264,34 @@ void buildInput(bool overUI) {
         A.boxing = false;
         Rectangle r{std::min(A.boxStart.x, m.x), std::min(A.boxStart.y, m.y), std::fabs(m.x - A.boxStart.x), std::fabs(m.y - A.boxStart.y)};
         bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-        if (r.width < 4 && r.height < 4) { if (!shift) { A.sel = {}; A.selVs.clear(); } return; }
-        if (A.sel.kind == 1 && A.sel.idx < (int)A.design.bodies.size()) {
+        bool onPart = false;   // (a click on the selected part itself in Points/Edges/Faces: it stays selected)
+        if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size())
+            for (auto& h : bodiesUnderMouse()) onPart |= h.body == A.sel.idx;
+        if (r.width < 4 && r.height < 4) {
+            if (!shift) {
+                if (onPart && A.selMode != 0) { A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); }
+                else { A.sel = {}; A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); }
+            }
+            return;
+        }
+        if (A.sel.kind == 1 && A.sel.idx < (int)A.design.bodies.size() && A.selMode == 2) {   // (0.10.11) edges with both ends inside
+            auto& d = A.design.bodies[A.sel.idx];
+            float z = bodyFront(A.sel.idx);
+            int n = (int)d.pts.size();
+            if (!shift) A.selEdges.clear();
+            for (int e = 0; e < n; e++)
+                if (CheckCollisionPointRec(toScreen(W3(d.pts[e], z)), r) && CheckCollisionPointRec(toScreen(W3(d.pts[(e + 1) % n], z)), r) &&
+                    std::find(A.selEdges.begin(), A.selEdges.end(), e) == A.selEdges.end()) A.selEdges.push_back(e);
+            A.selVs.clear();
+            for (int e : A.selEdges) for (int v : {e, (e + 1) % n}) if (std::find(A.selVs.begin(), A.selVs.end(), v) == A.selVs.end()) A.selVs.push_back(v);
+            if (!A.selEdges.empty()) toast(TextFormat("%d edge%s picked. Drag one to move them together.", (int)A.selEdges.size(), A.selEdges.size() == 1 ? "" : "s"));
+            return;
+        }
+        if (A.sel.kind == 1 && A.sel.idx < (int)A.design.bodies.size() && A.selMode == 3) {   // (0.10.11) side faces with both corners inside
+            boxPickFaces(r, shift);
+            return;
+        }
+        if (A.sel.kind == 1 && A.sel.idx < (int)A.design.bodies.size() && A.selMode == 1) {
             auto& d = A.design.bodies[A.sel.idx];
             float z = bodyFront(A.sel.idx);
             if (!shift) A.selVs.clear();
@@ -1352,7 +1483,7 @@ void buildInput(bool overUI) {
                     d.rad.insert(d.rad.begin() + at, {0.0, 0.0});
                     d.bulge.insert(d.bulge.begin() + at, {0.0, 0.0});
                     d.bulge[v] = 0;
-                    A.selVs = {at, at + 1};
+                    A.selVs = {at, at + 1}; A.selEdges = {at};
                     A.dragOrig = d.pts;
                     A.dragMoved = true;
                 }

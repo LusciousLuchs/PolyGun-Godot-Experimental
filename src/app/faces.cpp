@@ -472,6 +472,7 @@ void finish(bool keep) {
         A.sel = {1, A.faceDrag.body, -1};
         A.selVs = {e, (e + 1) % n};
         A.facePicked = A.faceDrag;
+        if (A.tool == Tool::Select) A.selFaces = {A.faceDrag};
         toast("Extruded. Its new face is picked: drag it again to push it further, or drag its corners (or Scale them) to taper it.");
     }
     A.faceExtruded = false; A.faceExtrudedWall = false;
@@ -722,35 +723,114 @@ void facesInput(bool overUI) {
     }
 }
 
-// ---------------------------------------------------------------- the Select tool, Sprocket-style
-// Every face of the selected part works as its outline's edges do: hover it, click to pick it, press it again and drag
-// to push or pull it (Shift: extrude). The corners on its far face (circles) are picked and dragged the same way.
+// ---------------------------------------------------------------- the Move tool picking faces (0.10.11)
+// The owner's: "change the selection system to how Sprocket does it: points, edges and faces; selecting multiple of each".
+// With Faces picked in the panel: click a face of the selected part to pick it, Shift-click to add more (or take one out),
+// and drag a picked face: one face pushes and pulls as the Push/pull tool does (Ctrl: extrude), several all move out
+// along their own way by the same amount (side walls offset, the near and far faces thicken it).
+namespace {
+bool sameFace(const App::FacePick& a, const App::FacePick& b) { return a.body == b.body && a.kind == b.kind && a.edge == b.edge; }
+struct Multi { bool on = false; std::vector<App::FacePick> f; BodyDef orig; int body = -1; App::FacePick lead; double p = 0; } gMulti;
+void multiApply(double p) {
+    if (gMulti.body < 0 || gMulti.body >= (int)A.design.bodies.size()) return;
+    BodyDef& d = A.design.bodies[gMulti.body];
+    d = gMulti.orig;
+    int n = (int)d.pts.size(), nearC = 0, farC = 0;
+    std::vector<V2> add(n, {0, 0});
+    for (auto& f : gMulti.f) {
+        if (f.kind == 0 && f.edge >= 0 && f.edge < n) {
+            V2 nn = outward(gMulti.orig, f.edge);
+            for (int v : {f.edge, (f.edge + 1) % n}) { add[v].x += nn.x * p; add[v].y += nn.y * p; }
+        } else if (f.kind == 1) nearC++;
+        else if (f.kind == 2) farC++;
+    }
+    for (int v = 0; v < n; v++) { d.pts[v].x += add[v].x; d.pts[v].y += add[v].y; }
+    if (nearC || farC) {   // the near and far faces: thicker (or thinner) out from each picked one
+        double t0 = gMulti.orig.thick, t = std::max(0.5, t0 + p * ((nearC ? 1 : 0) + (farC ? 1 : 0))), dt = t - t0;
+        d.thick = t;
+        if (nearC && !farC) d.z = gMulti.orig.z + dt / 2;
+        else if (farC && !nearC) d.z = gMulti.orig.z - dt / 2;
+        carve::rethick(d, t0);
+    }
+    gMulti.p = p;
+}
+void multiStep() {
+    if (!A.faceLive && Vector2Distance(GetMousePosition(), A.faceStart) >= 5 * CFG.uiScale) A.faceLive = true;
+    bool enter = typeKeys();
+    if (!gTyped.empty()) A.faceLive = true;
+    double p;
+    if (!typedValue(p)) p = snapv(pushed(gMulti.lead), A.snapOn);
+    if (A.faceLive) multiApply(p);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsKeyPressed(KEY_ESCAPE)) {   // put it back
+        if (gMulti.body >= 0 && gMulti.body < (int)A.design.bodies.size()) A.design.bodies[gMulti.body] = gMulti.orig;
+        gMulti.on = false; gTyped.clear();
+        return;
+    }
+    if (enter || !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        gMulti.on = false; gTyped.clear();
+        if (A.faceLive && std::fabs(gMulti.p) > 1e-9) {
+            A.nextLabel = TextFormat("Pushed %d faces of %s %s", (int)gMulti.f.size(), gMulti.orig.name.c_str(), fmtQ(Q::Length, gMulti.p).c_str());
+            commit();
+        } else if (gMulti.body >= 0 && gMulti.body < (int)A.design.bodies.size()) A.design.bodies[gMulti.body] = gMulti.orig;
+    }
+}
+}  // namespace
 bool selectFacesInput(bool overUI) {
     if (A.tool != Tool::Select || A.mode != Mode::Build) return false;
-    // (0.9.32, the owner's: "it keeps trying to drag faces when I just want to move a piece": Move only moves. A face
-    // push already under way, started by the E key, still finishes.)
     if (A.cornerDragging || A.faceDragging) { facesInput(overUI); return true; }
+    if (gMulti.on) { multiStep(); return true; }
     A.faceHover = {}; A.facePicked = {}; A.cornerHover = {};
-    return false;
+    if (A.selMode != 3) return false;   // (0.9.32: whole parts, points and edges never push faces)
     bool selPart = A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size();
-    if (!selPart || A.facePicked.body != A.sel.idx) A.facePicked = {};
-    if (A.cornerDragging || A.faceDragging) { facesInput(overUI); return true; }
-    A.faceHover = {};
-    if (!selPart || overUI || A.dragKind != 0 || !(editable(A.design.bodies[A.sel.idx]) || roundPushable(A.design.bodies[A.sel.idx]))) { A.cornerHover = {}; return false; }
-    // the far face's corners
-    A.cornerHover = {};
-    Vector2 m = GetMousePosition();
-    float best = 1e9f;
-    for (auto& cd : cornerDots()) {
-        float dd = Vector2Distance(cd.s, m);
-        if (dd < 8 && dd < best) { best = dd; A.cornerHover = {A.sel.idx, cd.idx, cd.far}; }
-    }
-    if (A.cornerHover.body >= 0) {
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) facesInput(overUI);   // (picks it, or starts dragging a picked one)
+    if (!selPart) { A.selFaces.clear(); return false; }
+    A.selFaces.erase(std::remove_if(A.selFaces.begin(), A.selFaces.end(), [](const App::FacePick& f) { return f.body != A.sel.idx; }), A.selFaces.end());
+    if (overUI || A.dragKind != 0 || A.boxing) return false;
+    A.faceHover = pick(mouseRay(), A.sel.idx);
+    if (A.faceHover.body < 0 || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return false;
+    bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT), ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    const App::FacePick h = A.faceHover;
+    auto it = std::find_if(A.selFaces.begin(), A.selFaces.end(), [&](const App::FacePick& f) { return sameFace(f, h); });
+    if (shift) {   // add it, or take it out
+        if (it != A.selFaces.end()) A.selFaces.erase(it); else A.selFaces.push_back(h);
         return true;
     }
-    A.faceHover = pick(mouseRay(), A.sel.idx);
-    return false;
+    if (it == A.selFaces.end()) A.selFaces = {h};
+    else it->at = h.at;   // (pushed from where it was pressed)
+    bool several = A.selFaces.size() > 1;
+    for (auto& f : A.selFaces) several &= f.kind <= 2;   // (a round part's ends and sides push one at a time)
+    if (!several || ctrl || !editable(A.design.bodies[A.sel.idx])) {
+        A.selFaces = {h};
+        begin(h, false, ctrl);
+        return true;
+    }
+    BodyDef& d = A.design.bodies[A.sel.idx];
+    fixShape(d);
+    gMulti = {true, A.selFaces, d, A.sel.idx, h, 0};
+    A.faceStart = GetMousePosition(); A.faceLive = false; gTyped.clear();
+    return true;
+}
+void boxPickFaces(Rectangle r, bool add) {
+    if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)A.design.bodies.size()) return;
+    int i = A.sel.idx;
+    const BodyDef& d = A.design.bodies[i];
+    if (!add) A.selFaces.clear();
+    if (!editable(d)) return;
+    std::vector<P3d> N, F; depthRings(d, N, F);
+    int n = (int)N.size();
+    if (n != (int)d.pts.size()) return;
+    bool allIn = true;
+    for (int e = 0; e < n; e++) {
+        int e2 = (e + 1) % n;
+        bool in = true;
+        for (const P3d* q : {&N[e], &N[e2], &F[e], &F[e2]}) in &= CheckCollisionPointRec(toScreen(ringW(i, *q)), r);
+        allIn &= in;
+        if (!in) continue;
+        App::FacePick f{i, 0, e, Vector3Scale(Vector3Add(ringW(i, N[e]), ringW(i, F[e2])), 0.5f)};
+        if (std::none_of(A.selFaces.begin(), A.selFaces.end(), [&](const App::FacePick& g) { return sameFace(g, f); })) A.selFaces.push_back(f);
+    }
+    if (A.selFaces.empty()) return;
+    toast(TextFormat("%d face%s picked. Drag one to push them all out together; Shift-click adds or takes one out.", (int)A.selFaces.size(), A.selFaces.size() == 1 ? "" : "s"));
+    (void)allIn;
 }
 void facePushStart(const App::FacePick& f, bool extrude) { begin(f, false, extrude); }
 
@@ -824,7 +904,34 @@ void drawFaces() {
             for (size_t k = 0; k < R.size(); k++) DrawLineEx(toScreen(ringW(h.body, R[k])), toScreen(ringW(h.body, R[(k + 1) % R.size()])), 2.f, thin);
         }
         Vector2 m = GetMousePosition();
-        DrawText("Click to pick this face", (int)m.x + 14, (int)m.y + 14, 13, thin);
+        if (A.selFaces.size() < 2) DrawText("Click: pick this face   Shift: add it   Drag: push it", (int)m.x + 14, (int)m.y + 14, 13, thin);
+    }
+    if (A.tool == Tool::Select && A.selMode == 3 && !A.faceDragging) {   // (0.10.11) the picked faces
+        Color fill{255, 160, 40, gMulti.on ? (unsigned char)60 : (unsigned char)80}, line{255, 160, 40, 255};
+        for (auto& f : A.selFaces) {
+            if (f.body < 0 || f.body >= (int)A.design.bodies.size()) continue;
+            const BodyDef& d = A.design.bodies[f.body];
+            std::vector<P3d> RN, RF; depthRings(d, RN, RF);
+            int n = (int)RN.size();
+            if (f.kind >= 3) drawRoundFace(f, line, fill, false);
+            else if (f.kind == 0 && f.edge >= 0 && f.edge < n) {
+                int e2 = (f.edge + 1) % n;
+                Vector2 q[4] = {toScreen(ringW(f.body, RN[f.edge])), toScreen(ringW(f.body, RN[e2])), toScreen(ringW(f.body, RF[e2])), toScreen(ringW(f.body, RF[f.edge]))};
+                DrawTriangle(q[0], q[1], q[2], fill); DrawTriangle(q[0], q[2], q[1], fill);
+                DrawTriangle(q[0], q[2], q[3], fill); DrawTriangle(q[0], q[3], q[2], fill);
+                for (int k = 0; k < 4; k++) DrawLineEx(q[k], q[(k + 1) % 4], 2, line);
+            } else if (f.kind == 1 || f.kind == 2) {
+                const auto& R = f.kind == 1 ? RN : RF;
+                for (size_t k = 0; k < R.size(); k++) DrawLineEx(toScreen(ringW(f.body, R[k])), toScreen(ringW(f.body, R[(k + 1) % R.size()])), 2.5f, line);
+            }
+        }
+        if (gMulti.on) {   // how far
+            std::string t = !gTyped.empty() ? "Typed: " + gTyped + "   (Enter)" : std::string(TextFormat("%d faces %+.1f mm   (or type a number)", (int)gMulti.f.size(), gMulti.p));
+            Vector2 m = GetMousePosition();
+            int tw = MeasureText(t.c_str(), 16) + 10, x = (int)m.x - tw - 12, y = (int)m.y - 34;
+            DrawRectangle(x, y, tw, 22, Color{20, 24, 32, 220});
+            DrawText(t.c_str(), x + 5, y + 3, 16, line);
+        }
     }
     const App::FacePick& f = A.faceDragging ? A.faceDrag : selTool ? A.facePicked : A.faceHover.body >= 0 ? A.faceHover : A.facePicked;
     if (f.body < 0 || f.body >= (int)A.design.bodies.size()) return;
@@ -898,4 +1005,4 @@ void drawPushBox() {
 }
 
 // a number can be typed for a push now (numpad keys shouldn't turn the view meanwhile)
-bool pushTypingOpen() { return A.faceDragging || (A.tool == Tool::Faces && gLast.on && A.lastSnap == gLast.after); }
+bool pushTypingOpen() { return A.faceDragging || gMulti.on || (A.tool == Tool::Faces && gLast.on && A.lastSnap == gLast.after); }

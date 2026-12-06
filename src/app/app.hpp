@@ -124,6 +124,11 @@ struct App {
     bool faceDragging = false, faceFollow = false, faceExtruded = false;   // follow: E pressed, finish with a click
     bool faceLive = false;
     bool faceExtrudedWall = false;       // the face being drawn out is a side wall that just got two new corners
+    // (0.10.11, the owner's: "change the selection system to how Sprocket does it: points, edges and faces in the right side
+    // menu, several of each") what the Move tool picks: 0 whole parts, 1 points (corners), 2 edges, 3 faces
+    int selMode = 0;
+    std::vector<int> selEdges;           // picked edges of the selected part (edge e runs from corner e to e + 1)
+    std::vector<FacePick> selFaces;      // picked faces of the selected part
     FacePick pressFace;                  // the face of the selected part under the mouse when it was pressed (a click picks it)
     bool cornerPicked = false;           // cornerDrag was clicked once: a second press drags it               // a face or corner drag has gone past the few-pixel dead zone
     std::vector<V2> faceOrig; double faceOrigZ = 0, faceOrigThick = 0; std::vector<CarveDef> faceOrigCarves;

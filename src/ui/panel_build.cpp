@@ -1235,7 +1235,7 @@ static void sizePlaceRows(BodyDef& b) {
     double px = c.x, py = -c.y, pz = b.z;
     bool mx = field(0, "X", "##szx", px, Q::Length, SIGNED, "Where its middle is along the gun (+ toward the muzzle). Moves its welded piece with it.");
     bool my = field(1, "Y", "##szy", py, Q::Length, SIGNED, "Where its middle is, up and down (+ up).");
-    bool mz = field(2, "Z", "##szz", pz, Q::Length, SIGNED, "Where it sits across the gun: 0 on the bore, + the gun's right side (toward you in the side view).\nParts only touch where they overlap across the gun too.");
+    bool mz = field(2, "Z", "##szz", pz, Q::Length, SIGNED, "Its offset across the gun: 0 on the bore, + the gun's right side (toward you in the side view).\nOr drag the blue arrow on the part in the view. Parts only touch where they overlap across the gun too.");
     tutAnchor("part:depth");
     if (mx || my) {
         px = std::clamp(px, -5000.0, 5000.0); py = std::clamp(py, -5000.0, 5000.0);
@@ -3912,6 +3912,29 @@ static void layersTab() {
 // ---------------------------------------------------------------- the Look tab (0.10.9)
 // (the owner's friend, a 3D modeller: "texturing and material should be subdivided, it's too dense; they should be
 // their own tab") the selected part's colour, material, finish, wear, surface and glow, each in its own section
+// (0.10.11, the owner's: "the selection system how Sprocket does it: points, edges and faces in the right side menu")
+// What a click in the view picks with the Move tool. Picking one switches to Move.
+static void selectModeStrip() {
+    struct M { const char* icon; const char* name; const char* tip; } ms[4] = {
+        {ICON_FA_CUBE, "Part", "Click a part to pick it, drag it to move it (its welded piece comes along).\nThe arrows on it move it along, up, or across the gun (its Z offset)."},
+        {ICON_FA_CIRCLE_DOT, "Points", "Pick the selected part's corners: click one, Shift-click to add more,\nor drag a box over them. Drag a picked one to move them all."},
+        {ICON_FA_DRAW_POLYGON, "Edges", "Pick the selected part's edges: click one, Shift-click to add more,\nor drag a box over them. Drag a picked one to move them all. Ctrl-drag one edge pulls out a new step."},
+        {ICON_FA_SQUARE, "Faces", "Pick the selected part's faces: click one, Shift-click to add more,\nor drag a box over its sides. Drag a picked face to push or pull them all together. Ctrl-drag extrudes one."}};
+    float sp = 3 * S(), w = (ImGui::GetContentRegionAvail().x - 3 * sp) / 4;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {sp, sp});
+    for (int k = 0; k < 4; k++) {
+        if (k) ImGui::SameLine(0, sp);
+        bool on = A.tool == Tool::Select && !A.rotateMode && A.selMode == k;
+        if (tileButton(ms[k].icon, ms[k].name, w, on)) {
+            A.tool = Tool::Select; A.rotateMode = false; A.selMode = k;
+            A.selEdges.clear(); A.selFaces.clear(); A.selVs.clear();
+            if (k > 0 && A.sel.kind != 1) toast(std::string("Click a part first, then pick its ") + (k == 1 ? "points." : k == 2 ? "edges." : "faces."));
+        }
+        if (tipHover()) ImGui::SetTooltip("%s", ms[k].tip);
+    }
+    ImGui::PopStyleVar();
+    ImGui::Dummy({0, 2 * S()});
+}
 static void lookTab() {
     auto& D = A.design;
     if (!(A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size())) {
@@ -4082,6 +4105,7 @@ void buildPanel() {
     // wear, glow), Operation (barrel, cartridge, feeding and the magazine, fire control, gas, sights), Bolt, Parts, Layers
     const bool magAttach = D.attach.on && D.attach.job == "magazine";
     if (gPanelTab == 4 && !D.energy.on) gPanelTab = 2;   // (the magazine is in Operation, or an attachment's Attachment tab, now)   // (the magazine is in Operation now)
+    if (A.mode == Mode::Build) selectModeStrip();
     static int curTab = 0;
     if (ImGui::BeginTabBar("##designtabs", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
         bool inspOpen = ImGui::BeginTabItem("Part###Inspect", nullptr, (newSel && curTab != 6 ? ImGuiTabItemFlags_SetSelected : 0) | tabFlag(0));

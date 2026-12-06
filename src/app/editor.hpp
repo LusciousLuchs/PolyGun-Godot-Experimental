@@ -9,6 +9,8 @@ bool partRingsInput(bool overUI);   // the selected part's rotation rings (Selec
 void partRingsDraw();
 bool cornerArrowsInput(bool overUI);   // Select tool: move arrows on the picked corners (true while they have the mouse)
 void cornerArrowsDraw();
+bool partArrowsInput(bool overUI);    // (0.10.11) Move tool, whole parts: arrows along, up and across the gun (across = its Z offset)
+void partArrowsDraw();
 bool pointArrowsInput(bool overUI);    // ...and on a picked point (a joint's dot, the breech face, the muzzle, a round path's dot)
 void pointArrowsDraw();
 bool pointGet(int kind, int i, int v, V2& p);   // a point by its handle kind (1 joint p, 2 path, 3 pa, 4 pb, 5 face, 6 muzzle, 8 round path)

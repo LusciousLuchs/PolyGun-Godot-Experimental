@@ -409,6 +409,12 @@ void hintOverlay() {
     if (CFG.hints) {
         if (A.mode == Mode::Test) h = A.running ? "Drag any moving part, bolt handle or round to work it by hand." : "Paused.";
         else if (A.tool == Tool::Track) h = trackHint();
+        else if (A.tool == Tool::Select && !A.rotateMode && A.selMode > 0) {   // (0.10.11) picking points, edges or faces
+            static const char* H[4] = {"", "Points: click a corner to pick it, Shift-click or drag a box for more, then drag a picked one to move them all. Part (top of the panel) moves whole parts again.",
+                                       "Edges: click an edge to pick it, Shift-click or drag a box for more, then drag a picked one to move them all (Ctrl-drag one edge: a new step).",
+                                       "Faces: click a face to pick it, Shift-click or drag a box over its sides for more, then drag a picked face to push or pull them all (Ctrl-drag: extrude one)."};
+            h = A.sel.kind == 1 ? H[A.selMode] : "Click a part first, then pick its points, edges or faces.";
+        }
         else h = TOOL_HINT[(int)A.tool];
     }
     bool click = A.clickT > 0, msg = A.toastT > 0;
