@@ -16,6 +16,7 @@ void frame(const CarveDef& c, P3& u, P3& v, P3& d);
 // about y = mid), 2 = Z (left to right, about the part's middle). Same shape the other way round: a slit leaning
 // forward on the right side leans forward on the left.
 CarveDef mirrored(const CarveDef& c, int axis, double mid);
+CarveDef reflected(const CarveDef& c, P3 o, P3 n);   // (0.10.12) across any plane through o facing n (design mm, z = atZ): exact for every shape
 // The shape across the cutter, in (u, v) mm, counter-clockwise; convex.
 std::vector<V2> shape2D(const CarveDef& c, int segs = 32);
 // How far before the entry point the cutter starts, so a tilted cutter clears the surface (mm).
@@ -73,7 +74,7 @@ double volume(const BodyDef& b);                  // mm^3 of material left, carv
 // Keep carves with a part through edits: moved by (dx, dy); mirrored about x = ax (flipX) or y = ay (flipY).
 void moveCarves(BodyDef& b, double dx, double dy);
 void mirrorCarves(BodyDef& b, V2 a, V2 c);    // mirrored across the side-view line a-c
-void flipCarvesZ(BodyDef& b);                  // mirrored front to back about the part's centre
+void flipCarvesZ(BodyDef& b);                  // mirrored across the part's middle plane (side to side)
 void rethick(BodyDef& b, double oldThick);     // carves on a face stay on that face when the thickness changes
 
 }  // namespace carve

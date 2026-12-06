@@ -3587,7 +3587,7 @@ static void mirroredCuts() {
     CarveDef l = carve::mirrored(r, 2, 0);
     CHECK(std::fabs(l.atZ + 10) < 1e-9 && std::fabs(l.dz - 1) < 1e-9 && std::fabs(std::remainder(l.spin - 13, 180)) < 1e-6,   // (a rectangle turned half round is the same rectangle)
           "a slit on the right, mirrored across: the same slit on the left (as drawn by hand on the SOG P300)");
-    for (const char* shape : {"rect", "tri", "half", "circle"})
+    for (const char* shape : {"rect", "tri", "half", "circle", "cove"})
         for (int axis = 0; axis < 3; axis++) {
             CarveDef c; c.shape = shape; c.at = {40, 12}; c.atZ = 3; c.dx = 0.3; c.dy = -0.4; c.dz = -std::sqrt(0.75); c.spin = 27; c.w = 8; c.h = 5;
             CarveDef m = carve::mirrored(c, axis, axis == 2 ? 0 : 25);

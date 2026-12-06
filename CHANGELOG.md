@@ -8,6 +8,13 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.12-alpha
+
+### Mirroring keeps cuts mirrored
+
+- **Mirrored parts keep their cuts as a true mirror image.** Before, a cut on a mirrored part could come out flipped or turned the wrong way, mostly angled cuts and round-over cuts. Now every cut lands exactly where the mirror puts it, whichever way you mirror: across the gun, front to back, top to bottom, or over a mirror plane.
+- The *Mirror X / Y / Z* buttons on a single cut use the same fix.
+
 ## 0.10.11-alpha
 
 ### Picking points, edges and faces

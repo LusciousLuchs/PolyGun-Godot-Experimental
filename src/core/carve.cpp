@@ -23,24 +23,33 @@ void frame(const CarveDef& c, P3& u, P3& v, P3& d) {
     v = v0 * cs - u0 * sn;
 }
 
-CarveDef mirrored(const CarveDef& c, int axis, double mid) {
-    // reflect where it goes in and its frame; every shape is the same when its u is flipped (rect, circle, and half
-    // and tri are symmetric about v), so keep the reflected v and let u follow, which keeps the frame right-handed
+// (0.10.12, the owner's: "it's not possible to mirror parts with their cuts and it not be messed up") a cut reflected
+// across any plane (through o, facing n; in design mm, with z = atZ), exactly: where it goes in, its direction and the
+// shape's frame. A reflection turns a frame inside out, so the shape comes out flipped along u: every shape but the
+// round-over (cove) is the same flipped that way; a cove is turned a quarter and its width and height swapped.
+CarveDef reflected(const CarveDef& c, P3 o, P3 n) {
+    n = unit(n);
+    auto R = [&](P3 q) { return q - n * (2 * dot(q, n)); };
     P3 u, v, d;
     frame(c, u, v, d);
-    auto refl = [&](P3 q) { if (axis == 0) q.x = -q.x; else if (axis == 1) q.y = -q.y; else q.z = -q.z; return q; };
+    P3 at{c.at.x, c.at.y, c.atZ};
+    P3 at2 = o + R(at - o);
     CarveDef m = c;
-    if (axis == 0) m.at.x = 2 * mid - c.at.x;
-    else if (axis == 1) m.at.y = 2 * mid - c.at.y;
-    else m.atZ = 2 * mid - c.atZ;
-    P3 d2 = refl(d), v2 = refl(v);
+    m.at = {at2.x, at2.y}; m.atZ = at2.z;
+    P3 d2 = R(d), v2 = R(v);
     m.dx = d2.x; m.dy = d2.y; m.dz = d2.z;
     m.spin = 0;
     P3 u0, v0, dd;
     frame(m, u0, v0, dd);   // the frame at spin 0 for the new direction
     m.spin = std::atan2(-dot(v2, u0), dot(v2, v0)) * 180 / PI_;
+    if (m.shape == "cove") { m.spin += 90; std::swap(m.w, m.h); }
+    m.spin = std::remainder(m.spin, 360.0);
     if (std::fabs(m.spin) < 1e-9) m.spin = 0;
     return m;
+}
+CarveDef mirrored(const CarveDef& c, int axis, double mid) {
+    P3 o{axis == 0 ? mid : 0, axis == 1 ? mid : 0, axis == 2 ? mid : 0}, n{axis == 0 ? 1.0 : 0, axis == 1 ? 1.0 : 0, axis == 2 ? 1.0 : 0};
+    return reflected(c, o, n);
 }
 
 std::vector<V2> shape2D(const CarveDef& c, int segs) {
@@ -573,23 +582,12 @@ double volume(const BodyDef& b) {
     return v;
 }
 void moveCarves(BodyDef& b, double dx, double dy) { for (auto& c : b.carves) { c.at.x += dx; c.at.y += dy; } }
-void mirrorCarves(BodyDef& b, V2 a, V2 c) {
+void mirrorCarves(BodyDef& b, V2 a, V2 c) {   // across the side-view line a-c (the plane through it, straight across the gun)
     double lx = c.x - a.x, ly = c.y - a.y, l = std::hypot(lx, ly);
     if (l < 1e-12) return;
-    lx /= l; ly /= l;
-    double th = std::atan2(ly, lx);
-    for (auto& k : b.carves) {
-        double t = (k.at.x - a.x) * lx + (k.at.y - a.y) * ly;
-        V2 f{a.x + lx * t, a.y + ly * t};
-        k.at = {2 * f.x - k.at.x, 2 * f.y - k.at.y};
-        double dl = k.dx * lx + k.dy * ly;
-        k.dx = 2 * dl * lx - k.dx; k.dy = 2 * dl * ly - k.dy;
-        // the shape's "up" (v) as seen from the side, reflected the same way (exact for cuts from the side)
-        double s = k.spin * PI_ / 180, ph = std::atan2(-std::cos(s), -std::sin(s)), ph2 = 2 * th - ph;
-        k.spin = std::atan2(-std::cos(ph2), -std::sin(ph2)) * 180 / PI_;
-    }
+    for (auto& k : b.carves) k = reflected(k, {a.x, a.y, 0}, {-ly / l, lx / l, 0});
 }
-void flipCarvesZ(BodyDef& b) { for (auto& c : b.carves) { c.atZ = -c.atZ; c.dz = -c.dz; c.spin = 180 - c.spin; } }
+void flipCarvesZ(BodyDef& b) { for (auto& c : b.carves) c = reflected(c, {0, 0, 0}, {0, 0, 1}); }   // across the part's middle plane (z)
 void rethick(BodyDef& b, double oldThick) {
     double o = std::max(0.5, oldThick) / 2, n = std::max(0.5, b.thick) / 2;
     for (auto& c : b.carves) {
