@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.9.40-alpha
+
+- **Fixed: a magazine made in the Magazine tab didn't count.** *Make ... a magazine* left the magazine without a magazine well, so Firing said there was no magazine and the gun couldn't feed from it. New magazines now get a well straight away.
+- **Guns already saved this way can be repaired in one click.** The Magazine and Firing tabs now say when a magazine has no well, with buttons to *Give it a magazine well* or *Make it built in*.
+- A new magazine well now attaches to the part of the frame the magazine sits in, including a drawn magazine well welded to the frame.
+
 ## 0.9.39-alpha
 
 - **Rotation is now absolute, at any angle.** A part's panel has one *Rotation* block with X, Y and Z angles. Type an angle, drag it, or step it by 15 or 90 degrees. *Back to 0, 0, 0* puts it straight. The old Tilt fields and their 85-degree limit are gone. A part leaned 90 degrees or more now has working physics.

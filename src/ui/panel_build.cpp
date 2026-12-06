@@ -523,6 +523,25 @@ static bool combineSection(BodyDef& b) {
     return done;
 }
 
+// (0.9.40, the owner's: "it's not detecting that there's a magazine in Firing") a removable magazine needs a well to sit in:
+// the Magazine tab's Make-a-magazine button used to set the flag and nothing else, leaving one the gun couldn't use
+static void makeRemovableMag(BodyDef& b) {
+    b.magazine = true; b.magFixed = false; b.fixed = false; b.ghost = true;
+    if (magwellIndex(b.id) < 0) makeMagwell(b);
+}
+static bool wellless(const BodyDef& b) { return b.magazine && !b.magFixed && magwellIndex(b.id) < 0; }
+// the magazine has no well: say so plainly and offer both ways out
+static void welllessFix(BodyDef& b, int id) {
+    if (!wellless(b)) return;
+    warn((std::string(b.name.empty() ? "This magazine" : b.name) + " has no magazine well, so the gun can't use it. "
+          "Give it a well (it slides in from below, along the green line), or make it built in.").c_str());
+    float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    ImGui::PushID(id);
+    if (accentButton("Give it a magazine well", true, {w2, 0})) { makeRemovableMag(b); A.nextLabel = "Magazine well for " + b.name; editedAny = true; }
+    ImGui::SameLine();
+    if (ImGui::Button("Make it built in", {w2, 0})) { b.magFixed = true; b.fixed = true; A.nextLabel = b.name + " built in"; editedAny = true; }
+    ImGui::PopID();
+}
 // The magazine settings (its own tab since 0.8.56; they used to be a section of the part panel)
 static void magazineEditor(BodyDef& b) {
     auto& D = A.design; (void)D;
@@ -536,10 +555,11 @@ static void magazineEditor(BodyDef& b) {
         std::string id = b.id;
         auto dropWell = [&] { D.joints.erase(std::remove_if(D.joints.begin(), D.joints.end(), [&](const JointDef& j) { return j.type == "magwell" && j.a == id; }), D.joints.end()); };
         if (kind == 0) { b.magazine = false; b.magFixed = false; b.ghost = false; dropWell(); }
-        else if (kind == 1) { b.magazine = true; b.magFixed = false; if (b.fixed) b.fixed = false; if (magwellIndex(b.id) < 0) makeMagwell(b); b.ghost = true; }
+        else if (kind == 1) makeRemovableMag(b);
         else { b.magazine = true; b.magFixed = true; b.fixed = true; dropWell(); }
     }
     if (b.magazine) {
+        welllessFix(b, 7300);
         prop("Capacity");
         ImGui::DragInt("##cap", &b.magCap, 0.2f, 1, 200, "%d rounds"); markEdit();
         b.magCap = std::clamp(b.magCap, 1, 200);
@@ -2593,8 +2613,12 @@ static void firingTab() {
         prop("Feeds from");
         if (ImGui::Combo("##feed", &fm, "Magazine\0Built-in counter (simple)\0Loaded by hand\0")) { br.feedMode = modes[fm]; editedAny = true; }
         tutAnchor("firing:feeding");
-        if (fm == 0 && !hasWell && !std::any_of(D.bodies.begin(), D.bodies.end(), [](const BodyDef& q) { return q.magazine && q.magFixed; }))
-            warn("No magazine yet: select a part and set Magazine to Removable or Built in.");
+        if (fm == 0) {
+            int nMag = 0, k = 0;
+            for (auto& q : D.bodies) if (q.magazine) nMag++;
+            for (auto& q : D.bodies) if (wellless(q)) welllessFix(q, 7400 + k++);
+            if (nMag == 0 && !hasWell) warn("No magazine yet: select a part and make it a magazine (the Magazine tab), Removable or Built in.");
+        }
         if (fm == 1) { prop("Rounds"); ImGui::DragInt("##rounds", &br.rounds, 0.2f, 0, 1000); markEdit(); }
         pCheck("Physical rounds", br.physicalFeed, "Every round and case is a real part: the magazine lips, feed ramp, chamber,\nextractor, ejector and port you draw decide whether it feeds and ejects.");
         tutAnchor("firing:physical");
@@ -3119,7 +3143,7 @@ static void magazineTab() {
         if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size()) {
             BodyDef& b = D.bodies[A.sel.idx];
             if (ImGui::Button(TextFormat(ICON_FA_BOX_ARCHIVE "  Make %s a magazine", b.name.empty() ? "the selected part" : b.name.c_str()), {-1, 0})) {
-                b.magazine = true; b.magFixed = false; editedAny = true;
+                makeRemovableMag(b); A.nextLabel = "Made " + b.name + " a magazine"; editedAny = true;
             }
         } else muted("To add one: draw its outline (or a part to hold the rounds), select it, and make it a magazine here.");
         return;

@@ -526,9 +526,20 @@ void makeMagwell(const BodyDef& b) {  // give a magazine a straight well, slidin
     for (auto& p : b.pts) { y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
     V2 c = sim::polyCentroid(b.pts);
     JointDef j; j.type = "magwell"; j.a = b.id; j.b = "world"; j.p = {std::round(c.x * 2) / 2, std::round(c.y * 2) / 2};
+    auto frame = [&](int i) {   // (0.9.40) fixed itself, or welded to a fixed part (a drawn magazine well on the frame)
+        for (int k : weldedWith(A.design, i)) if (A.design.bodies[k].fixed) return true;
+        return false;
+    };
     for (int i = (int)A.design.bodies.size() - 1; i >= 0; i--) {
         auto& d = A.design.bodies[i];
-        if (d.fixed && sim::inPoly(c.x, c.y, d.pts)) { j.b = d.id; break; }
+        if (d.id != b.id && !d.magazine && frame(i) && sim::inPoly(c.x, c.y, d.pts)) { j.b = d.id; break; }
+    }
+    if (j.b == "world") {   // (the magazine's top, where it meets the gun)
+        V2 top{c.x, y0 + 2};
+        for (int i = (int)A.design.bodies.size() - 1; i >= 0; i--) {
+            auto& d = A.design.bodies[i];
+            if (d.id != b.id && !d.magazine && frame(i) && sim::inPoly(top.x, top.y, d.pts)) { j.b = d.id; break; }
+        }
     }
     if (j.b == "world") for (auto& d : A.design.bodies) if (d.fixed) { j.b = d.id; break; }
     j.path = {j.p, {j.p.x, j.p.y + std::round(y1 - y0 + 4)}};
