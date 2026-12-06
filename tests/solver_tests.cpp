@@ -4966,7 +4966,7 @@ int main() {
         else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); }
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
         else if (o == "bolts") boltDesigner();
-        else if (o == "cove") roundOverCut();
+        else if (o == "cove") { roundOverCut(); mirroredCuts(); }
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
         else if (o == "tripod") tripodAndLooks();
