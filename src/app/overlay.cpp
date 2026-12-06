@@ -71,6 +71,28 @@ void drawOverlay() {
         float z = std::max(frontZ(j.a), frontZ(j.b)) + 0.25f;
         if (j.type == "pin" || j.type == "weld" || j.type == "track") A.handles.push_back({toScreen(W3(j.p, z)), 1, (int)ji, -1});
         if (j.type == "track") for (size_t k = 0; k < j.path.size(); k++) A.handles.push_back({toScreen(W3(j.path[k], frontZ(j.b))), 2, (int)ji, (int)k});
+        if (j.type == "track" && j.path.size() >= 2 && A.sel.kind == 2 && A.sel.idx == (int)ji) {
+            // (0.10.6, the owner's: "joints as real handles") the picked track: a square in its middle moves it whole, a
+            // ring on a stick off its side turns it about its middle
+            V2 m{0, 0};
+            for (auto& q : j.path) { m.x += q.x; m.y += q.y; }
+            m.x /= j.path.size(); m.y /= j.path.size();
+            float tz = frontZ(j.b);
+            Vector2 sm = toScreen(W3(m, tz)), a = toScreen(W3(j.path.front(), tz)), b = toScreen(W3(j.path.back(), tz));
+            float dx = b.x - a.x, dy = b.y - a.y, l = std::sqrt(dx * dx + dy * dy);
+            Vector2 nrm = l > 1 ? Vector2{-dy / l, dx / l} : Vector2{0, -1};
+            if (nrm.y > 0) nrm = {-nrm.x, -nrm.y};   // (the stick points up the screen)
+            Vector2 st{sm.x + nrm.x * 38 * CFG.uiScale, sm.y + nrm.y * 38 * CFG.uiScale};
+            Color tc{255, 205, 60, 255};
+            DrawLineEx(sm, st, 1.5f, Color{tc.r, tc.g, tc.b, 170});
+            DrawRectangleV({sm.x - 5, sm.y - 5}, {10, 10}, tc);
+            DrawRectangleLinesEx({sm.x - 6, sm.y - 6, 12, 12}, 1, Color{20, 20, 20, 220});
+            DrawCircleV(st, 5.5f, Color{20, 20, 20, 200});
+            DrawCircleLinesV(st, 6, tc); DrawCircleLinesV(st, 5, tc);
+            A.handles.push_back({sm, 20, (int)ji, -1});
+            A.handles.push_back({st, 21, (int)ji, -1});
+            viewText("Turn", st.x + 9, st.y - 7 * CFG.uiScale, 11, tc);
+        }
         if (j.type == "magwell" && j.path.size() >= 2) {   // the seat (drag: the magazine moves, well and all), bends, and the mouth
             if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size() && D.bodies[A.sel.idx].id == j.a) {
                 Vector2 s = toScreen(W3(j.path[0], frontZ(j.a) + 0.15f));
@@ -272,12 +294,15 @@ void drawOverlay() {
             auto nm = [&](const std::string& id) { if (id == "world") return std::string("the ground"); int k = D.bodyIndex(id); return k >= 0 ? (D.bodies[k].name.empty() ? id : D.bodies[k].name) : id; };
             std::string t;
             if (j.type == "pin") { t = "Pin: " + nm(j.a) + " turns on " + nm(j.b); for (auto& o : j.more) t += " + " + nm(o); }
-            else if (j.type == "track") t = hh->kind == 2 ? "Slot in " + nm(j.b) + ": " + nm(j.a) + " slides along it. Drag to reshape" : "Track: " + nm(j.a) + " slides in " + nm(j.b);
+            else if (j.type == "track") t = hh->kind == 2 ? "Slot in " + nm(j.b) + ": " + nm(j.a) + " slides along it. Drag to reshape" : "Track: " + nm(j.a) + " slides in " + nm(j.b) + " (click to pick it: move or turn the whole slot)";
             else if (j.type == "spring") t = "Spring: " + nm(j.a) + " to " + nm(j.b);
             else if (j.type == "cam") t = "Cam: " + nm(j.b) + " turns " + nm(j.a);
             else if (j.type == "latch") t = "Latch: " + nm(j.a) + " to " + nm(j.b);
             else t = j.type + ": " + nm(j.a) + " and " + nm(j.b);
             viewText(t.c_str(), m.x + 14, m.y + 12, 12, Color{255, 205, 60, 230});
+        } else if (hh && (hh->kind == 20 || hh->kind == 21)) {
+            viewText(hh->kind == 20 ? "Drag: move the whole slot (snaps to corners, middles and holes; Alt: free)"
+                                    : "Drag: turn the slot about its middle (Shift: 15\xc2\xb0 steps)", m.x + 14, m.y + 12, 12, Color{255, 205, 60, 230});
         }
     }
     if (A.boxing) {

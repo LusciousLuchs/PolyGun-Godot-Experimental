@@ -190,9 +190,10 @@ int magwellIndex(const std::string& magId) {
 // ---------------------------------------------------------------- modes and simulation control
 static void buildSim() {
     Design d = A.design;
+    fit::applyMagazines(d, A.fitItems);   // (an extended magazine fitted: in the place of the gun's own)
     for (auto& it : A.fitItems) {   // attachments fitted on: their weight on the part they ride on (the physics feels it)
         std::string c = fitCarrier(it);
-        if (!c.empty() && it.att.attach.job != "tripod") d.addMass.push_back({c, attachmentMass(it.att)});
+        if (!c.empty() && it.att.attach.job != "tripod" && it.att.attach.job != "magazine") d.addMass.push_back({c, attachmentMass(it.att)});
     }
     A.S = sim::build(d);
     A.S->handStrength = A.handN;

@@ -26,6 +26,7 @@
 #include "fitting.hpp"
 #include "hand.hpp"
 #include "kits.hpp"
+#include "actionlessons.hpp"
 #include "muzzle.hpp"
 #include "netradio.hpp"
 #include "json.hpp"
@@ -2816,6 +2817,273 @@ static void careerStages() {
     }
 }
 
+
+// (0.10.6) the test pass on features released compiled but untested (0.9.38-0.10.5)
+static double polyArea(const std::vector<V2>& p) { double a = 0; for (size_t i = 0; i < p.size(); i++) { const V2& q = p[i]; const V2& r = p[(i + 1) % p.size()]; a += q.x * r.y - r.x * q.y; } return std::fabs(a) / 2; }
+static void alphaTenChecks() {
+    std::printf("alpha10 checks\n");
+    auto plate = [](const char* id, double w, double h, bool fixed) {
+        BodyDef b; b.id = id; b.name = id; b.thick = 20; b.fixed = fixed; b.z = -10;
+        b.pts = {{-w / 2, -h / 2}, {w / 2, -h / 2}, {w / 2, h / 2}, {-w / 2, h / 2}};
+        b.rad.assign(4, 0.0); b.bulge.assign(4, 0.0);
+        return b;
+    };
+    // ---- ready-made mechanisms: each sits still, moves when pushed, comes back, and the check finds nothing serious
+    for (const char* kind : {"toggle", "lever", "cam"}) {
+        Design d; d.bodies = {plate("frame", 240, 120, true)};
+        auto made = addMechanism(d, kind, {0, 0});
+        int serious = 0; for (auto& m : mechanismProblems(d)) if (m.serious) { serious++; std::printf("    %s: %s\n", kind, m.text.c_str()); }
+        CHECK(!made.empty() && serious == 0, (std::string(kind) + ": put in with nothing wrong found").c_str());
+        auto S = sim::build(d);
+        std::map<std::string, std::array<double, 3>> at0;
+        sim::run(*S, 0.4);
+        for (auto& id : made) { auto* b = S->find(id); at0[id] = {b->x, b->y, b->a}; }
+        sim::run(*S, 0.4);
+        double drift = 0;
+        for (auto& id : made) { auto* b = S->find(id); drift = std::max({drift, std::hypot(b->x - at0[id][0], b->y - at0[id][1]) * 1000, std::fabs(b->a - at0[id][2]) / sim::D2R}); }
+        std::printf("  %s: drift at rest %.2f\n", kind, drift);
+        CHECK(drift < 1.0, (std::string(kind) + ": stays put at rest").c_str());
+        // pushed: the toggle's bolt and the cam's slide back 20 mm, the lever's end down 15 mm
+        std::string driven = kind == std::string("toggle") ? made[2] : made[0];
+        auto* D = S->find(driven);
+        double x0 = D->x, y0 = D->y, a0 = D->a;
+        V2 l{0, 0}, t{D->x - 0.02, D->y};
+        if (kind == std::string("lever")) { l = {0.03, 0}; V2 w = wpt(*D, l); t = {w.x, w.y - 0.015}; }
+        S->hand = {true, D, l, t};
+        sim::run(*S, 0.5);
+        double moved = std::hypot(D->x - x0, D->y - y0) * 1000, turned = std::fabs(D->a - a0) / sim::D2R;
+        double other = 0;   // the part it drives
+        if (made.size() > 1) { const std::string& oid = made[kind == std::string("toggle") ? 0 : 1]; auto* o = S->find(oid); other = std::fabs(o->a - at0[oid][2]) / sim::D2R + std::hypot(o->x - at0[oid][0], o->y - at0[oid][1]) * 1000; }
+        S->hand.on = false;
+        sim::run(*S, 0.8);
+        double back = std::hypot(D->x - x0, D->y - y0) * 1000 + std::fabs(D->a - a0) / sim::D2R;
+        std::printf("  %s: pushed %.1f mm / %.1f deg, driven part %.1f, after letting go off by %.2f\n", kind, moved, turned, other, back);
+        CHECK(moved > 10 || turned > 10, (std::string(kind) + ": moves when pushed").c_str());
+        if (made.size() > 1) CHECK(other > 3, (std::string(kind) + ": drives its other part").c_str());
+        CHECK(back < 2.0, (std::string(kind) + ": the spring brings it back").c_str());
+    }
+    // ---- the mechanism check: a loose moving part is named; the examples come out clean
+    {
+        Design d; d.bodies = {plate("frame", 200, 60, true), plate("loose", 30, 10, false)};
+        bool named = false; for (auto& m : mechanismProblems(d)) if (m.serious && m.part == 1) named = true;
+        CHECK(named, "a moving part held by nothing is named");
+        for (const char* key : {"blowback", "tilting", "boltaction", "pump", "revolver"}) {
+            int serious = 0; for (auto& m : mechanismProblems(loadPreset(key))) if (m.serious) { serious++; std::printf("    %s: %s\n", key, m.text.c_str()); }
+            CHECK(serious == 0, (std::string(key) + ": no serious mechanism problems").c_str());
+        }
+    }
+    // ---- sights: laid along the top, the aiming eye on the line, saved; off by default
+    for (const char* key : {"blowback", "boltaction"}) {
+        Design d = loadPreset(key);
+        CHECK(!d.sights.on, (std::string(key) + ": no sights unless asked for").c_str());
+        autoSights(d);
+        const auto& s = d.sights;
+        BodyHold h = holdOf(d, HOLD_AIM);
+        V2 on = sightPointAtX(s, h.eye.x);
+        std::printf("  %s sights: rear %.1f,%.1f front %.1f,%.1f face y %.1f; eye %.1f,%.1f (line %.1f)\n", key, s.rear.x, s.rear.y, s.front.x, s.front.y, d.breech.face.y, h.eye.x, h.eye.y, on.y);
+        CHECK(s.on && s.rear.x < s.front.x - 30 && s.rear.y < d.breech.face.y && s.front.y < d.breech.muzzle.y, (std::string(key) + ": sights laid over the bore, rear behind front").c_str());
+        CHECK(std::fabs(on.y - h.eye.y) < 0.5 && std::fabs(h.eyeZ - s.z) < 0.5, (std::string(key) + ": the aiming eye is on the sight line").c_str());
+        d.sights.z = -14; d.sights.zeroM = 50;
+        Design b; CHECK(designFromJson(designToJson(d), b) && b.sights.on && std::fabs(b.sights.z + 14) < 1e-9 && std::fabs(b.sights.zeroM - 50) < 1e-9
+                        && std::fabs(b.sights.rear.x - s.rear.x) < 1e-6, (std::string(key) + ": sights save and load").c_str());
+    }
+    // ---- leaned past 85 degrees: the physics still has the whole part
+    {
+        BodyDef b = plate("p", 80, 20, false); b.thick = 10; b.z = -5;
+        double vol = 80 * 20 * 10;
+        for (double deg : {0.0, 60.0, 89.0, 90.0, 120.0, 180.0}) {
+            BodyDef t = b; t.tiltX = deg;
+            auto sl = carve::slices(t);
+            double v = 0;
+            if (sl.empty()) v = polyArea(t.pts) * t.thick;
+            for (auto& q : sl) { double a = 0; for (auto& o : q.outlines) a += polyArea(o); if (q.outlines.empty()) a = polyArea(t.pts); for (auto& c : q.cav) a -= polyArea(c); v += a * (q.z1 - q.z0); }
+            std::printf("  leaned %.0f: %zu slices, volume %.0f of %.0f\n", deg, sl.size(), v, vol);
+            CHECK(std::fabs(v - vol) < vol * 0.2, ("leaned " + std::to_string((int)deg) + " degrees: the physics keeps its volume").c_str());
+        }
+    }
+    // ---- a stripper clip loaded by the quick reload R plays on a gun with no reload of its own
+    {
+        Design st = loadPreset("boltaction");
+        for (auto& b : st.bodies) if (b.magazine) { b.clip = "stripper"; b.clipSize = 5; }
+        auto S = sim::build(st); sim::run(*S, 0.2);
+        sim::Body* M = sim::seatedMag(*S);
+        if (M) { M->rounds = 0; S->chambered = false; }
+        Animation q = quickClipReload(st, *S);
+        S->design.anims["auto:clip"] = q;
+        bool played = !q.keys.empty() && sim::playAnim(*S, "auto:clip");
+        for (int i = 0; i < 800 && sim::animPlaying(*S); i++) sim::run(*S, 0.01);
+        sim::run(*S, 0.5);
+        int in = M ? M->rounds : 0;
+        std::printf("  quick clip reload: %zu keys, %d in the magazine, chambered %d, gap %.1f\n", q.keys.size(), in, (int)S->chambered, sim::breechGap(*S));
+        CHECK(played && (in + (S->chambered ? 1 : 0)) >= 4, "R's quick clip reload strips a clip into the magazine");
+        CHECK(sim::breechGap(*S) < 2, "...and closes the bolt");
+    }
+    // ---- a gun loaded by hand gets a reload made for it
+    {
+        AutoAnimReport R; Animation a = autoAnimate(loadPreset("single"), "reload", &R);
+        std::printf("  single-shot reload: %s (%zu keys)\n", R.note.c_str(), a.keys.size());
+        CHECK(R.ok && !a.keys.empty(), "a single-shot gets a hand-loading reload that works");
+    }
+    // ---- held open: a hand pulling the slide back past the catch lets it go
+    {
+        Design d = loadPreset("blowback"); d.breech.holdOpen = true;
+        auto S = sim::build(d); sim::run(*S, 0.1);
+        for (int g = 0; g < 40; g++) {
+            S->trigger = true; S->pressed = true; sim::setKey(*S, "fire", true); sim::run(*S, 0.06);
+            S->trigger = false; S->pressed = false; sim::setKey(*S, "fire", false); sim::run(*S, 0.25);
+            sim::Body* M = sim::seatedMag(*S); if (M && M->rounds == 0 && !S->chambered) break;
+        }
+        sim::run(*S, 0.3);
+        bool was = S->held;
+        sim::Body* B = S->BR->root ? S->BR->root : S->BR;
+        S->hand = {true, B, {0, 0}, {B->x - 0.004, B->y}};
+        sim::run(*S, 0.15); S->hand.on = false; sim::run(*S, 0.4);
+        std::printf("  hold-open pulled: held before %d, after %d, in battery %d\n", (int)was, (int)S->held, (int)sim::inBattery(*S));
+        CHECK(was && !S->held && sim::inBattery(*S), "pulling the held slide back lets it go home");
+    }
+    // ---- tripods: the ready-made one, and where a gun sits on one
+    {
+        Design t = builtinTripod();
+        CHECK(t.attach.on && t.attach.job == "tripod" && tripodFootY(t) > 500 && tripodFootY(t) > tripodHead(t).y + 500, "the ready-made tripod stands on its feet, head on top");
+        Design g = loadPreset("boltaction");
+        double z = 0; V2 p = gunTripodPoint(g, &z);
+        double x0 = 1e9, x1 = -1e9; for (auto& b : g.bodies) for (auto& q : b.pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); }
+        std::printf("  rifle on a tripod at %.0f,%.0f (gun %.0f..%.0f)\n", p.x, p.y, x0, x1);
+        CHECK(p.x > x0 && p.x < x1, "a gun sits on a tripod under its middle");
+        int bi = g.bodyIndex(g.breech.chamber);
+        MountDef m; m.type = "Tripod"; m.at = {p.x + 40, p.y - 5}; g.bodies[bi].mounts.push_back(m);
+        V2 q = gunTripodPoint(g, &z);
+        CHECK(std::fabs(q.x - p.x - 40) < 1e-6 && std::fabs(q.y - p.y + 5) < 1e-6, "...or on its Tripod mount point");
+    }
+}
+
+// (0.10.6) the working-action lessons: every action built from its "Do it for me" steps on the blank frame fires and cycles
+// (0.10.6) an extended magazine made from a gun's own: it fits that gun's well, holds more, and the gun fires them all
+static int shotsFromOneMagazine(const Design& d) {
+    auto S = sim::build(d);
+    sim::fillMagazines(*S);
+    sim::run(*S, 0.3);
+    Animation wa = sim::autoWorkAction(*S);   // a round into the chamber
+    S->design.anims["auto:work"] = wa;
+    sim::playAnim(*S, "auto:work", true);
+    for (int i = 0; i < 600 && sim::animPlaying(*S); i++) sim::run(*S, 0.01);
+    sim::run(*S, 0.3);
+    int misses = 0;
+    for (int g = 0; g < 200 && misses < 3; g++) {
+        int before = S->shots;
+        S->trigger = true; S->pressed = true; sim::setKey(*S, "fire", true);
+        for (int i = 0; i < 300; i++) { if (i == 40) { S->trigger = false; S->pressed = false; sim::setKey(*S, "fire", false); } sim::run(*S, 0.001); }
+        misses = S->shots > before ? 0 : misses + 1;
+    }
+    if (std::getenv("GUNSMITH_XMAGDBG")) { sim::Body* M = sim::seatedMag(*S); std::printf("    shots %d, chambered %d, seated %d (%d left)\n", S->shots, sim::chamberedCount(*S), M != nullptr, M ? M->rounds : -1); }
+    return S->shots;
+}
+static void extendedMagazineTests() {
+    std::printf("Extended magazines\n");
+    for (const char* key : {"blowback", "tilting"}) {
+        Design g = loadPreset(key);
+        int mi = fit::gunMagazine(g);
+        CHECK(mi >= 0, (std::string(key) + ": its magazine is found").c_str());
+        if (mi < 0) continue;
+        int cap0 = g.bodies[mi].magCap;
+        std::string err;
+        Design x = fit::makeExtendedMagazine(g, 10, &err);
+        int xm = -1; for (size_t i = 0; i < x.bodies.size(); i++) if (x.bodies[i].magazine) xm = (int)i;
+        auto span = [](const BodyDef& b) { double y0 = 1e9, y1 = -1e9; for (auto& p : outlineOf(b)) { y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); } return y1 - y0; };
+        CHECK(err.empty() && xm >= 0 && x.attach.job == "magazine" && x.bodies[xm].magCap == cap0 + 10, (std::string(key) + ": made, ten more rounds").c_str());
+        if (xm < 0) continue;
+        std::printf("  %s: %d -> %d rounds, %.1f -> %.1f mm long\n", key, cap0, x.bodies[xm].magCap, span(g.bodies[mi]), span(x.bodies[xm]));
+        CHECK(span(x.bodies[xm]) > span(g.bodies[mi]) + 20, (std::string(key) + ": and longer").c_str());
+        Design xr; designFromJson(designToJson(x), xr);
+        CHECK(xr.attach.job == "magazine" && !xr.bodies.empty(), (std::string(key) + ": saved and read back").c_str());
+        auto ss = fit::sites(g, {});
+        const fit::Site* ms = nullptr; for (auto& s : ss) if (s.mag) ms = &s;
+        CHECK(ms && fit::check(g, {}, x, *ms, 0).empty(), (std::string(key) + ": fits the gun's magazine well").c_str());
+        if (!ms) continue;
+        Design wrong = x; wrong.breech.cart.oal += 20;
+        CHECK(!fit::check(g, {}, wrong, *ms, 0).empty(), (std::string(key) + ": one for another round doesn't").c_str());
+        bool railRefused = true;
+        for (auto& s : ss) if (!s.mag && fit::check(g, {}, x, s, 0).empty()) railRefused = false;
+        CHECK(railRefused, (std::string(key) + ": and it goes nowhere else").c_str());
+        fit::Item it; it.file = "x"; it.att = x; it.site = ms->key(); it.xf = fit::place(x, *ms, 0);
+        Design gx = g; fit::applyMagazines(gx, {it});
+        int gm = gx.bodyIndex(g.bodies[mi].id);
+        V2 m0, f0, m1, f1;
+        magMouth(g, g.bodies[mi], m0, f0); magMouth(gx, gx.bodies[gm], m1, f1);
+        CHECK(gm >= 0 && gx.bodies[gm].magCap == cap0 + 10 && std::hypot(m1.x - m0.x, m1.y - m0.y) < 0.05, (std::string(key) + ": swapped in, its top round where the old one's was").c_str());
+        int plain = shotsFromOneMagazine(g), longer = shotsFromOneMagazine(gx);
+        std::printf("  %s: one magazine fires %d, the extended one %d\n", key, plain, longer);
+        CHECK(longer >= plain + 10, (std::string(key) + ": fires all ten more").c_str());
+        sim::ReliabilityOptions ro; ro.rounds = std::getenv("GUNSMITH_XMAGN") ? std::atoi(std::getenv("GUNSMITH_XMAGN")) : 30;
+        auto rr = sim::runReliability(gx, ro);
+        auto r0 = sim::runReliability(g, ro);
+        std::printf("  %s with it: %d fired, %d jams (its own magazine: %d fired, %d jams); kinds", key, rr.fired, rr.jams, r0.fired, r0.jams);
+        for (int m = 0; m < (int)sim::Malf::Count; m++) if (rr.byType[m]) std::printf(" %d:%d", m, rr.byType[m]);
+        std::printf("\n");
+        CHECK(rr.fired >= 30 && rr.jams <= r0.jams + 1, (std::string(key) + ": 30 rounds through the reliability test with it, about as reliable as its own").c_str());
+    }
+}
+
+static void actionLessonTests() {
+    std::printf("Working-action lessons\n");
+    for (auto& L : actlessons::actionLessons()) {
+        Design d = actlessons::buildAll(L.key);
+        {   // each step is seen as done once made, and not before
+            Design p = loadPreset("blank");
+            bool ok = true;
+            for (const char* st : L.stages) {
+                if (actlessons::done(p, L.key, st)) { ok = false; std::printf("    %s: %s done before it's made\n", L.key, st); }
+                actlessons::build(p, L.key, st);
+                if (!actlessons::done(p, L.key, st)) { ok = false; std::printf("    %s: %s not done after it's made\n", L.key, st); }
+            }
+            CHECK(ok, (std::string(L.title) + ": each step ticks off once made").c_str());
+        }
+        int serious = 0;
+        for (auto& m : mechanismProblems(d)) if (m.serious) { serious++; std::printf("    %s: %s\n", L.key, m.text.c_str()); }
+        auto S = sim::build(d);
+        sim::run(*S, 0.5);
+        bool hand = std::string(L.key) == "boltaction";
+        int want = 6, malfs = 0;
+        double widest = 0;
+        for (int g = 0; g < want; g++) {
+            int before = S->shots;
+            S->trigger = true; S->pressed = true;
+            int fireAt = -1;
+            for (int i = 0; i < 450; i++) {
+                if (i == 50) { S->trigger = false; S->pressed = false; }
+                sim::run(*S, 0.001); widest = std::max(widest, sim::breechGap(*S));
+                if (fireAt < 0 && S->shots > before) fireAt = i;
+                if (g == 0 && fireAt >= 0 && i < fireAt + 30 && std::getenv("GUNSMITH_LESSONDBG") && std::string(L.key) == std::getenv("GUNSMITH_LESSONDBG")) {
+                    std::printf("      t %.3f gap %.1f", S->t, sim::breechGap(*S));
+                    for (auto& b : S->bodies) if (b.d && !b.fixed && !b.root && !b.isRound) std::printf("  %s x%.1f v%.2f", b.d->id.c_str(), (b.x - b.x0) * 1000, b.vx);
+                    std::printf("\n");
+                }
+            }
+            if (hand) {   // worked by hand: open it, drop a round in, close it
+                Animation wa = sim::autoWorkAction(*S);
+                S->design.anims["auto:work"] = wa;
+                sim::playAnim(*S, "auto:work", true);
+                bool loaded = false;
+                for (int i = 0; i < 600 && sim::animPlaying(*S); i++) {
+                    sim::run(*S, 0.01);
+                    widest = std::max(widest, sim::breechGap(*S));
+                    if (!loaded && sim::handLoad(*S)) loaded = true;
+                }
+                sim::run(*S, 0.4);
+            }
+            if (S->shots == before) std::printf("    %s: shot %d didn't fire (gap %.1f)\n", L.key, g + 1, sim::breechGap(*S));
+        }
+        for (int m = 1; m < (int)sim::Malf::Count; m++) malfs += S->malfCount[m];
+        std::printf("  %s: %d of %d fired, %d jams, opened %.1f mm, in battery %d\n", L.key, S->shots, want, malfs, widest, (int)sim::inBattery(*S));
+        CHECK(serious == 0, (std::string(L.title) + ": nothing wrong in its mechanism").c_str());
+        CHECK(S->shots == want && malfs == 0, (std::string(L.title) + ": built from the lesson's steps, it fires every time").c_str());
+        CHECK(widest > 20, (std::string(L.title) + ": and opens to feed").c_str());
+        sim::ReliabilityOptions ro; ro.rounds = 20;
+        sim::ReliabilityReport rr = sim::runReliability(d, ro);
+        std::printf("  %s reliability: %d fired, %d jams\n", L.key, rr.fired, rr.jams);
+        CHECK(rr.fired >= 20 && rr.jams == 0, (std::string(L.title) + ": 20 rounds through the reliability test, no jams").c_str());
+    }
+}
 static void holdOpenTest() {
     std::printf("holdOpen\n");
     for (const char* key : {"blowback", "tilting"}) {
@@ -4701,6 +4969,9 @@ int main() {
         else if (o == "welding") welding();
         else if (o == "career") { careerEarlyIncome(); careerManufacturing(); gunDisplays(); }
         else if (o == "tripod") tripodAndLooks();
+        else if (o == "alpha10") alphaTenChecks();
+        else if (o == "lessons") actionLessonTests();
+        else if (o == "xmag") extendedMagazineTests();
         else if (o == "wear") wearAndMetals();
         else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); heatTests(); }
         else if (o == "heat") { heatTests(); }
@@ -4782,6 +5053,9 @@ int main() {
     gunDisplays();
     energyWeapons();
     tripodAndLooks();
+    alphaTenChecks();
+    actionLessonTests();
+    extendedMagazineTests();
     wearAndMetals();
     heatTests();
     neonCareer();

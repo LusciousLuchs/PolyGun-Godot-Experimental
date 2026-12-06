@@ -28,6 +28,7 @@ struct Site {                    // somewhere an attachment can go
     P3 at, along, out;           // rail: the start of its mounting face, its direction, out of the face; point: where, -, out
     double length = 0;           // a rail's length
     std::vector<double> slots;   // a rail's slot middles, from its start (mm)
+    bool mag = false;            // (0.10.6) the gun's magazine: an extended magazine (job "magazine") goes in its place
     std::string key() const;     // names it in a loadout: "g:rail:<part>", "a2:pt:<part>:0"
 };
 
@@ -51,6 +52,17 @@ std::string check(const Design& gun, const std::vector<Item>& items, const Desig
 double snapAlong(const Site& s, double along);
 // Picatinny matches Picatinny; point kinds match ignoring case and spaces at the ends
 bool kindsMatch(const std::string& a, const std::string& b);
+
+// Extended magazines (0.10.6, the owner's: "an alternate magazine, longer, more rounds, fitted as an upgrade like the
+// other attachments"): an attachment with job "magazine" holds a magazine part; fitted at a gun's magazine site, it
+// takes the place of the gun's own magazine (its top round where the old one's was), for the physics, spares and all.
+int gunMagazine(const Design& gun);   // the gun's removable magazine (one held by a magazine well), else -1
+// the gun's magazine as an attachment, holding `extra` more rounds (longer: refitted, or stretched if drawn by hand)
+Design makeExtendedMagazine(const Design& gun, int extra, std::string* err = nullptr);
+// the gun with the attachment's magazine in place of its own (part `part`); "" or why not
+std::string swapMagazine(Design& gun, const Design& att, const std::string& part);
+// every fitted extended magazine swapped in (for the simulation's copy of the gun)
+void applyMagazines(Design& gun, const std::vector<Item>& items);
 
 // Loadouts: which attachments go where on which gun, saved apart from the gun (its blueprint is never changed)
 std::string loadoutToJson(const std::string& gun, const std::vector<Item>& items);

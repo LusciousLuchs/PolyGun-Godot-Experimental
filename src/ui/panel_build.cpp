@@ -1,6 +1,7 @@
 // Gunsmith3D - Designer panel. Four tabs: Inspect (what's selected), Outline (every part and joint),
 // Firing (breech, cartridge, feeding, ignition) and File (save, load, examples). Each shows only what matters
 // for the job at hand; less-used settings fold away.
+#include "fitting.hpp"
 #include "muzzle.hpp"
 #include "carve.hpp"
 #include "mounts.hpp"
@@ -1171,6 +1172,32 @@ static void quickShapeRows(BodyDef& b) {
             else toast(n >= MAX_CORNERS ? TextFormat("No room: a part has at most %d corners.", MAX_CORNERS) : "Nothing to cut.");
         }
         if (tipHover()) ImGui::SetTooltip("Cuts the corners off flat instead of rounding them: a bevel as seen from the side.");
+    }
+    if (some && which.size() >= 2 && !depthShaped(b)) {   // (0.10.6, "shaping should be easier") tidy the picked corners
+        float sp = ImGui::GetStyle().ItemSpacing.x, w = (ImGui::GetContentRegionAvail().x - 2 * sp) / 3;
+        double mx = 0, my = 0;
+        for (int v : which) { mx += b.pts[v].x; my += b.pts[v].y; }
+        mx /= which.size(); my /= which.size();
+        if (ImGui::Button("Level", {w, 0})) { for (int v : which) b.pts[v].y = my; A.nextLabel = "Lined up corners of " + b.name; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip("Puts the picked corners at the same height (their average): a level edge.");
+        ImGui::SameLine(0, sp);
+        if (ImGui::Button("Upright", {w, 0})) { for (int v : which) b.pts[v].x = mx; A.nextLabel = "Lined up corners of " + b.name; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip("Puts the picked corners one above the other (their average): an upright edge.");
+        ImGui::SameLine(0, sp);
+        ImGui::BeginDisabled(which.size() < 3);
+        if (ImGui::Button("Even", {w, 0})) {
+            // spaced evenly on the straight line from the first picked corner to the last (in outline order)
+            std::vector<int> o = which;
+            std::sort(o.begin(), o.end());
+            int gapAt = 0, big = -1;   // (the run may wrap round the outline's start: begin after the biggest gap)
+            for (size_t k = 0; k < o.size(); k++) { int g = (o[(k + 1) % o.size()] - o[k] + n) % n; if (g > big) { big = g; gapAt = (int)((k + 1) % o.size()); } }
+            std::rotate(o.begin(), o.begin() + gapAt, o.end());
+            V2 a = b.pts[o.front()], e = b.pts[o.back()];
+            for (size_t k = 1; k + 1 < o.size(); k++) { double t = (double)k / (o.size() - 1); b.pts[o[k]] = {a.x + (e.x - a.x) * t, a.y + (e.y - a.y) * t}; }
+            A.nextLabel = "Spaced corners of " + b.name; editedAny = true;
+        }
+        if (tipHover()) ImGui::SetTooltip("Puts the picked corners evenly on the straight line from the first to the last (three or more).");
+        ImGui::EndDisabled();
     }
 }
 
@@ -2546,6 +2573,7 @@ static void attachmentTab() {
     else if (a.job == "grip") muted("A grip steadies your aim: the gun sways less when you aim.");
     else if (a.job == "stock") muted("A stock or brace puts a one-handed gun in the shoulder: steadier, and it kicks less.");
     else if (a.job == "other") muted("Its weight still counts once it's on a gun.");
+    else if (a.job == "magazine") muted("Goes in a gun's magazine well in place of its own magazine (fitted on the test bench or from a crate): its top round where the gun's was. Make one from a gun's Magazine tab (Make an extended magazine), then reshape it here; it has to take the gun's round and lie at the same angle.");
     else if (a.job == "tripod") muted("A tripod isn't fitted to a gun: it stands in the world where it's put. Take it from a weapon crate, "
                                       "an attachment crate or the gun spawner (or place it in the Level editor); on the range %s sets it down where you face "
                                       "and %s at it puts the gun in your hands on it. It swivels 60 degrees either way with almost no sway or kick.\n"
@@ -3426,6 +3454,26 @@ static void magazineTab() {
     }
     magazineEditor(b);
     feedHelpRow();
+    if (!D.attach.on && fit::gunMagazine(D) >= 0) {   // (0.10.6) a longer one, fitted as an attachment from the bench or a crate
+        heading("Extended magazine");
+        static int extra = 10;
+        prop("More rounds");
+        ImGui::SliderInt("##xmag", &extra, 1, 100);
+        if (ImGui::Button(ICON_FA_BOX_ARCHIVE "  Make an extended magazine", {-1, 0})) {
+            std::string err;
+            Design x = fit::makeExtendedMagazine(D, extra, &err);
+            if (!err.empty()) toast(err + ".");
+            else {
+                std::error_code ec;
+                fs::create_directories(ATTACH_DIR, ec);
+                std::string name = safeFileName(x.name);
+                std::ofstream f(fs::path(ATTACH_DIR) / (name + ".json"));
+                if (f) { f << designToJson(x, true); toast("Saved " + name + " to your Attachments: fit it on the test bench (Attachments) or take it from a crate on the range."); }
+                else toast("Couldn't save " + name + ".");
+            }
+        }
+        muted("A copy of this magazine that holds more: longer, fitted in its place like any attachment. Open it from your Attachments to reshape it.");
+    }
 }
 // (0.9.7, the owner's: "the rotating bolt is really hard to find", "configurable lugs", "model the bolt handle",
 // "straight pulls") everything about the bolt in one place: how it opens, how far it turns, its lugs, its handle
@@ -3859,7 +3907,7 @@ void buildPanel() {
         bool outOpen = ImGui::BeginTabItem("Parts###Outline", nullptr, tabFlag(1)); tutAnchor("tab:Outline");
         if (outOpen) { outlineTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-        if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Mag###Magazine", nullptr, tabFlag(4))) { ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        if ((!D.attach.on || D.attach.job == "magazine") && !D.energy.on && ImGui::BeginTabItem("Mag###Magazine", nullptr, tabFlag(4))) { ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         if (D.energy.on) {   // an energy weapon: how it shoots, instead of a firing system
             bool enOpen = ImGui::BeginTabItem("Energy", nullptr, tabFlag(2));

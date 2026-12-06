@@ -17,17 +17,17 @@ Bugs and ideas from playtesters, kept here so nothing gets lost. Newest at the t
 - [x] **Test fire: bullets and magazines can't be moved side to side.** Done in 0.9.35 (Shift-drag or the wheel on the bench).
 - [x] **Side-to-side motion of bolt pieces or actions isn't possible** (sliding across done in 0.9.35; turning across still to do), because pins can only point sideways (across the gun). Ties in with the physics' side-view limit: needs a simplified treatment, like side magazines.
 - [x] **Pins can't be configured visually** (0.9.34) and show as unsightly bits: give them a look (diameter, length, head, colour, hidden) and handles in the view.
-- **Shaping should be easier** in general.
+- [x] **Shaping should be easier** in general (0.10.6: corners snap to other parts with their edge lengths and angles shown, Level / Upright / Even for picked corners; more to come).
 - [x] **Springs: their own configurable guide rods** (0.9.34), and easier to set up when they're inside a gun (hard to reach and pick there now).
 - **Recoilless launchers.**
 - **Rocket-propelled weapons.**
 - **Cannons.**
 - **Muzzle loaders** (see also *Muzzle loaders with lead balls* below): powder, wad and ball loaded from the muzzle, rammed down with a ramrod (a drawn part or a hand animation); ignition by flintlock, percussion cap or matchlock (pan, frizzen, nipple); loose powder charge as a setting with real effect; slow reloading on the range.
-- **Tutorials for working weapon systems**: blowback, short recoil, long recoil, bolt action, gas operated, gas operated with a rotating bolt.
+- [x] **Tutorials for working weapon systems** (0.10.6: six lessons under *Working actions*, each step with Do it for me): blowback, short recoil, long recoil, bolt action, gas operated, gas operated with a rotating bolt.
 - **A more advanced 3D cartridge designer** (not replacing the 2D one) for making new round types. Also in the ammunition list below.
 - [x] **Pins that hold any number of parts** (0.9.37).
 - **A better way to make moving parts in the editor** (the owner's, after a toggle-lock lever action was unstable; the owner wants all five):
-  1. Joints as real handles in the view: drag a pin's pivot, a slot's ends; hover shows what it holds. [hover labels done 0.9.38]
+  1. [x] Joints as real handles in the view: drag a pin's pivot, a slot's ends; hover shows what it holds. (hover labels 0.9.38; 0.10.6: points snap to corners and other joints, a picked slot moves or turns as a whole)
   2. [x] (0.10.0: *Wiggle* on the top bar, the bench's physics in the designer's room) Try it while building: a wiggle mode in the designer, drag any moving part and it moves as its joints allow, no bench.
   3. [x] (0.9.38: *Pin it to...*) A *How it moves* picker per part, including "turns on a pin on another moving part" (linkages), that sets up the joints.
   4. [x] (0.10.0: Parts > Ready-made mechanisms) Mechanism helpers: ready-made toggles (two links, three pins), levers, cams to drop in and reshape.
@@ -168,7 +168,7 @@ is up to them, and the game's own examples stay original.
 ## From the owner (0.8.47)
 
 - [x] **The test for single-shot guns needs fixing** (done 0.8.56: hand loading always pushes the round home): the reliability test handles guns loaded one round at a time badly. Look at how the Runner loads, fires and counts them before changing it.
-- [ ] **Extended magazines as attachments**: take an existing gun and give it an alternate magazine (longer, more rounds) you fit as an upgrade, like the other attachments, from the fitting bench and crates.
+- [x] **Extended magazines as attachments** (0.10.6): take an existing gun and give it an alternate magazine (longer, more rounds) you fit as an upgrade, like the other attachments, from the fitting bench and crates.
 - [x] Career: money before your first gun (ammunition, accessories, cleaning jobs), paperwork help for players who struggle with reading and typing, the counter keeping your progress, cleaner shop screens (0.8.47).
 - [x] Level editor: glass for windows, rotation rings on blocks (0.8.47).
 

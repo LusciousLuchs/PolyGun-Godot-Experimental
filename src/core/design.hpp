@@ -577,7 +577,7 @@ struct OpticDef {
 };
 struct AttachDef {
     bool on = false;
-    std::string job = "other";     // optic grip bipod tripod bayonet light laser muzzle adapter stock other
+    std::string job = "other";     // optic grip bipod tripod bayonet light laser muzzle adapter stock magazine other
     std::string mount = "Picatinny";   // "Picatinny": clamps on a rail; anything else: fits attachment points of that kind
     bool atSet = false;            // false: where it mounts is worked out (the middle of its underside)
     V2 at; double atZ = 0;         // where it meets the rail's top, or the point (design mm)

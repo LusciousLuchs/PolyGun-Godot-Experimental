@@ -122,6 +122,16 @@ static void batteryOffset(int t, Matrix& M) {
     double dist = (hi - lo + 25) * u;
     M = MatrixMultiply(M, MatrixTranslate((float)(dx * dist) * U, -(float)(dy * dist) * U, 0));
 }
+// (0.10.6) a fitted extended magazine: the gun's magazine part it stands in for (its index), else -1 for that item
+static int swappedMagPart(const fit::Item& it) {
+    if (it.att.attach.job != "magazine" || it.site.rfind("g:mag:", 0) != 0) return -1;
+    return A.design.bodyIndex(it.site.substr(6));
+}
+static bool magSwapped(int t) {   // the physics has an extended magazine in this part's place (drawn as the attachment)
+    if (!A.S) return false;
+    for (auto& it : A.fitItems) if (swappedMagPart(it) == t) return true;
+    return false;
+}
 std::vector<RB> renderList() {
     std::vector<RB> out;
     if (!A.S) {
@@ -140,6 +150,7 @@ std::vector<RB> renderList() {
         if (b.gone) continue;   // tidied away, or a round that went into the chamber
         int t = A.design.bodyIndex(b.tmpl.empty() ? b.id : b.tmpl);
         if (t < 0) continue;
+        if (magSwapped(t)) continue;   // (an extended magazine in its place: drawAttachments draws it)
         Matrix M = poseMatrix(t, b.x * 1000, b.y * 1000, b.a, b.roll);
         if (swungMagazine(t)) {   // swung out to the side: its drawn shape, turned out, moved as the physics' mouth moves
             float dx = (float)((b.x - b.x0) * 1000) * U, dy = -(float)((b.y - b.y0) * 1000) * U, dz = (float)(b.z * 1000 - (b.d ? b.d->z : 0)) * U;
@@ -1354,6 +1365,24 @@ void drawAttachments(const std::vector<RB>& list) {
     };
     for (auto& it : A.fitItems) {
         if (it.att.attach.job == "tripod") continue;   // (0.10.5) tripods stand on the ground, not on the gun
+        if (it.att.attach.job == "magazine") {   // (0.10.6) the gun's magazine now: drawn wherever each copy of it is
+            int t = swappedMagPart(it);
+            const BodyDef* am = nullptr;
+            for (auto& b : it.att.bodies) if (b.magazine && !b.magFixed) { am = &b; break; }
+            if (t < 0 || !am || !A.S) continue;
+            V2 ca = centroidOf(*am);
+            fit::P3 sp = it.spot();
+            V2 cn{ca.x + it.xf.O.x - sp.x, ca.y + it.xf.O.y - sp.y};   // its middle as fitted (gun mm)
+            Matrix base = fitMatrix(it), in = MatrixInvert(MatrixTranslate((float)cn.x * U, -(float)cn.y * U, bodyZ(t)));
+            const std::string& part = A.design.bodies[t].id;
+            for (auto& b : A.S->bodies) {
+                if (b.gone || (b.tmpl.empty() ? b.id : b.tmpl) != part) continue;
+                Matrix M = poseMatrix(t, b.x * 1000, b.y * 1000, b.a, b.roll);
+                if (b.isMag) { float dz = (float)(b.z * 1000 - A.design.bodies[t].z) * U; if (std::fabs(dz) > 1e-5f) M = MatrixMultiply(M, MatrixTranslate(0, 0, dz)); }
+                drawAttachment(it.file, it.att, MatrixMultiply(base, MatrixMultiply(in, M)), 1.f, Color{0, 0, 0, 0});
+            }
+            continue;
+        }
         drawAttachment(it.file, it.att, MatrixMultiply(fitMatrix(it), delta(fitCarrier(it))), it.att.attach.job == "optic" ? gOpticAlpha : 1.f, Color{0, 0, 0, 0});
     }
     if (A.fitting && !A.fitPick.empty() && A.fitHover.on) {   // where the one being placed would go: green if it can, red if not

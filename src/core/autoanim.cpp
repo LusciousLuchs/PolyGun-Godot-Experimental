@@ -532,6 +532,28 @@ bool slideLike(sim::Sim& S) {   // the action is pulled straight back by its own
     const sim::Body* B = S.BR->root ? S.BR->root : S.BR;
     return B->invIr <= 0 && B->d && !B->d->rollOn;
 }
+// (0.10.6) the key after which the action is widest open, played through the physics (the hand's farthest key can come
+// after the bolt is home again: the single-shot bolt action was loaded into a shut chamber); `fallback` if none opens
+int widestOpenKey(const Design& d, const Animation& a, int worker, int fallback) {
+    const std::string slot = "auto:widest";
+    Design dw = d; dw.anims[slot] = a;
+    auto Sw = sim::build(dw);
+    if (!Sw) return fallback;
+    sim::run(*Sw, 0.3);
+    sim::playAnim(*Sw, slot, true);
+    std::vector<double> widest(a.keys.size(), -1);
+    size_t done = 0;   // how open it is as each key is reached (the hand has got there and holds it)
+    for (int i = 0; i < 2000 && sim::animPlaying(*Sw); i++) {
+        sim::run(*Sw, 0.01);
+        for (; done < Sw->animKeysDone && done < widest.size(); done++) widest[done] = sim::breechGap(*Sw);
+    }
+    int best = -1;
+    for (int k = 0; k < (int)widest.size(); k++) {
+        bool held = worker == 0 ? a.keys[k].gripF : a.keys[k].gripS;
+        if (held && widest[k] > 2 && (best < 0 || widest[k] > widest[best] + 0.5)) best = k;
+    }
+    return best >= 0 ? best : fallback;
+}
 Animation workAction(const Design& d, AutoAnimReport& R, const std::string& slot) {
     auto Sp = sim::build(d);
     if (!Sp) { R.note = "The gun couldn't be built."; return {}; }
@@ -586,6 +608,7 @@ bool insertClipTrip(const Design& d, const BodyDef& mag, Animation& a, std::stri
         double dd = std::hypot(p.x - g0.x, p.y - g0.y);
         if (dd > far + 1e-6) { far = dd; kb = i; }
     }
+    kb = widestOpenKey(d, a, worker, kb);
     bool grips = worker == 0 ? a.keys[kb].gripF : a.keys[kb].gripS;
     bool sameHand = worker == hand;
     bool letGoAfter = kb + 1 < (int)a.keys.size() && !(worker == 0 ? a.keys[kb + 1].gripF : a.keys[kb + 1].gripS) && kb + 2 >= (int)a.keys.size();
@@ -683,6 +706,7 @@ Animation handReload(const Design& d, AutoAnimReport& R, bool empty) {
         double dd = std::hypot(p.x - g0.x, p.y - g0.y);
         if (dd > far + 1e-6) { far = dd; kb = i; }
     }
+    kb = widestOpenKey(d, a, worker, kb);
     bool grips = worker == 0 ? a.keys[kb].gripF : a.keys[kb].gripS;
     bool sameHand = worker == hand;
     bool letGoAfter = kb + 1 < (int)a.keys.size() && !(worker == 0 ? a.keys[kb + 1].gripF : a.keys[kb + 1].gripS) && kb + 2 >= (int)a.keys.size();

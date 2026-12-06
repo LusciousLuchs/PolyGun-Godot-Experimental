@@ -3,6 +3,7 @@
 #include "mounts.hpp"
 #include "solver.hpp"
 #include "json.hpp"
+#include "kits.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -28,6 +29,7 @@ P3 Xf::unapply(P3 g, P3 spot) const {
 
 std::string Site::key() const {
     std::string o = owner < 0 ? "g" : "a" + std::to_string(owner);
+    if (mag) return o + ":mag:" + part;
     return o + (rail ? ":rail:" + part : ":pt:" + part + ":" + std::to_string(index));
 }
 
@@ -84,6 +86,17 @@ static void addSites(const Design& d, int owner, const Xf* xf, P3 spot, std::vec
 std::vector<Site> sites(const Design& gun, const std::vector<Item>& items) {
     std::vector<Site> out;
     addSites(gun, -1, nullptr, {}, out);
+    if (int mi = gunMagazine(gun); mi >= 0) {   // the magazine: at its top round, pointing down its length
+        const BodyDef& b = gun.bodies[mi];
+        V2 mid, fwd;
+        if (magMouth(gun, b, mid, fwd)) {
+            Site s; s.mag = true; s.type = "Magazine"; s.part = b.id;
+            s.at = {mid.x, mid.y, b.z}; s.along = {fwd.x, fwd.y, 0};
+            s.out = {-fwd.y, fwd.x, 0};
+            if (s.out.y < 0) s.out = mul(s.out, -1);
+            out.push_back(s);
+        }
+    }
     for (size_t k = 0; k < items.size(); k++)
         if (items[k].att.attach.job == "adapter") addSites(items[k].att, (int)k, &items[k].xf, items[k].spot(), out);
     return out;
@@ -96,7 +109,18 @@ double snapAlong(const Site& s, double along) {
     return best;
 }
 
+static bool attMouth(const Design& att, P3& at) {   // an extended magazine's top round, in its own mm
+    for (auto& b : att.bodies)
+        if (b.magazine && !b.magFixed) { V2 mid, fwd; if (magMouth(att, b, mid, fwd)) { at = {mid.x, mid.y, b.z}; return true; } }
+    return false;
+}
 Xf place(const Design& att, const Site& s, double along) {
+    if (s.mag || att.attach.job == "magazine") {   // a magazine: moved so its top round is where the gun's is
+        Xf x; P3 m{}, sp{att.attach.at.x, att.attach.at.y, att.attach.atZ};
+        attMouth(att, m);
+        x.O = add(sub(s.at, m), sp);
+        return x;
+    }
     // the attachment's side that meets the mount faces into it, and its forward lies along the rail (or the point's
     // forward); for one meeting it with an end (a muzzle device), its up lies along the point's forward instead
     const std::string& face = att.attach.face;
@@ -174,6 +198,24 @@ static std::vector<P3> samples(const Design& att) {
 
 std::string check(const Design& gun, const std::vector<Item>& items, const Design& att, const Site& s, double along, int skipItem) {
     const AttachDef& a = att.attach;
+    if (s.mag || a.job == "magazine") {
+        if (!s.mag) return "It's a magazine: it goes in the gun's magazine well";
+        if (a.job != "magazine") return "Only a magazine goes here";
+        P3 m;
+        const BodyDef* am = nullptr;
+        for (auto& b : att.bodies) if (b.magazine && !b.magFixed) { am = &b; break; }
+        if (!am || !attMouth(att, m)) return "It has no magazine part in it";
+        const Cartridge &c = gun.breech.cart, &e = att.breech.cart;
+        if (std::fabs(c.headDia() - e.headDia()) > 0.4 || std::fabs(c.oal - e.oal) > 2.5)
+            return "It's made for " + e.name + "; this gun takes " + c.name;
+        V2 mid, fwd;
+        if (!magMouth(att, *am, mid, fwd)) return "It has no magazine part in it";
+        double ang = std::fabs(std::remainder((std::atan2(fwd.y, fwd.x) - std::atan2(s.along.y, s.along.x)) * 180 / 3.14159265358979, 360.0));
+        if (ang > 4) return "Its rounds lie at a different angle from this gun's magazine";
+        for (size_t k = 0; k < items.size(); k++)
+            if ((int)k != skipItem && items[k].site == s.key()) return "There's already a magazine in it";
+        return "";
+    }
     if (s.rail ? a.mount != "Picatinny" : !kindsMatch(a.mount, s.type))
         return s.rail ? "It doesn't clamp on a Picatinny rail (it fits " + a.mount + ")" :
                         (a.mount == "Picatinny" ? "It clamps on a Picatinny rail; this is a " + s.type : "It fits a " + a.mount + "; this is a " + s.type);
@@ -222,6 +264,109 @@ std::string check(const Design& gun, const std::vector<Item>& items, const Desig
                 }
     }
     return "";
+}
+
+// ---------------------------------------------------------------- extended magazines
+int gunMagazine(const Design& gun) {
+    for (size_t i = 0; i < gun.bodies.size(); i++) {
+        const BodyDef& b = gun.bodies[i];
+        if (!b.magazine || b.magFixed) continue;
+        for (auto& j : gun.joints) if (j.type == "magwell" && j.a == b.id) return (int)i;
+    }
+    return -1;
+}
+
+// a magazine's piece (it and anything welded to it that isn't part of the gun's frame)
+static std::vector<int> magPiece(const Design& d, int mi) {
+    std::vector<int> out;
+    for (int i : weldedWith(d, mi)) if (i == mi || (!d.bodies[i].fixed && !d.bodies[i].magazine)) out.push_back(i);
+    return out;
+}
+
+Design makeExtendedMagazine(const Design& gun, int extra, std::string* err) {
+    Design a;
+    int mi = gunMagazine(gun);
+    if (mi < 0) { if (err) *err = "This gun has no removable magazine to make a longer one of"; return a; }
+    const BodyDef& gm = gun.bodies[mi];
+    extra = std::clamp(extra, 1, 200);
+    a.name = gun.name + " extended magazine (+" + std::to_string(extra) + ")";
+    a.attach.on = true; a.attach.job = "magazine"; a.attach.mount = "Magazine"; a.attach.face = "top";
+    a.breech.cart = gun.breech.cart;
+    for (int i : magPiece(gun, mi)) { BodyDef b = gun.bodies[i]; b.edLayer = 0; a.bodies.push_back(b); }
+    for (auto& j : gun.joints)   // its well, so a refit keeps its tilt (held by nothing in the attachment itself)
+        if (j.type == "magwell" && j.a == gm.id) { JointDef w = j; w.b = "world"; a.joints.push_back(w); }
+    int ai = a.bodyIndex(gm.id);
+    BodyDef& m = a.bodies[ai];
+    V2 mid0, fwd;
+    bool hasMouth = magMouth(a, m, mid0, fwd);
+    const Cartridge& c = a.breech.cart;
+    double dia = c.headDia() * 1.02;
+    double pitch = magStackOf(m) == 2 ? dia * 0.56 : dia * 0.98;
+    int cap0 = m.magCap;
+    m.magCap = std::min(250, m.magCap + extra);
+    double grow = (m.magCap - cap0) * pitch;
+    if (m.gen.on && !m.gen.byHand) generateMagazine(a, ai);
+    else if (hasMouth) {   // drawn by hand: everything past the top round's far side stretched down its length
+        V2 down{-fwd.y, fwd.x};
+        V2 cen = centroidOf(m);
+        if ((cen.x - mid0.x) * down.x + (cen.y - mid0.y) * down.y < 0) down = {-down.x, -down.y};
+        auto stretch = [&](V2& p) { double t = (p.x - mid0.x) * down.x + (p.y - mid0.y) * down.y; if (t > dia) { p.x += down.x * grow; p.y += down.y * grow; } };
+        for (auto& p : m.pts) stretch(p);
+        if (!m.roundPath.empty()) {   // a drawn round path goes on as far again
+            V2 last = m.roundPath.back();
+            V2 prev = m.roundPath.size() > 1 ? m.roundPath[m.roundPath.size() - 2] : V2{last.x - down.x, last.y - down.y};
+            double dx = last.x - prev.x, dy = last.y - prev.y, L = std::hypot(dx, dy);
+            if (L < 1e-6) { dx = down.x; dy = down.y; L = 1; }
+            m.roundPath.push_back({last.x + dx / L * grow, last.y + dy / L * grow});
+        }
+        for (size_t k = 0; k < a.bodies.size(); k++)   // a floorplate welded on goes down with the end
+            if ((int)k != ai) {
+                V2 cc = centroidOf(a.bodies[k]);
+                if ((cc.x - mid0.x) * down.x + (cc.y - mid0.y) * down.y > dia) for (auto& p : a.bodies[k].pts) { p.x += down.x * grow; p.y += down.y * grow; }
+            }
+        m.mass = m.mass > 0 ? m.mass * (1 + grow / std::max(20.0, (double)m.thick + 40)) : m.mass;
+    }
+    V2 mid;
+    if (magMouth(a, a.bodies[ai], mid, fwd)) { a.attach.at = mid; a.attach.atZ = a.bodies[ai].z; a.attach.atSet = true; }
+    return a;
+}
+
+std::string swapMagazine(Design& gun, const Design& att, const std::string& part) {
+    int gi = gun.bodyIndex(part);
+    if (gi < 0 || !gun.bodies[gi].magazine) return "The gun's magazine is gone";
+    int ai = -1;
+    for (size_t i = 0; i < att.bodies.size(); i++) if (att.bodies[i].magazine && !att.bodies[i].magFixed) { ai = (int)i; break; }
+    if (ai < 0) return "It has no magazine part in it";
+    V2 gmid, gfwd, amid, afwd;
+    if (!magMouth(gun, gun.bodies[gi], gmid, gfwd) || !magMouth(att, att.bodies[ai], amid, afwd)) return "Its top round can't be found";
+    // the attachment's piece, moved so its top round is where the gun's is, and across to the gun's magazine's depth
+    Design piece;
+    piece.breech = att.breech;
+    for (int i : magPiece(att, ai)) piece.bodies.push_back(att.bodies[i]);
+    translateDesign(piece, gmid.x - amid.x, gmid.y - amid.y);
+    double dz = gun.bodies[gi].z - att.bodies[ai].z;
+    const BodyDef old = gun.bodies[gi];
+    // the old magazine's own piece goes (a floorplate welded to it)
+    std::vector<int> gone = magPiece(gun, gi);
+    std::vector<std::string> goneIds;
+    for (int i : gone) if (i != gi) goneIds.push_back(gun.bodies[i].id);
+    for (auto& id : goneIds) { dropPartJoints(gun, id); gun.bodies.erase(gun.bodies.begin() + gun.bodyIndex(id)); }
+    gi = gun.bodyIndex(part);
+    std::string tag = piece.bodies.size() > 1 ? "xmag_" + part : "";
+    for (size_t k = 0; k < piece.bodies.size(); k++) {
+        BodyDef b = piece.bodies[k];
+        b.z += dz; b.edLayer = old.edLayer; b.weld = tag;
+        if (k == 0) { b.id = old.id; b.name = old.name.empty() ? b.name : b.name; gun.bodies[gi] = b; }
+        else { b.id = "xmag_" + b.id; gun.bodies.push_back(b); }
+    }
+    return "";
+}
+
+void applyMagazines(Design& gun, const std::vector<Item>& items) {
+    for (auto& it : items) {
+        if (it.att.attach.job != "magazine" || it.site.rfind("g:mag:", 0) != 0) continue;
+        swapMagazine(gun, it.att, it.site.substr(6));
+    }
 }
 
 // ---------------------------------------------------------------- loadouts

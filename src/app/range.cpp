@@ -870,6 +870,8 @@ void stepBullets(double dt) {
 static int magCapacity(const Design& d) {
     int cap = 0;
     for (auto& b : d.bodies) if (b.magazine) cap = std::max(cap, b.magCap);
+    if (&d == &A.design)   // (an extended magazine fitted)
+        for (auto& it : A.fitItems) if (it.att.attach.job == "magazine") for (auto& b : it.att.bodies) if (b.magazine) cap = std::max(cap, b.magCap);
     if (d.breech.cylinder.on) cap = std::max(cap, d.breech.cylinder.chambers);   // (a revolver: a cylinder's worth)
     return std::max(1, cap);
 }
@@ -1930,6 +1932,7 @@ static void drawRangeThings() {
             V3 e = gmap::playerEye(R.pl, R.map), fl = gmap::norm(V3{std::cos(R.pl.yaw), 0, std::sin(R.pl.yaw)}), rt{-fl.z, 0, fl.x};
             drawWorldTripod(key, d, rv(e + fl * 0.6 + rt * 0.3 - V3{0, 0.5, 0}), R.pl.yaw, 0.16f);
         } else drawWorldTripod(key, d, rv(tripodHeadAt(t)), t.yaw, tripodFoldOf(t.unfold));
+        if (getenv("GUNSMITH_TRIDBG")) { V3 h = tripodHeadAt(t), e = gmap::playerEye(R.pl, R.map); std::printf("tri %d head %.2f %.2f %.2f eye %.2f %.2f %.2f parts %zu foot %.0f hy %.0f\n", i, h.x, h.y, h.z, e.x, e.y, e.z, d.bodies.size(), tripodFootY(d), tripodHead(d).y); }
     }
     doors::draw(R.map);
     drawCases();
@@ -2259,6 +2262,7 @@ void rangeRender() {
         }
         float k = R.deployU * R.deployU * (3 - 2 * R.deployU);
         if (k > 0) eye = eye + delta * k;
+        if (getenv("GUNSMITH_TRIDBG") && R.mounted >= 0) { V3 h = tripodHeadAt(R.tripods[R.mounted]); std::printf("mount head %.2f %.2f %.2f delta %.2f %.2f %.2f eye %.2f %.2f %.2f aim %.2f ready %.2f holster %.2f wall %.2f k %.2f\n", h.x, h.y, h.z, delta.x, delta.y, delta.z, eye.x, eye.y, eye.z, R.aim, R.readyU, R.holsterU, R.wallU, k); }
     }
     // a little breathing sway when aiming, more for a heavy gun held out in one hand
     double sway = std::max(R.aim, (1 - R.aim) * R.point * 0.8f) * (R.twoHands ? 0.0012 : 0.0025) * (0.6 + R.mass * 0.25) * R.swayK * (R.rested ? 0.15 : 1.0) * (R.deployed && R.deployU >= 1 ? 0.05 : 1.0)

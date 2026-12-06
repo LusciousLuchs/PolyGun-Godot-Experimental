@@ -8,6 +8,16 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.6-alpha
+
+The Alpha 10 to-do list.
+
+- **Extended magazines**: on a gun's Magazine tab, *Make an extended magazine* saves a longer copy that holds more rounds to your Attachments. Fit it on the test bench (Attachments) or take it from an attachment crate on the range: it goes into the magazine well in place of the gun's own, and fresh magazines on reload are the long ones too. Open it in the attachment designer to reshape it.
+- **Working-action lessons**: six new tutorials build a working gun step by step: blowback, short recoil, long recoil, bolt action, gas operated, and gas with a rotating bolt. Every step has *Do it for me*, so you always end up with a gun that fires.
+- **Joints are easier to place**: pin points, slot ends and spring ends snap onto corners and other joints. A picked slot has a square to move it whole and a ring to turn it.
+- **Easier shaping**: a dragged corner snaps to other parts' corners and edges and shows its edges' lengths and angles. With corners picked: *Level*, *Upright* and *Even* line them up.
+- Fixes: ready-made levers and toggles no longer flop about; a tilting barrel held by its shape isn't reported as about to fall; the single-shot reload animation no longer tries to load a closed chamber.
+
 ## 0.10.5-alpha
 
 Tripods stand on their own.

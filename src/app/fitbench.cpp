@@ -152,6 +152,7 @@ void fitInput(bool overUI) {
             it.xf = fit::place(it.att, ss[best], bestAlong);
             A.fitItems.push_back(it);
             A.fitSel = (int)A.fitItems.size() - 1;
+            if (it.att.attach.job == "magazine") { restartTest(); toast("The " + it.att.name + " is in: the gun's magazine is this one now."); }
             if (!(IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT))) A.fitPick.clear();   // (Shift: fit another)
         }
         return;

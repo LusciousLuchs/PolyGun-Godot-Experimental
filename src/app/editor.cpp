@@ -16,6 +16,7 @@
 #include "app/faces.hpp"
 #include "app/meshtool.hpp"
 #include "app/gizmo.hpp"
+#include "app/fonts.hpp"
 
 #include <algorithm>
 #include <set>
@@ -240,6 +241,13 @@ bool pointGet(int kind, int i, int v, V2& p) {
         else p = j.pb;
         return true;
     }
+    if (kind == 20 && i >= 0 && i < (int)D.joints.size() && D.joints[i].path.size() >= 2) {   // (0.10.6) a track's middle
+        const auto& path = D.joints[i].path;
+        p = {0, 0};
+        for (auto& q : path) { p.x += q.x; p.y += q.y; }
+        p.x /= path.size(); p.y /= path.size();
+        return true;
+    }
     if (kind == 5) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].face : br.face; return true; }
     if (kind == 6) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].muzzle : br.muzzle; return true; }
     if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) { p = D.bodies[i].roundPath[v]; return true; }
@@ -275,6 +283,10 @@ void pointSet(int kind, int i, int v, V2 p) {
         else if (kind == 2 && v >= 0 && v < (int)j.path.size()) j.path[v] = p;
         else if (kind == 3) j.pa = p;
         else if (kind == 4) j.pb = p;
+    } else if (kind == 20 && i >= 0 && i < (int)D.joints.size() && D.joints[i].path.size() >= 2) {   // the whole track moves
+        V2 m;
+        pointGet(20, i, v, m);
+        for (auto& q : D.joints[i].path) { q.x += p.x - m.x; q.y += p.y - m.y; }
     } else if (kind == 5) { if (i >= 0 && i < (int)br.more.size()) br.more[i].face = p; else br.face = p; }
     else if (kind == 6) { if (i >= 0 && i < (int)br.more.size()) br.more[i].muzzle = p; else br.muzzle = p; }
     else if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) D.bodies[i].roundPath[v] = p;
@@ -295,13 +307,13 @@ int gPK = -1, gPI = -1, gPV = -1;   // the point the arrows are on (while draggi
 bool pointArrowsShown() {
     if (!(A.mode == Mode::Build && (A.tool == Tool::Select || A.tool == Tool::Faces) && !A.rotateMode && A.dragKind == 0 && !A.faceDragging && !A.posing && CFG.editArrows)) return false;
     int k = A.armedKind;
-    if (!((k >= 1 && k <= 6) || k == 8 || k == 14 || k == 15 || k == 17 || k == 18 || k == 19)) return false;
+    if (!((k >= 1 && k <= 6) || k == 8 || k == 14 || k == 15 || k == 17 || k == 18 || k == 19 || k == 20)) return false;
     if (k == 2 && A.armedI >= 0 && A.armedI < (int)A.design.joints.size() && A.armedV == 0 && A.design.joints[A.armedI].type == "magwell") return false;   // (the seat moves the magazine: drag it)
     V2 p;
     return pointGet(k, A.armedI, A.armedV, p);
 }
 float pointZ(int kind, int i) {
-    if (kind >= 1 && kind <= 4 && i >= 0 && i < (int)A.design.joints.size()) {
+    if (((kind >= 1 && kind <= 4) || kind == 20 || kind == 21) && i >= 0 && i < (int)A.design.joints.size()) {
         const auto& j = A.design.joints[i];
         return std::max(frontZ(j.a), frontZ(j.b)) + 0.2f;
     }
@@ -617,9 +629,119 @@ bool moveTypeKeys() {
     if (IsKeyPressed(KEY_ESCAPE)) gMoveTyped.clear();
     return (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) && !gMoveTyped.empty();
 }
+// (0.10.6, "shaping should be easier") dragged corners line up with other corners: the corner's x or y lands on another
+// corner's (this part's, or a part within 20 mm) within 4 px, with a guide line; Alt: free. Shown with the lengths and
+// angles of the edges either side of a single dragged corner.
+struct CornerGuide { bool x = false, y = false; V2 gx, gy, at; float z = 0; } gCornerGuide;
+void snapCorners(int bi, double& dx, double& dy) {
+    gCornerGuide = {};
+    if (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT) || A.selVs.empty()) return;
+    const auto& D = A.design;
+    const auto& b = D.bodies[bi];
+    float z = bodyFront(bi);
+    Vector3 a3 = W3({0, 0}, z), b3 = W3({10, 0}, z);
+    double ppm = Vector2Distance(toScreen(a3), toScreen(b3)) / 10;
+    if (ppm < 1e-6) return;
+    double reach = 4 / ppm, bx = reach, by = reach, gotx = dx, goty = dy;
+    auto picked = [&](int v) { return std::find(A.selVs.begin(), A.selVs.end(), v) != A.selVs.end(); };
+    std::vector<V2> targets;
+    for (int v = 0; v < (int)A.dragOrig.size(); v++) if (!picked(v)) targets.push_back(A.dragOrig[v]);
+    V2 lo{1e9, 1e9}, hi{-1e9, -1e9};
+    for (auto& q : A.dragOrig) { lo.x = std::min(lo.x, q.x); lo.y = std::min(lo.y, q.y); hi.x = std::max(hi.x, q.x); hi.y = std::max(hi.y, q.y); }
+    for (int k = 0; k < (int)D.bodies.size(); k++) {
+        if (k == bi || !partShown(D, D.bodies[k])) continue;
+        for (auto& q : D.bodies[k].pts)
+            if (q.x > lo.x - 20 && q.x < hi.x + 20 && q.y > lo.y - 20 && q.y < hi.y + 20) targets.push_back(q);
+    }
+    for (int v : A.selVs) {
+        if (v < 0 || v >= (int)A.dragOrig.size()) continue;
+        V2 o = A.dragOrig[v];
+        for (auto& t : targets) {
+            if (A.axisLock != 2 && std::fabs(o.x + dx - t.x) < bx) { bx = std::fabs(o.x + dx - t.x); gotx = t.x - o.x; gCornerGuide.x = true; gCornerGuide.gx = t; }
+            if (A.axisLock != 1 && std::fabs(o.y + dy - t.y) < by) { by = std::fabs(o.y + dy - t.y); goty = t.y - o.y; gCornerGuide.y = true; gCornerGuide.gy = t; }
+        }
+    }
+    dx = gotx; dy = goty;
+    if (!A.selVs.empty() && A.selVs[0] >= 0 && A.selVs[0] < (int)A.dragOrig.size()) {
+        V2 o = A.dragOrig[A.selVs[0]];
+        gCornerGuide.at = {o.x + dx, o.y + dy};
+    }
+    gCornerGuide.z = z;
+    (void)b;
+}
+// (0.10.6, the owner's: "joints as real handles in the view") a joint's point snaps onto a corner, the middle or a round
+// hole of a part it holds, or onto another pin (within 8 px; Alt: free); `gJointSnap` names it for the overlay
+struct JointSnap { bool on = false; V2 at; float z = 0; std::string what; } gJointSnap;
+double gTrackTurn = 0;   // (while turning a track) its angle now, degrees
+V2 snapJointPoint(int ji, V2 p, float z) {
+    gJointSnap = {};
+    const auto& D = A.design;
+    if (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT) || ji < 0 || ji >= (int)D.joints.size()) return p;
+    const auto& j = D.joints[ji];
+    Vector2 ms = toScreen(W3(p, z));
+    double best = 8 * CFG.uiScale;
+    auto tryPt = [&](V2 q, const std::string& what) {
+        Vector2 s = toScreen(W3(q, z));
+        double d = std::hypot(s.x - ms.x, s.y - ms.y);
+        if (d < best) { best = d; gJointSnap = {true, q, z, what}; }
+    };
+    for (auto& id : jointParts(j)) {
+        int bi = D.bodyIndex(id);
+        if (bi < 0) continue;
+        const auto& b = D.bodies[bi];
+        for (auto& q : b.pts) tryPt(q, b.name + ": a corner");
+        tryPt(centroidOf(b), b.name + ": the middle");
+        for (auto& c : b.carves) if ((c.shape == "circle" || c.shape == "half") && std::fabs(c.dz) > 0.9) tryPt(c.at, b.name + ": a hole");
+    }
+    for (size_t k = 0; k < D.joints.size(); k++)
+        if ((int)k != ji && D.joints[k].type == "pin") tryPt(D.joints[k].p, "another pin");
+    return gJointSnap.on ? gJointSnap.at : p;
+}
+// a track's whole path: moved by its middle (kind 20), turned about its middle (kind 21)
+V2 trackMiddle(const JointDef& j) {
+    V2 m{0, 0};
+    for (auto& q : j.path) { m.x += q.x; m.y += q.y; }
+    if (!j.path.empty()) { m.x /= j.path.size(); m.y /= j.path.size(); }
+    return m;
+}
 }  // namespace
 void drawMoveGuides() {   // (overlay) the lines a dragged part snapped to, and a number being typed
     Color gc{90, 220, 255, 220};
+    if (A.dragKind == 1 && A.dragLive && gJointSnap.on) {   // (0.10.6) a joint's point snapped onto something
+        Vector2 s = toScreen(W3(gJointSnap.at, gJointSnap.z));
+        DrawCircleLinesV(s, 9, gc); DrawCircleLinesV(s, 10, gc);
+        viewText(("On " + gJointSnap.what).c_str(), s.x + 13, s.y + 6, 12, gc);
+    }
+    if (A.dragKind == 1 && A.dragLive && (A.dragH.kind == 0 || A.dragH.kind == 7) && A.dragH.i >= 0 && A.dragH.i < (int)A.design.bodies.size()) {
+        // (0.10.6) a corner being shaped: guide lines to the corners it lined up with, and its edges' lengths and angles
+        const auto& g = gCornerGuide;
+        float z = g.z;
+        if (g.x) DrawLineEx(toScreen(W3({g.gx.x, std::min(g.gx.y, g.at.y) - 6}, z)), toScreen(W3({g.gx.x, std::max(g.gx.y, g.at.y) + 6}, z)), 1.5f, gc);
+        if (g.y) DrawLineEx(toScreen(W3({std::min(g.gy.x, g.at.x) - 6, g.gy.y}, z)), toScreen(W3({std::max(g.gy.x, g.at.x) + 6, g.gy.y}, z)), 1.5f, gc);
+        const auto& b = A.design.bodies[A.dragH.i];
+        int n = (int)b.pts.size();
+        if (A.selVs.size() == 1 && n >= 3 && A.selVs[0] >= 0 && A.selVs[0] < n) {
+            int v = A.selVs[0];
+            for (int nb : {(v + n - 1) % n, (v + 1) % n}) {
+                V2 p = b.pts[v], q = b.pts[nb];
+                double len = std::hypot(q.x - p.x, q.y - p.y), ang = std::atan2(-(q.y - p.y), q.x - p.x) * RAD2DEG;
+                if (ang < 0) ang += 180;
+                if (ang >= 180) ang -= 180;
+                Vector2 m = toScreen(W3({(p.x + q.x) / 2, (p.y + q.y) / 2}, z));
+                std::string t = fmtQ(Q::Length, len) + TextFormat("  %.0f\xc2\xb0", ang);
+                float w = viewTextWidth(t.c_str(), 11);
+                DrawRectangleRounded({m.x - w / 2 - 4, m.y - 9, w + 8, 18 * CFG.uiScale}, 0.4f, 4, Color{20, 24, 32, 200});
+                viewText(t.c_str(), m.x - w / 2, m.y - 6, 11, Color{236, 238, 242, 255});
+            }
+        }
+    }
+    if (A.dragKind == 1 && A.dragLive && A.dragH.kind == 21) {   // turning a track: its angle
+        Vector2 m = GetMousePosition();
+        double a = -gTrackTurn;   // (+ = up toward the muzzle, as the player sees it: design y points down)
+        while (a > 180) a -= 360;
+        while (a <= -180) a += 360;
+        viewText(TextFormat("%.1f\xc2\xb0 from level", a), m.x + 14, m.y + 10, 12, gc);
+    }
     if (A.dragKind == 2 && A.dragLive) {
         float z = A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size() ? bodyZ(A.sel.idx) : 0;
         if (gMoveGuide.x) DrawLineEx(toScreen(W3({gMoveGuide.gx, gMoveGuide.y0 - 8}, z)), toScreen(W3({gMoveGuide.gx, gMoveGuide.y1 + 8}, z)), 1.5f, gc);
@@ -1280,10 +1402,13 @@ void buildInput(bool overUI) {
                 // (0.9.9) a point keeps to the X or Y lock like a part does, and Shift keeps it in a straight line from where
                 // it started (level, upright or 45 degrees): a track stays straight
                 static V2 p0, pressW; static int p0k = -100, p0i = -1, p0v = -1; static Vector2 p0press{};
+                static std::vector<V2> path0;   // (0.10.6) a track's path at the press: moved or turned as a whole
                 if (h.kind != 0 && h.kind != 7) {
                     if (p0k != h.kind || p0i != h.i || p0v != h.v || p0press.x != A.dragPress.x || p0press.y != A.dragPress.y) {
                         if (!pointGet(h.kind, h.i, h.v, p0)) p0 = w;
                         p0k = h.kind; p0i = h.i; p0v = h.v; p0press = A.dragPress; pressW = A.dragStart;
+                        path0.clear();
+                        if ((h.kind == 20 || h.kind == 21) && h.i >= 0 && h.i < (int)A.design.joints.size()) path0 = A.design.joints[h.i].path;
                     }
                     p = {w.x + p0.x - pressW.x, w.y + p0.y - pressW.y};   // (0.10.1) moved by the mouse's way, from where it was
                     if (A.axisLock == 1) p.y = p0.y;
@@ -1303,21 +1428,47 @@ void buildInput(bool overUI) {
                     double dx = snapv(mm.x - A.dragMM.x, A.snapOn), dy = snapv(mm.y - A.dragMM.y, A.snapOn);
                     if (A.axisLock == 1) dy = 0;
                     if (A.axisLock == 2) dx = 0;
+                    if (A.dragOrig.size() == d.pts.size()) snapCorners(h.i, dx, dy);   // (0.10.6) lined up with other corners
                     if (A.dragOrig.size() == d.pts.size())
                         for (int v : A.selVs) if (v >= 0 && v < (int)d.pts.size()) d.pts[v] = {A.dragOrig[v].x + dx, A.dragOrig[v].y + dy};
                     if (dx != 0 || dy != 0) A.dragMoved = true;
                 }
-                else if (h.kind == 1) A.design.joints[h.i].p = p;
+                else if (h.kind == 1) A.design.joints[h.i].p = snapJointPoint(h.i, p, pointZ(1, h.i));
+                else if (h.kind == 20 && h.i >= 0 && h.i < (int)A.design.joints.size() && path0.size() == A.design.joints[h.i].path.size()) {
+                    // (0.10.6) the track as a whole, by its middle: snapped by its middle
+                    JointDef tmp = A.design.joints[h.i];
+                    V2 m0 = p0, m = snapJointPoint(h.i, p, pointZ(1, h.i));
+                    for (size_t k = 0; k < path0.size(); k++) tmp.path[k] = {path0[k].x + m.x - m0.x, path0[k].y + m.y - m0.y};
+                    A.design.joints[h.i].path = tmp.path;
+                }
+                else if (h.kind == 21 && h.i >= 0 && h.i < (int)A.design.joints.size() && path0.size() == A.design.joints[h.i].path.size() && path0.size() >= 2) {
+                    // (0.10.6) turned about its middle by the mouse's angle round it (Shift or the snap: 15-degree steps)
+                    JointDef tmp; tmp.path = path0;
+                    V2 c = trackMiddle(tmp);
+                    double a0 = std::atan2(pressW.y - c.y, pressW.x - c.x), a1 = std::atan2(w.y - c.y, w.x - c.x), da = a1 - a0;
+                    V2 dir{path0.back().x - path0.front().x, path0.back().y - path0.front().y};
+                    double base = std::atan2(dir.y, dir.x);
+                    if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) || (A.snapOn && !IsKeyDown(KEY_LEFT_ALT))) {
+                        double st = (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) ? PI / 12 : PI / 36;
+                        da = std::round((base + da) / st) * st - base;   // the track's own angle lands on the step
+                    }
+                    double cs = std::cos(da), sn = std::sin(da);
+                    for (size_t k = 0; k < path0.size(); k++) {
+                        double x = path0[k].x - c.x, y = path0[k].y - c.y;
+                        A.design.joints[h.i].path[k] = {c.x + x * cs - y * sn, c.y + x * sn + y * cs};
+                    }
+                    gTrackTurn = (base + da) * RAD2DEG;
+                }
                 else if (h.kind == 2 && h.v == 0 && A.design.joints[h.i].type == "magwell") {   // the seat: the magazine moves, its well with it
                     auto& j = A.design.joints[h.i];
                     double dx = p.x - j.path[0].x, dy = p.y - j.path[0].y;
                     int mi = A.design.bodyIndex(j.a);
                     if (mi >= 0 && (dx != 0 || dy != 0)) for (int k : weldedWith(A.design, mi)) moveBody(k, dx, dy);
                 }
-                else if (h.kind == 2) A.design.joints[h.i].path[h.v] = p;
+                else if (h.kind == 2) A.design.joints[h.i].path[h.v] = A.design.joints[h.i].type == "magwell" ? p : snapJointPoint(h.i, p, pointZ(2, h.i));
                 else if (h.kind == 8 && h.i < (int)A.design.bodies.size() && h.v < (int)A.design.bodies[h.i].roundPath.size()) A.design.bodies[h.i].roundPath[h.v] = p;
-                else if (h.kind == 3) A.design.joints[h.i].pa = p;
-                else if (h.kind == 4) A.design.joints[h.i].pb = p;
+                else if (h.kind == 3) A.design.joints[h.i].pa = snapJointPoint(h.i, p, 0);
+                else if (h.kind == 4) A.design.joints[h.i].pb = snapJointPoint(h.i, p, 0);
                 else if (h.kind == 5) { if (h.i >= 0 && h.i < (int)br.more.size()) br.more[h.i].face = p; else br.face = p; }
                 else if (h.kind == 6) { if (h.i >= 0 && h.i < (int)br.more.size()) br.more[h.i].muzzle = p; else br.muzzle = p; }
                 else if (h.kind == 14 || h.kind == 15 || h.kind == 17 || h.kind == 18 || h.kind == 19) pointSet(h.kind, h.i, h.v, p);

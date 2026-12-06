@@ -638,12 +638,14 @@ static void fitPanel() {
             bool carries = false; for (auto& o : A.fitItems) if (o.site.rfind("a" + std::to_string(k) + ":", 0) == 0) carries = true;
             if (carries) toast("Take off what's mounted on it first.");
             else {
+                bool wasMag = A.fitItems[k].att.attach.job == "magazine";
                 A.fitItems.erase(A.fitItems.begin() + k);
                 for (auto& o : A.fitItems) if (o.site[0] == 'a') {   // (items on adapters after it shift down one)
                     int j = std::atoi(o.site.c_str() + 1);
                     if (j > k) o.site = "a" + std::to_string(j - 1) + o.site.substr(o.site.find(':'));
                 }
                 A.fitSel = -1;
+                if (wasMag) restartTest();   // (the gun's own magazine back)
             }
         }
     }

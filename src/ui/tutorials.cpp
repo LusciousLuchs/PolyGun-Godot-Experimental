@@ -9,6 +9,7 @@
 #include "app/mapedit.hpp"
 #include "app/view.hpp"
 #include "app/settings.hpp"
+#include "actionlessons.hpp"
 #include "ui/ui.hpp"
 #include "imgui.h"
 #include "extras/IconsFontAwesome6.h"
@@ -131,7 +132,10 @@ struct Step {
     int mode = -1;                 // switch to 0 the designer or 1 the bench when the step starts
     void (*helper)() = nullptr;    // "Do it for me": makes the step's part or setting, for anyone stuck
     bool sideView = false;         // switch to the side view when the step starts
+    const char* act = nullptr;     // (0.10.6) a working-action lesson's step: which action, and which of its stages
+    const char* stage = nullptr;
     Step(const char* t, const char* x) : title(t), text(x) {}
+    Step& builds(const char* a, const char* s, const char* t);
     Step& doIt(void (*h)()) { helper = h; return *this; }
     Step& side() { sideView = true; return *this; }
     Step& check(Check c, const char* t) { done = c; tryIt = t; return *this; }
@@ -207,6 +211,13 @@ static bool chamberSet(const TutState&, const TutState& n) { return n.chamberOk;
 static bool handFed(const TutState&, const TutState& n) { return n.handFeed; }
 static bool reloaded(const TutState&, const TutState& n) { return n.mode == Mode::Test && n.chambered; }
 static bool fcgSet(const TutState&, const TutState& n) { return n.fireControl; }
+
+// (0.10.6) the working-action lessons: a step is done once its stage is in the gun (made by hand or for you), and
+// "Do it for me" makes it with the same builders the tests check fire and cycle
+static bool currentStageDone();
+static void helpStage();
+static bool stageDone(const TutState&, const TutState&) { return currentStageDone(); }
+Step& Step::builds(const char* a, const char* s, const char* t) { act = a; stage = s; done = stageDone; tryIt = t; helper = helpStage; return *this; }
 
 // "Do it for me": each makes its piece where it fits whatever is already there (the player's own parts, if drawn)
 struct Box { double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; double cx() const { return (x0 + x1) / 2; } double cy() const { return (y0 + y1) / 2; } };
@@ -430,6 +441,74 @@ static const std::vector<Lesson>& lessons() {
         Step("Play it", "Preview plays the hands alone. Play on the gun runs it for real, and the animation waits for the gun: a hand gripping a slide that's still moving waits for it.").check(animPlayed, "Play on the gun").at("anim:play"),
         Step("Using them", "On the bench, R plays your Reload and B works the action (your Work the action animation, or one made from your parts). Start from the automatic one gives you a working start to change. They play at the firing range too, and I plays Inspect there (with none, the gun is simply looked over). A key can also move the whole gun (The gun at this key): lift it, turn it, roll it to see into the port."),
     }},
+    // ---- (0.10.6, the owner's backlog: "tutorials for working weapon systems") one lesson per way of working an action.
+    // Every step can be done with the tools or by "Do it for me"; built the second way they fire 20 of 20 (tests).
+    {"act_blowback", "Working actions: blowback", "The simplest self-loader: a heavy bolt and a spring, nothing locked.", "blank", {
+        Step("Blowback", "Nothing locks the breech. The shot pushes the case back against the bolt, and the bolt's own weight holds it shut just long enough for the bullet to leave. Then it flies open, throws the case out, and its spring brings it home on the next round.\\n\\nIt suits pistol rounds. A strong rifle round would blow it open while the pressure's still high.").designer().side(),
+        Step("The barrel", "Draw a long block in front of the frame for the barrel, and keep it Fixed: it's part of the frame and doesn't move.").builds("blowback", "barrel", "Draw a barrel").at("tool:Rectangle"),
+        Step("A heavy bolt", "Draw the bolt behind the barrel, touching its back end, and untick Fixed. Make it heavy (Mass, about 450 g): the heavier it is, the longer it stays shut.").builds("blowback", "bolt", "Draw the bolt").at("part:mass"),
+        Step("Let it slide", "Give the bolt a track to run back on (Track tool: click the bolt, then drag its way back, about 50 mm).").builds("blowback", "track", "Add a track").at("tool:Track"),
+        Step("The recoil spring", "A spring from the bolt's back to the frame behind it, a little squeezed, pushes the bolt home and holds it there (Spring tool).").builds("blowback", "spring", "Add a spring").at("tool:Spring"),
+        Step("Breech, muzzle and fire control", "In the Firing tab put the breech face on the bolt's front and the muzzle at the barrel's end, pick the barrel as the chamber, and let the frame carry the built-in trigger (Fire control group).").builds("blowback", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Fire it", "On the test bench, press Space. The bolt blows back, the case flies, and it closes on the next round by itself.\\n\\nTry it lighter: it slams back harder. Too light and the case comes out while the pressure is still high.").check(fired, "Fire on the test bench").at("mode:test|fire"),
+    }},
+    {"act_shortrecoil", "Working actions: short recoil", "Barrel and slide recoil locked together for a few millimetres, then part.", "blank", {
+        Step("Short recoil", "For stronger pistol rounds the breech is locked. Barrel and slide recoil together for a few millimetres, while the pressure drops; then the barrel is stopped and turned (or tipped) out of the slide, and the slide goes on alone.\\n\\nThis lesson turns the barrel, like the old Steyr pistols.").designer().side(),
+        Step("Barrel", "Draw the barrel ahead of the frame.").builds("shortrecoil", "barrel", "Draw a barrel").at("tool:Rectangle"),
+        Step("Slide", "Draw the slide behind it, touching its back, and untick Fixed. Lighter than a blowback bolt: the lock does the holding now.").builds("shortrecoil", "bolt", "Draw the slide").at("part:mass"),
+        Step("Slide track", "A track for the slide, about 50 mm back.").builds("shortrecoil", "track", "Add a track").at("tool:Track"),
+        Step("Recoil spring", "A spring from the slide to the frame behind it.").builds("shortrecoil", "spring", "Add a spring").at("tool:Spring"),
+        Step("Firing tab", "Breech face on the slide's front, muzzle at the barrel's end, the barrel as the chamber, built-in fire control on the frame.").builds("shortrecoil", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Free the barrel", "Pick the barrel, untick Fixed, and give it a short track: 5 mm back. In its How it moves section, tick Turns on the bore.").builds("shortrecoil", "barrelmove", "Free the barrel"),
+        Step("The cam", "Turned by a cam: the frame turns the barrel as it goes back. Still for the first 1.5 mm, then 20 degrees by 4.5 mm.").builds("shortrecoil", "cam", "Add the cam"),
+        Step("The lugs", "Locks to the slide: the barrel's lugs hold the slide until the barrel has turned 15 degrees. Then the slide is free to run back on its own.").builds("shortrecoil", "lug", "Lock it to the slide"),
+        Step("Fire it", "Fire on the bench and watch: barrel and slide go back together, the barrel turns and stops, the slide goes on. Coming home, the slide pushes the barrel forward and the cam turns it back into its lugs.").check(fired, "Fire on the test bench").at("mode:test|fire"),
+    }},
+    {"act_longrecoil", "Working actions: long recoil", "Barrel and bolt go the whole way back together; the barrel returns first.", "blank", {
+        Step("Long recoil", "Barrel and bolt stay locked for the whole run back. At the back the bolt turns and lets go, a catch holds it there while the barrel springs home (throwing the case off the bolt face), and then the bolt follows.\\n\\nIt's slow and kicks oddly, but it tames strong rounds.").designer().side(),
+        Step("Barrel", "Draw the barrel ahead of the frame.").builds("longrecoil", "barrel", "Draw a barrel").at("tool:Rectangle"),
+        Step("Bolt", "Draw the bolt behind it and untick Fixed.").builds("longrecoil", "bolt", "Draw the bolt"),
+        Step("Bolt track", "A track for the bolt, about 60 mm back: the whole run.").builds("longrecoil", "track", "Add a track").at("tool:Track"),
+        Step("Bolt spring", "A spring from the bolt to the frame behind it.").builds("longrecoil", "spring", "Add a spring").at("tool:Spring"),
+        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("longrecoil", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Free the barrel", "Untick Fixed on the barrel and give it its own track, nearly as long as the bolt's, and its own spring to bring it home.").builds("longrecoil", "barrelmove", "Free the barrel"),
+        Step("A turning bolt", "The bolt turns on the bore, and its lugs hold it to the barrel until it has turned 40 degrees.").builds("longrecoil", "boltturn", "Make the bolt turn and lock"),
+        Step("The cam", "A cam in the frame turns the bolt 60 degrees, but only in the last 10 mm of its run: right at the back it unlocks.").builds("longrecoil", "cam", "Add the cam"),
+        Step("The catch", "A Catch holds the bolt at the back until the barrel is home again (released by the barrel).").builds("longrecoil", "catch", "Add the catch"),
+        Step("Fire it", "Fire on the bench: both go back, the barrel comes home alone, then the bolt follows and turns shut.").check(fired, "Fire on the test bench").at("mode:test|fire"),
+    }},
+    {"act_boltaction", "Working actions: bolt action", "A bolt you turn up, pull back, push forward and turn down.", "blank", {
+        Step("Bolt action", "Nothing moves by itself: your hand does the work. The bolt's lugs lock it while it's turned down; turn it up and it slides back to throw the case out, then forward to push in the next round.").designer().side(),
+        Step("Barrel", "Draw a rifle-length barrel ahead of the frame.").builds("boltaction", "barrel", "Draw a barrel").at("tool:Rectangle"),
+        Step("Bolt", "Draw the bolt behind it and untick Fixed.").builds("boltaction", "bolt", "Draw the bolt"),
+        Step("Bolt track", "A track for the bolt, a little longer than the round.").builds("boltaction", "track", "Add a track").at("tool:Track"),
+        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control. Feeding: one round at a time by hand.").builds("boltaction", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Make it a turn bolt", "Tick Bolt on the bolt, then in the Bolt tab make it a turn bolt: it gets a handle, turns 90 degrees, and locks while it's down. The Bolt tab also sets its lugs and how far it turns.").builds("boltaction", "turnbolt", "Make it a turn bolt").at("tab:Bolt"),
+        Step("Fire, work it, load it", "Fire on the bench. Then work it: drag the handle up and back (or press B), drop a round in (R), and push it home.").check(fired, "Fire on the test bench").at("mode:test|fire"),
+    }},
+    {"act_gas", "Working actions: gas operated", "Gas from the bore pushes a rod that unlocks and drives the bolt.", "blank", {
+        Step("Gas", "A hole drilled in the barrel lets some of the gas behind the bullet push a part back: an operating rod. Its first move frees the bolt's lock; then it drives the bolt back. By then the bullet has gone, so a strong round can be locked as long as it needs.").designer().side(),
+        Step("Barrel", "Draw the barrel ahead of the frame.").builds("gas", "barrel", "Draw a barrel").at("tool:Rectangle"),
+        Step("Bolt", "Draw the bolt behind it, with a nose standing up over the barrel for the rod to push on, and untick Fixed.").builds("gas", "bolt", "Draw the bolt"),
+        Step("Bolt track", "A track for the bolt, about 50 mm back.").builds("gas", "track", "Add a track").at("tool:Track"),
+        Step("Recoil spring", "A spring from the bolt to the frame behind it.").builds("gas", "spring", "Add a spring").at("tool:Spring"),
+        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gas", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("The operating rod", "Draw a short rod on top of the barrel, 2 mm ahead of the bolt's nose (that gap is free travel), on a track of its own with a light spring to bring it home. Make it the charging handle (Control: handle) so racking it works the gun.").builds("gas", "oprod", "Add the operating rod"),
+        Step("The lock", "A Catch on the bolt that holds it shut, released by the rod moving 1.5 mm: the rod has to move before the bolt can.").builds("gas", "lock", "Add the lock"),
+        Step("The gas port", "Firing > Gas: drill the port 45 mm up the bore, and pick the rod as the piston. Too small a port and it won't cycle; too big and it slams.").builds("gas", "port", "Drill the port").onTab(2).at("firing:gas"),
+        Step("Fire it", "Fire on the bench: the rod jumps back, the lock lets go, the rod drives the bolt, and the springs bring both home.").check(fired, "Fire on the test bench").at("mode:test|fire"),
+    }},
+    {"act_gasrotating", "Working actions: gas with a rotating bolt", "Gas drives a carrier; a cam in it turns the bolt head to unlock.", "blank", {
+        Step("Rotating bolt", "The way most modern rifles work. The bolt head locks into the barrel with lugs and turns to unlock. Gas pushes a carrier; a slot in the carrier turns the head as it starts back, then carries it along.").designer().side(),
+        Step("Barrel", "Draw a rifle-length barrel ahead of the frame.").builds("gasrotating", "barrel", "Draw a barrel").at("tool:Rectangle"),
+        Step("Bolt head", "Draw the bolt behind it and untick Fixed.").builds("gasrotating", "bolt", "Draw the bolt"),
+        Step("Bolt track", "A track for the bolt, a little longer than the round.").builds("gasrotating", "track", "Add a track").at("tool:Track"),
+        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gasrotating", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("The carrier", "Tick Bolt on it, then in the Bolt tab make it a straight pull with a turning head. That draws a bolt body (the carrier) round the back of the bolt, with a cam slot that turns the head. Make the carrier heavier (about 280 g) and take its damping off: gas drives it now, not a hand.").builds("gasrotating", "straightpull", "Make the carrier").at("tab:Bolt"),
+        Step("Recoil spring", "A spring from the carrier (not the head) to the frame behind it.").builds("gasrotating", "spring", "Add a spring").at("tool:Spring"),
+        Step("The gas port", "Firing > Gas: a port far up the bore (180 mm), and the carrier as the piston.").builds("gasrotating", "port", "Drill the port").onTab(2).at("firing:gas"),
+        Step("Fire it", "Fire on the bench: the carrier moves, the head turns out of its lugs, both run back, and coming home the head turns shut again.").check(fired, "Fire on the test bench").at("mode:test|fire"),
+    }},
     {"reliability", "Reliability testing", "Fire hundreds of rounds and see how often it jams.", "blank", {
         Step("Run it", "This fires your gun over and over in the background, clearing jams like a shooter would.").at("bench:reliability").bench(),
         Step("Like real shooting", "Every shot is a little different: hotter or weaker rounds, a dirtier action, a firmer or looser grip."),
@@ -444,6 +523,26 @@ static const std::vector<Lesson>& lessons() {
     }},
     };
     return L;
+}
+
+static bool currentStageDone() {
+    if (A.tutLesson < 0 || A.tutLesson >= (int)lessons().size()) return false;
+    const Lesson& L = lessons()[A.tutLesson];
+    if (A.tutStep < 0 || A.tutStep >= (int)L.steps.size()) return false;
+    const Step& st = L.steps[A.tutStep];
+    return st.act && st.stage && actlessons::done(A.design, st.act, st.stage);
+}
+static void helpStage() {
+    if (A.tutLesson < 0 || A.tutLesson >= (int)lessons().size()) return;
+    const Lesson& L = lessons()[A.tutLesson];
+    if (A.tutStep < 0 || A.tutStep >= (int)L.steps.size()) return;
+    const Step& st = L.steps[A.tutStep];
+    if (!st.act || !st.stage) return;
+    if (A.mode != Mode::Build) setMode(Mode::Build);
+    std::string why = actlessons::build(A.design, st.act, st.stage);
+    if (!why.empty()) { toast(why.c_str()); return; }
+    A.nextLabel = std::string("Lesson: ") + st.title;
+    commit();
 }
 
 // ---------------------------------------------------------------- progress

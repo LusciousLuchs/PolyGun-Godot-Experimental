@@ -1114,7 +1114,7 @@ std::vector<std::string> addMechanism(Design& d, const std::string& kind, V2 at)
     };
     auto box = [&](V2 c, double w, double h) { return std::vector<V2>{{c.x - w / 2, c.y - h / 2}, {c.x + w / 2, c.y - h / 2}, {c.x + w / 2, c.y + h / 2}, {c.x - w / 2, c.y + h / 2}}; };
     auto pin = [&](const std::string& a, const std::string& b, V2 p) { JointDef j; j.type = "pin"; j.a = a; j.b = b; j.p = p; d.joints.push_back(j); };
-    auto track = [&](const std::string& rider, const std::string& holder, V2 p, V2 to) { JointDef j; j.type = "track"; j.a = rider; j.b = holder; j.p = p; j.path = {p, to}; d.joints.push_back(j); };
+    auto track = [&](const std::string& rider, const std::string& holder, V2 p, V2 to) { JointDef j; j.type = "track"; j.a = rider; j.b = holder; j.p = p; j.path = {p, to}; j.lockRot = true; d.joints.push_back(j); };
     auto spring = [&](const std::string& a, const std::string& b, V2 pa, V2 pb, double rest, double k) {
         JointDef j; j.type = "spring"; j.a = a; j.b = b; j.pa = pa; j.pb = pb; j.rest = rest; j.k = k; j.kind = "coil"; j.coilDia = 5; j.wire = 0.7; j.turns = 6;
         d.joints.push_back(j);
@@ -1133,7 +1133,8 @@ std::vector<std::string> addMechanism(Design& d, const std::string& kind, V2 at)
     } else if (kind == "lever") {
         std::string lv = part("Lever", bar({at.x - 35, at.y}, {at.x + 35, at.y}, 8), "#6b7280");
         pin(lv, frame, at);
-        spring(lv, frame, {at.x - 28, at.y + 4}, {at.x - 28, at.y + 20}, 20, 0.4);
+        // under its front end, at its drawn length: the lever rests level, and pressing that end down squeezes it
+        spring(lv, frame, {at.x + 28, at.y + 4}, {at.x + 28, at.y + 20}, 16, 0.4);
     } else if (kind == "cam") {
         V2 sc = at;   // the slide, with a slot running back and up; the follower rides in it and in an upright slot in the frame
         std::string sl = part("Cam slide", box(sc, 56, 14), "#4b5563", 10);
@@ -1154,6 +1155,17 @@ std::vector<MechProblem> mechanismProblems(const Design& d) {
     // pieces: each part's welded piece, named by its first part
     std::vector<int> piece(n, -1);
     for (int i = 0; i < n; i++) if (piece[i] < 0) for (int k : weldedWith(d, i)) piece[k] = i;
+    for (bool again = true; again;) {   // (weld joints join pieces too, as in older blueprints)
+        again = false;
+        for (auto& j : d.joints) {
+            if (j.type != "weld") continue;
+            int a = d.bodyIndex(j.a), b = d.bodyIndex(j.b);
+            if (a < 0 || b < 0 || piece[a] == piece[b]) continue;
+            int from = std::max(piece[a], piece[b]), to = std::min(piece[a], piece[b]);
+            for (int i = 0; i < n; i++) if (piece[i] == from) piece[i] = to;
+            again = true;
+        }
+    }
     auto pieceOf = [&](const std::string& id) { int k = d.bodyIndex(id); return k >= 0 ? piece[k] : -1; };   // -1: the ground
     auto fixedPiece = [&](int p) { if (p < 0) return true; for (int i = 0; i < n; i++) if (piece[i] == p && d.bodies[i].fixed) return true; return false; };
     auto name = [&](int i) { return d.bodies[i].name.empty() ? d.bodies[i].id : d.bodies[i].name; };
@@ -1175,7 +1187,28 @@ std::vector<MechProblem> mechanismProblems(const Design& d) {
             if (j.type == "spring") springs++; else held++;
         }
         if (held == 0) {
-            MechProblem m; m.part = p; m.serious = true;
+            // held by its shape? (a tilting barrel rides in its slide with no pin or track): any of its corners or its middle
+            // inside another solid part, or another's inside it, and they share a layer
+            std::string rests;
+            for (int i = 0; i < n && rests.empty(); i++) {
+                if (piece[i] != p || !solidOk(d.bodies[i])) continue;
+                auto oi = outlineOf(d.bodies[i]);
+                for (int k = 0; k < n && rests.empty(); k++) {
+                    if (piece[k] == p || !solidOk(d.bodies[k]) || d.bodies[k].layer != d.bodies[i].layer) continue;
+                    auto ok = outlineOf(d.bodies[k]);
+                    if (oi.size() < 3 || ok.size() < 3) continue;
+                    bool touch = mpInPoly(ok, centroidOf(d.bodies[i])) || mpInPoly(oi, centroidOf(d.bodies[k]));
+                    for (auto& q : oi) if (!touch && (mpInPoly(ok, q) || mpEdgeDist(ok, q) < 0.3)) touch = true;
+                    for (auto& q : ok) if (!touch && mpInPoly(oi, q)) touch = true;
+                    if (touch) rests = name(k);
+                }
+            }
+            MechProblem m; m.part = p; m.serious = rests.empty();
+            if (!rests.empty()) {
+                m.text = name(p) + " has no pin or track: only its shape against " + rests + " holds it. Fine if it's meant to ride there (like a tilting barrel); try it in Wiggle.";
+                out.push_back(m);
+                continue;
+            }
             m.text = springs ? name(p) + " is only held by a spring: it will swing about. Give it a track or a pin."
                              : name(p) + " can move but nothing holds it: it will fall. Give it a track or a pin, or make it part of the frame.";
             out.push_back(m);
@@ -2674,7 +2707,7 @@ V2 gunTripodPoint(const Design& g, double* zOut) {
 
 // ---------------------------------------------------------------- attachments
 const std::vector<std::string>& attachJobs() {
-    static const std::vector<std::string> j = {"optic", "grip", "bipod", "tripod", "bayonet", "light", "laser", "muzzle", "adapter", "stock", "other"};
+    static const std::vector<std::string> j = {"optic", "grip", "bipod", "tripod", "bayonet", "light", "laser", "muzzle", "adapter", "stock", "magazine", "other"};
     return j;
 }
 const char* attachJobName(const std::string& job) {
@@ -2688,6 +2721,7 @@ const char* attachJobName(const std::string& job) {
     if (job == "muzzle") return "Muzzle device (brake, compensator, suppressor)";
     if (job == "adapter") return "Rail or mount adapter";
     if (job == "stock") return "Stock or brace";
+    if (job == "magazine") return "Extended magazine";
     return "Other (just its weight)";
 }
 std::vector<ReticleMark> defaultReticle(const std::string& kind) {
