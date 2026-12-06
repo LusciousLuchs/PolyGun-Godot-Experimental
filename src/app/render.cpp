@@ -1283,9 +1283,15 @@ static const std::vector<Mesh>& attMeshes(const std::string& file, const Design&
 // it in (its own, or brightened for a highlight)
 static void drawPartMesh(const Mesh& m, Matrix M, Color c, const BodyDef& b, float alpha = 1) {
     // (0.10.9) bumpy finishes: the picture's light and dark drawn as a relief (Relief in the Look tab; worn parts' pits too)
+    // (0.10.13) each finish's own height picture: its relief (the Relief slider's middle = as the finish is made) and parallax depth
     bool pic = b.wear > 0.001 || !b.texture.empty();
-    if (pic && b.bump > 0.001 && CFG.bumpy) setBump((float)b.bump * 0.025f, 0.3f * (float)std::min(1.0, b.bump * 2));
-    struct Flat { bool on; ~Flat() { if (on) setBump(0, 0); } } flat{pic && b.bump > 0.001 && CFG.bumpy};
+    bool bumpOn = pic && b.bump > 0.001 && CFG.bumpy;
+    if (bumpOn) {
+        HeightTex H = b.wear > 0.001 ? wornHeight(b.texture, hexColor(b.color), wearKind(b.material), b.wear, b.id) : heightTexture(b.texture);
+        float k = (float)b.bump / 0.5f;
+        setBump(H.relief * k, 0.3f * (float)std::min(1.0, b.bump * 2), H.tex.id, H.texel, CFG.parallax);
+    }
+    struct Flat { bool on; ~Flat() { if (on) setBump(0, 0); } } flat{bumpOn};
     if (b.wear > 0.001) {
         Color base = hexColor(b.color);
         float l0 = 0.3f * base.r + 0.59f * base.g + 0.11f * base.b + 1, l1 = 0.3f * c.r + 0.59f * c.g + 0.11f * c.b + 1;

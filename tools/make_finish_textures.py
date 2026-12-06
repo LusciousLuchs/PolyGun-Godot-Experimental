@@ -3,7 +3,11 @@
 seamlessly, tinted by a part's colour in the game. Everything is built from noise made in frequency space (so it
 wraps round at the edges by construction) and from patterns with a whole number of repeats across the tile.
 
+Each finish also gets a height picture (<name>_h.png, 0.10.13): how high the surface stands at each point (white =
+the top, black = the deepest), used by the game for its relief and parallax depth. `--heights` writes only those.
+
 Run it, then tools/embed_textures.py."""
+import sys
 import os
 import numpy as np
 from PIL import Image
@@ -216,9 +220,10 @@ def turned():
     return np.sin(TAU * (140 * y + 0.3 * noise(61, 2, 1))) + 0.4 * noise(62, 1.5, 250) + 0.5 * np.cos(TAU * 2 * y)
 
 
-def jeweled():
+def jeweled(height=False):
     # engine turning: overlapping spots, each polished in a circle so it catches the light on one side
     v = np.zeros((N, N))
+    hh = np.zeros((N, N))
     m = 8
     for j in range(m):
         for i in range(m):
@@ -229,7 +234,8 @@ def jeweled():
             th = np.arctan2(dy, dx)
             spot = np.cos(th - 0.8) * (0.5 + 0.5 * d * m / 0.62) + 0.25 * np.sin(TAU * d * 90)
             v = np.where(inside, spot, v)
-    return v + 0.15 * noise(63, 60)
+            hh = np.where(inside, np.sin(TAU * d * 90) - 0.6 * (d * m / 0.62) ** 2, hh)   # fine rings, each spot a shallow dish
+    return hh if height else v + 0.15 * noise(63, 60)
 
 
 def knurled():
@@ -390,8 +396,90 @@ def rubber_dots():
     return emboss(h, 1.3) + 0.25 * noise(107, 120)
 
 
+
+# ---- heights (0.10.13): what stands up and what's sunk in; for most noise finishes the picture itself, for the patterns
+# their own height map, and for finishes whose look is colour, not shape (figure in wood, case colours), only the fine part
+def _knurled_h(): return -np.abs(np.sin(np.pi * 16 * (x + y))) - np.abs(np.sin(np.pi * 16 * (x - y)))
+def _hammered_h(): return -(worley(77, 100, 0.9)[0] * 10) ** 2
+def _diamond_h():
+    m = 5
+    gx, gy = np.mod(x * m, 1.0), np.mod(y * m, 1.0)
+    ci = np.floor(x * m) + np.floor(y * m)
+    a = np.where(np.mod(ci, 2) == 0, 1.0, -1.0)
+    u = (gx - 0.5) * 0.7071 + a * (gy - 0.5) * 0.7071
+    w = -a * (gx - 0.5) * 0.7071 + (gy - 0.5) * 0.7071
+    return np.clip(1 - (u / 0.4) ** 2 - (w / 0.13) ** 2, 0, None) ** 0.5
+def _checkered_h():
+    k = 12
+    return -np.exp(-(np.sin(np.pi * k * (x + y)) / 0.18) ** 2) - np.exp(-(np.sin(np.pi * k * (x - y)) / 0.18) ** 2)
+def _dimpled_h():
+    h = np.zeros((N, N))
+    for j in range(12):
+        for i in range(12):
+            dx, dy = wrapd((i + 0.5 * (j % 2)) / 12, (j + 0.5) / 12)
+            h -= np.exp(-((np.hypot(dx, dy) * 12) / 0.3) ** 2)
+    return h
+def _dots_h():
+    h = np.zeros((N, N))
+    for j in range(10):
+        for i in range(10):
+            dx, dy = wrapd((i + 0.5 * (j % 2)) / 10, (j + 0.5) / 10)
+            h += np.clip(1 - ((np.hypot(dx, dy) * 10) / 0.28) ** 2, 0, None) ** 0.5
+    return h
+def _carbon_h():
+    m = 16
+    i, j = np.floor(x * m), np.floor(y * m)
+    u, w = np.mod(x * m, 1.0), np.mod(y * m, 1.0)
+    across = np.mod(i + j, 4) < 2
+    return np.where(across, np.sin(np.pi * w), np.sin(np.pi * u)) + 0.2 * np.where(across, noise(94, 3, 250), noise(95, 250, 3))
+def _curly_h():
+    return 0.35 * rings(28 * x + 0.4 * noise(22, 2, 1), 4) + 0.35 * fibres(23)
+def _flame_h():
+    return 0.6 * rings(22 * x + 0.5 * noise(25, 2, 1), 3) + 0.45 * fibres(26)
+
+HEIGHTS = {
+    'grain_straight': straight, 'grain_wavy': wavy, 'grain_cathedral': cathedral, 'grain_burl': burl,
+    'grain_quartersawn': quartersawn, 'grain_curly': _curly_h, 'grain_flame': _flame_h, 'grain_knotty': knotty,
+    'grain_fine': fine_straight,
+    'brushed_metal': lambda: noise(34, 1.5, 200) + 0.5 * noise(35, 3, 80),
+    'stippled_polymer': stipple, 'pebbled_grain': pebble,
+    'metal_bead_blasted': lambda: noise(50, 220) + 0.6 * noise(51, 120),
+    'metal_parkerized': lambda: np.abs(noise(53, 140)) + 0.5 * noise(54, 70),
+    'metal_cerakote': lambda: 0.6 * noise(56, 28) + 0.5 * noise(57, 90),
+    'metal_flycut': lambda: np.sin(TAU * (36 * x + 5 * np.cos(TAU * y))) + 0.2 * noise(59, 2, 200),
+    'metal_turned': lambda: np.sin(TAU * (140 * y + 0.3 * noise(61, 2, 1))) + 0.4 * noise(62, 1.5, 250),
+    'metal_jeweled': lambda: jeweled(True),
+    'metal_knurled': _knurled_h,
+    'metal_damascus': lambda: np.tanh(2.2 * np.sin(TAU * warp(14 * y + 0.9 * np.sin(TAU * (2 * x + 0.4 * noise(65, 2))) + 0.7 * noise(66, 3, 2), 0.03 * noise(67, 4), 0.02 * noise(68, 5)))),
+    'metal_case_hardened': lambda: noise(76, 90),
+    'metal_hammered': _hammered_h, 'metal_cast': cast, 'metal_polished': lambda: noise(84, 2, 300),
+    'metal_diamond_plate': _diamond_h,
+    'poly_matte': poly_matte, 'poly_sand': poly_sand, 'poly_grip_tape': grip_tape, 'poly_checkered': _checkered_h,
+    'poly_hex': lambda: np.clip(hexagons() / 0.06, 0, 1), 'poly_carbon': _carbon_h,
+    'poly_serrated': lambda: tri(28 * y) ** 1.5, 'poly_dimpled': _dimpled_h,
+    'rubber_matte': rubber_matte,
+    'rubber_ribbed': lambda: np.sin(np.pi * np.mod(10 * y, 1.0)) ** 0.6,
+    'rubber_waffle': lambda: np.clip(np.minimum(np.minimum(np.mod(x * 10, 1.0), 1 - np.mod(x * 10, 1.0)), np.minimum(np.mod(y * 10, 1.0), 1 - np.mod(y * 10, 1.0))) / 0.12, 0, 1),
+    'rubber_cobble': lambda: np.clip((lambda d: (d[1] - d[0]) * 14)(worley(103, 64, 0.8)), 0, 1) ** 0.5,
+    'rubber_diamond': lambda: np.clip(np.minimum(tri(7 * (x + y)), tri(7 * (x - y))) / 0.25, 0, 1),
+    'rubber_honeycomb': lambda: -np.clip((hexagons(10, 12) - 0.07) / 0.05, 0, 1),
+    'rubber_dots': _dots_h,
+}
+
+
+def save_height(name, h):
+    lo, hi = np.percentile(h, 0.3), np.percentile(h, 99.7)
+    v = np.clip((h - lo) / max(hi - lo, 1e-9), 0, 1)
+    Image.fromarray((v * 255 + 0.5).astype(np.uint8), 'L').save(os.path.join(OUT, name + '_h.png'), optimize=True)
+    print('wrote', name + '_h.png')
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
+    for name, f in HEIGHTS.items():
+        save_height(name, f())
+    if '--heights' in sys.argv:
+        sys.exit(0)
     save('grain_straight.jpg', straight(), 216, 20)
     save('grain_wavy.jpg', wavy(), 216, 20)
     save('grain_cathedral.jpg', cathedral(), 216, 20)

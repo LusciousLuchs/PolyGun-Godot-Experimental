@@ -287,6 +287,7 @@ int samplerStage(const std::string& n) {
     if (n == "texture0") return 0;
     if (n == "depthTex") return 1;
     if (n == "occTex") return 2;
+    if (n == "heightMap") return 3;
     if (n == "aoMap") return 6;
     if (n == "shadowMap") return 7;
     return 0;

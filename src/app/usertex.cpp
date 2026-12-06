@@ -71,6 +71,70 @@ Texture2D userTexture(const std::string& file) {
     return t;
 }
 
+// ---------------------------------------------------------------- heights (0.10.13)
+static std::map<std::string, HeightTex> HCACHE;
+static double builtinRelief(const std::string& file) {
+    if (file.rfind("builtin:", 0) == 0) for (auto& b : BUILTIN_TEX) if (file.substr(8) == b.id) return b.relief;
+    return 0.0015;   // (a picture of the player's own: a gentle relief from its brightness)
+}
+// 0..1 heights for a picture, `n` across (resampled): its own height picture if it has one, else its brightness,
+// softened and stretched to fill 0..1
+static std::vector<float> pictureHeights(const std::string& file, int n) {
+    std::vector<float> h(n * n, 0.75f);
+    Image img{};
+    bool own = false;
+    if (file.rfind("builtin:", 0) == 0)
+        for (auto& b : BUILTIN_TEX) if (file.substr(8) == b.id && b.hdata) { img = LoadImageFromMemory(".png", b.hdata, b.hsize); own = img.data != nullptr; }
+    if (!img.data) img = loadTexImage(file);
+    if (!img.data) return h;
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    const Color* pd = (const Color*)img.data;
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+        const Color& c = pd[(y * img.height / n) * img.width + x * img.width / n];
+        h[y * n + x] = own ? c.r / 255.f : (0.299f * c.r + 0.587f * c.g + 0.114f * c.b) / 255.f;
+    }
+    UnloadImage(img);
+    if (!own) {   // brightness: blurred a little (noise in a photo isn't shape), then stretched between its 1st and 99th hundredths
+        std::vector<float> b(h.size());
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            float s = 0;
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) s += h[((y + dy + n) % n) * n + (x + dx + n) % n];
+            b[y * n + x] = s / 9;
+        }
+        std::vector<float> sorted = b;
+        std::sort(sorted.begin(), sorted.end());
+        float lo = sorted[sorted.size() / 100], hi = sorted[sorted.size() * 99 / 100];
+        for (size_t i = 0; i < b.size(); i++) h[i] = std::clamp((b[i] - lo) / std::max(hi - lo, 1e-4f), 0.f, 1.f);
+    }
+    return h;
+}
+static Texture2D heightToTexture(const std::vector<float>& h, int n) {
+    Image img = GenImageColor(n, n, WHITE);
+    Color* out = (Color*)img.data;
+    for (int i = 0; i < n * n; i++) { unsigned char v = (unsigned char)std::clamp(h[i] * 255.f + 0.5f, 0.f, 255.f); out[i] = Color{v, v, v, 255}; }
+    Texture2D t = LoadTextureFromImage(img);
+    UnloadImage(img);
+    GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+    SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+    return t;
+}
+HeightTex heightTexture(const std::string& picture) {
+    auto it = HCACHE.find(picture);
+    if (it != HCACHE.end()) return it->second;
+    int n = 512;
+    if (picture.rfind("builtin:", 0) != 0) {   // the player's own: as wide as the picture, at most 1024
+        Image probe = LoadImage((fs::path(TEXTURES_DIR) / picture).string().c_str());
+        if (probe.data) { n = std::clamp(std::max(probe.width, probe.height), 64, 1024); UnloadImage(probe); }
+    }
+    HeightTex H;
+    H.tex = heightToTexture(pictureHeights(picture, n), n);
+    H.relief = (float)builtinRelief(picture);
+    H.texel = 1.f / n;
+    HCACHE[picture] = H;
+    return H;
+}
+
 std::string importTexture(const std::string& path) {
     if (!isImageFile(path)) return "";
     std::error_code ec;
@@ -159,6 +223,15 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
     uint32_t seed = 2166136261u;
     for (char ch : seedText) seed = (seed ^ (unsigned char)ch) * 16777619u;
     std::vector<Px> px(N * N);
+    // (0.10.13) the surface's height alongside, in shares of the tile's width: the picture's own relief, then rust
+    // scale standing up, pits and cracks sunk in, scratches cut a little in
+    std::vector<float> hg(N * N, 0.f);
+    double picRelief = 0;
+    if (!picture.empty()) {
+        picRelief = builtinRelief(picture);
+        std::vector<float> ph = pictureHeights(picture, N);
+        for (int i = 0; i < N * N; i++) hg[i] = (float)(ph[i] * picRelief);
+    }
     {   // the clean surface: its colour, or its own picture (resampled to the tile) tinted by the colour
         Image pic{};
         if (!picture.empty()) pic = loadTexImage(picture);
@@ -190,13 +263,16 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
             double o = fbm(u, v, 12, 3, seed + 29);
             if (o > 0.6) mix(rust, {150, 68, 32}, (o - 0.6) * 2.6);   // fresh orange, in patches
             mix(p, rust, cover * 0.93);
+            hg[y * N + x] += (float)(0.0016 * cover * (0.4 + 0.6 * fbm(u, v, 48, 2, seed + 31)));   // scale, flaking
         } else if (kind == 1) {   // copper, brass, bronze: darkened, with green where water sat
             mix(p, {86, 56, 36}, 0.45 * w);
             double t = 1 - 0.9 * w;
-            mix(p, {78, 146, 118}, sstep(t, t + 0.2, (1 - b) * 0.7 + f * 0.3) * 0.85);
+            double green = sstep(t, t + 0.2, (1 - b) * 0.7 + f * 0.3);
+            mix(p, {78, 146, 118}, green * 0.85);
+            hg[y * N + x] += (float)(0.0005 * green);
         } else if (kind == 2) {   // aluminum, titanium: dulled, a chalky white bloom in spots
             mix(p, {150, 150, 146}, 0.3 * w);
-            if (f > 1 - 0.22 * w) mix(p, {214, 212, 204}, (f - (1 - 0.22 * w)) * 5);
+            if (f > 1 - 0.22 * w) { mix(p, {214, 212, 204}, (f - (1 - 0.22 * w)) * 5); hg[y * N + x] += (float)(0.0004 * std::min(1.0, (f - (1 - 0.22 * w)) * 5)); }
         } else if (kind == 3) {   // wood: darkened and dried
             mix(p, {50, 34, 22}, 0.25 * w * b);
         } else if (kind == 4) {   // plastics: faded by the sun
@@ -204,7 +280,8 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
         }
     }
     Rng rng{(uint64_t)seed * 2654435761ull + 12345};
-    auto at = [&](double x, double y) -> Px& { int ix = ((int)std::floor(x) % N + N) % N, iy = ((int)std::floor(y) % N + N) % N; return px[iy * N + ix]; };
+    auto idx = [&](double x, double y) { int ix = ((int)std::floor(x) % N + N) % N, iy = ((int)std::floor(y) % N + N) % N; return iy * N + ix; };
+    auto at = [&](double x, double y) -> Px& { return px[idx(x, y)]; };
     // pits: dark holes, with a rust ring on steel
     int pits = (int)(w * (kind <= 2 ? 420 : kind == 5 ? 30 : 260));
     for (int k = 0; k < pits; k++) {
@@ -215,12 +292,14 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
             double d = std::hypot(dx, dy);
             Px& p = at(cx + dx, cy + dy);
             if (kind == 0 && d < r * 2.1) mix(p, {150, 70, 32}, 0.45 * (1 - sstep(r, r * 2.1, d)));
-            if (kind >= 3) { Px dark{p.r * 0.35f, p.g * 0.35f, p.b * 0.35f}; mix(p, dark, 1 - sstep(r * 0.6, r, d)); }
-            else mix(p, hole, 0.9 * (1 - sstep(r * 0.55, r, d)));
+            double prof = kind >= 3 ? 1 - sstep(r * 0.6, r, d) : 1 - sstep(r * 0.55, r, d);
+            if (kind >= 3) { Px dark{p.r * 0.35f, p.g * 0.35f, p.b * 0.35f}; mix(p, dark, prof); }
+            else mix(p, hole, 0.9 * prof);
+            hg[idx(cx + dx, cy + dy)] -= (float)(0.0028 * prof * std::min(1.0, r / 2.0));
         }
     }
     // a line drawn soft-edged, wrapping round the tile
-    auto stroke = [&](double x0, double y0, double x1, double y1, double width, auto colourOf, double strength) {
+    auto stroke = [&](double x0, double y0, double x1, double y1, double width, auto colourOf, double strength, double dig) {
         double L = std::hypot(x1 - x0, y1 - y0);
         int n = std::max(2, (int)(L * 2));
         for (int i = 0; i <= n; i++) {
@@ -233,6 +312,7 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
                 if (a <= 0) continue;
                 Px& p = at(x + dx, y + dy);
                 mix(p, colourOf(p), a);
+                hg[idx(x + dx, y + dy)] -= (float)(dig * std::min(a, 1.0));
             }
         }
     };
@@ -250,7 +330,7 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
             double l = lum(p);
             return {(float)std::min(255.0, l + 90), (float)std::min(255.0, l + 90), (float)std::min(255.0, l + 92)};
         };
-        stroke(x, y, x + std::cos(ang) * L, y + std::sin(ang) * L, rng.next() < 0.15 ? 1.6 : 0.95, col, s);
+        stroke(x, y, x + std::cos(ang) * L, y + std::sin(ang) * L, rng.next() < 0.15 ? 1.6 : 0.95, col, s, 0.0012);
     }
     // cracks: wood splits along its grain, plastic crazes in any direction, with branches
     if ((kind == 3 || kind == 4) && w > 0.25) {
@@ -263,10 +343,10 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
                 double L = 6 + rng.next() * 14;
                 double nx = x + std::cos(ang) * L, ny = y + std::sin(ang) * L;
                 auto dark = [](const Px& p) -> Px { return {p.r * 0.22f, p.g * 0.2f, p.b * 0.18f}; };
-                stroke(x, y, nx, ny, 1.25 - 0.5 * sg / segs, dark, 1.0);
+                stroke(x, y, nx, ny, 1.25 - 0.5 * sg / segs, dark, 1.0, 0.004);
                 if (kind == 4 && rng.next() < 0.18) {   // a branch
                     double ba = ang + (rng.next() < 0.5 ? 1 : -1) * (0.6 + rng.next() * 0.6), bl = 8 + rng.next() * 18;
-                    stroke(nx, ny, nx + std::cos(ba) * bl, ny + std::sin(ba) * bl, 0.8, dark, 0.8);
+                    stroke(nx, ny, nx + std::cos(ba) * bl, ny + std::sin(ba) * bl, 0.8, dark, 0.8, 0.003);
                 }
                 x = nx; y = ny;
                 ang += (rng.next() - 0.5) * (kind == 3 ? 0.35 : 0.9);
@@ -287,5 +367,23 @@ Texture2D wornTexture(const std::string& picture, Color base, int kind, double w
     SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
     SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
     CACHE[key.str()] = t;
+    {   // the height: stretched to 0..1, its range the relief
+        float lo = *std::min_element(hg.begin(), hg.end()), hi = *std::max_element(hg.begin(), hg.end());
+        float rng01 = std::max(hi - lo, 1e-5f);
+        for (auto& v : hg) v = (v - lo) / rng01;
+        HeightTex H;
+        H.tex = heightToTexture(hg, N);
+        H.relief = rng01;
+        H.texel = 1.f / N;
+        HCACHE[key.str()] = H;
+    }
     return t;
+}
+HeightTex wornHeight(const std::string& picture, Color base, int kind, double wear, const std::string& seedText) {
+    int wq = (int)std::lround(std::clamp(wear, 0.0, 1.0) * 20);
+    std::ostringstream key;
+    key << "\x01wear|" << picture << '|' << (int)base.r << ',' << (int)base.g << ',' << (int)base.b << '|' << kind << '|' << wq << '|' << seedText;
+    auto it = HCACHE.find(key.str());
+    if (it == HCACHE.end()) { wornTexture(picture, base, kind, wear, seedText); it = HCACHE.find(key.str()); }
+    return it == HCACHE.end() ? HeightTex{} : it->second;
 }

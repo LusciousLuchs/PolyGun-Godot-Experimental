@@ -45,6 +45,7 @@ void loadSettings() {
         CFG.shadows = g("shadows", d.shadows);
         CFG.ao = g("ao", d.ao);
         CFG.bumpy = g("bumpy", d.bumpy);
+        CFG.parallax = g("parallax", d.parallax);
         CFG.mapUnit = std::clamp(g("mapUnit", CFG.units == Units::Imperial ? 2 : 0), 0, 4);
         CFG.cheatAutoFeed = g("cheatAutoFeed", d.cheatAutoFeed);
         CFG.cheatBruteForce = g("cheatBruteForce", d.cheatBruteForce);
@@ -100,7 +101,7 @@ void loadSettings() {
 void saveSettings() {
     json j = {
         {"windowMode", (int)CFG.windowMode}, {"resW", CFG.resW}, {"resH", CFG.resH}, {"monitor", CFG.monitor},
-        {"vsync", CFG.vsync}, {"fpsCap", CFG.fpsCap}, {"perfOverlay", CFG.perfOverlay}, {"lastFullMode", CFG.lastFullMode}, {"userDir", CFG.userDir}, {"poseCharacter", CFG.poseCharacter}, {"fpArms", CFG.fpArms}, {"poseRings", CFG.poseRings}, {"poseArrows", CFG.poseArrows}, {"editArrows", CFG.editArrows}, {"panelAll", CFG.panelAll}, {"hoverHelp2", CFG.hoverHelp}, {"editRings", CFG.editRings}, {"sizeLabels", CFG.sizeLabels}, {"paperHelp", CFG.paperHelp}, {"devTools", CFG.devTools}, {"shadows", CFG.shadows}, {"ao", CFG.ao}, {"bumpy", CFG.bumpy}, {"mapUnit", CFG.mapUnit}, {"cheatAutoFeed", CFG.cheatAutoFeed}, {"cheatBruteForce", CFG.cheatBruteForce}, {"uiScale", CFG.uiScale}, {"uiScaleAuto", CFG.uiScaleAuto}, {"msaa", CFG.msaa}, {"renderer", CFG.renderer},
+        {"vsync", CFG.vsync}, {"fpsCap", CFG.fpsCap}, {"perfOverlay", CFG.perfOverlay}, {"lastFullMode", CFG.lastFullMode}, {"userDir", CFG.userDir}, {"poseCharacter", CFG.poseCharacter}, {"fpArms", CFG.fpArms}, {"poseRings", CFG.poseRings}, {"poseArrows", CFG.poseArrows}, {"editArrows", CFG.editArrows}, {"panelAll", CFG.panelAll}, {"hoverHelp2", CFG.hoverHelp}, {"editRings", CFG.editRings}, {"sizeLabels", CFG.sizeLabels}, {"paperHelp", CFG.paperHelp}, {"devTools", CFG.devTools}, {"shadows", CFG.shadows}, {"ao", CFG.ao}, {"bumpy", CFG.bumpy}, {"parallax", CFG.parallax}, {"mapUnit", CFG.mapUnit}, {"cheatAutoFeed", CFG.cheatAutoFeed}, {"cheatBruteForce", CFG.cheatBruteForce}, {"uiScale", CFG.uiScale}, {"uiScaleAuto", CFG.uiScaleAuto}, {"msaa", CFG.msaa}, {"renderer", CFG.renderer},
         {"backdrop", (int)CFG.backdrop}, {"solidColor", CFG.solidColor}, {"grid", CFG.grid}, {"workbench", CFG.workbench},
         {"volMaster", CFG.volMaster}, {"volGunfire", CFG.volGunfire}, {"volMechanical", CFG.volMechanical}, {"volRadio", CFG.volRadio},
         {"titleSplash", CFG.titleSplash}, {"menuPicture", CFG.menuPicture}, {"seenVersion", CFG.seenVersion},

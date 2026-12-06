@@ -8,6 +8,16 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.13-alpha
+
+### Finishes with real depth
+- Every built-in finish now has its own shape: knurling has sharp ridges, waffle and diamond rubber have raised blocks, hammered metal has dents, checkering has cut grooves, wood shows its grain and pores.
+- Deep finishes look sunk into the part when you see them at an angle: the raised bits hide the grooves behind them, instead of looking painted on.
+- Rust stands up off the metal, pits and cracks sink in, and scratches cut a little into the surface.
+- Your own pictures get a gentle relief from their light and dark.
+- The Relief slider in the Look tab still sets how deep it all is (the middle is how the finish is made).
+- Settings > Display > *Deep finishes* turns the angled depth off on slow graphics cards.
+
 ## 0.10.12-alpha
 
 ### Mirroring keeps cuts mirrored

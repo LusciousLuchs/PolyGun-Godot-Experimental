@@ -24,6 +24,7 @@ struct Settings {
     int mapUnit = 0;                     // the Level editor's lengths: 0 m, 1 cm, 2 ft (and inches), 3 in, 4 yd
     bool ao = true;                      // shading in corners and crevices (ambient occlusion; Settings > Display)
     bool bumpy = true;                   // (0.10.9) finishes drawn with their relief (Settings > Display)
+    bool parallax = true;                // (0.10.13) and with parallax depth (Settings > Display, under Bumpy finishes)
     bool shadows = true;                 // sun shadows on maps (Settings > Display)
     bool poseRings = true, poseArrows = true;
     bool panelAll = false;               // the designer's part panel: every setting (false: the everyday ones, the rest under More settings)

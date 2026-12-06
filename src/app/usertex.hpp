@@ -10,7 +10,13 @@ Texture2D userTexture(const std::string& file);
 // (0.9.30) a part's surface worn by rust and grime (wear 0..1), its colour (and picture, if any) baked in; draw it with
 // WEAR_TINT. kind: wearKind() of its material. Made once per look and kept.
 Texture2D wornTexture(const std::string& picture, Color base, int kind, double wear, const std::string& seed);
-extern const Color WEAR_TINT;       // loaded once; a checkerboard if the file is missing or unreadable
+extern const Color WEAR_TINT;
+// (0.10.13) a finish's height picture (white = the top, black = the deepest) for relief and parallax depth; relief = how
+// deep the whole range is as a share of one picture's width (at the Relief slider's middle); texel = 1 / its width.
+// The game's own finishes have a drawn height; any other picture's is worked out from its brightness.
+struct HeightTex { Texture2D tex{}; float relief = 0, texel = 0; };
+HeightTex heightTexture(const std::string& picture);
+HeightTex wornHeight(const std::string& picture, Color base, int kind, double wear, const std::string& seed);   // with wornTexture's look       // loaded once; a checkerboard if the file is missing or unreadable
 // The game's own textures (real gun finishes), always there: saved in blueprints as "builtin:<id>"; userTexture loads them.
 struct BuiltinTexture { std::string file, name; double scale; std::string group; };   // file: "builtin:<id>"; scale: a natural repeat (mm); group: Metal, Wood, Polymer, Rubber
 const std::vector<BuiltinTexture>& builtinTextures();

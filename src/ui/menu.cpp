@@ -650,6 +650,10 @@ void displayPage() {
     if (ImGui::Checkbox("##ao", &CFG.ao)) dirty = true;
     row("Bumpy finishes", "Wood grain, stippling, knurling and rust pits catch the light as real relief, not just a flat picture. Off: a little faster.");
     if (ImGui::Checkbox("##bumpy", &CFG.bumpy)) dirty = true;
+    if (CFG.bumpy) {
+        row("Deep finishes", "Knurling, checkering, waffle rubber and deep rust look sunk into the part when seen at an angle (parallax), not painted on. Off: faster on slow graphics cards.");
+        if (ImGui::Checkbox("##parallax", &CFG.parallax)) dirty = true;
+    }
     row("Anti-aliasing", "Smooths edges. Takes effect the next time you start the game.");
     if (ImGui::Checkbox("##aa", &CFG.msaa)) dirty = true;
 #if defined(GUNSMITH_BGFX)

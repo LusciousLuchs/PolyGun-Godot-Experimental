@@ -312,9 +312,10 @@ int main(int argc, char** argv) {
         while (p < s.size()) { size_t q = s.find(',', p); if (q == std::string::npos) q = s.size(); std::string kv = s.substr(p, q - p); size_t eq = kv.find('=');
             if (eq != std::string::npos) for (auto& b : A.design.bodies) if (b.id == kv.substr(0, eq)) {   // "material" or "material:finish" (a built-in finish's id)
                 std::string m = kv.substr(eq + 1), t; size_t c = m.find(':'); if (c != std::string::npos) { t = m.substr(c + 1); m = m.substr(0, c); }
-                b.material = m; b.color = materialOf(m).color; if (!t.empty()) { b.texture = "builtin:" + t; b.texScale = 100; } }
+                b.material = m; b.color = materialOf(m).color; if (!t.empty()) { b.texture = "builtin:" + t; b.texScale = 100; for (auto& bt : builtinTextures()) if (bt.file == b.texture) b.texScale = bt.scale; } }
             p = q + 1; }
     }
+    if (std::getenv("GUNSMITH_NOPARALLAX")) CFG.parallax = false;   // (screenshots) finishes without parallax depth
     if (const char* e = std::getenv("GUNSMITH_ROUNDEDGES")) for (auto& b : A.design.bodies) if (!b.round) b.smooth = std::atof(e);   // (screenshots) rounded edges on every flat part
     if (solidArg) A.xray = false;
     if (camYaw > -50) { A.yaw = camYaw; A.pitch = camPitch; }

@@ -31,7 +31,9 @@ uniform vec3 ambSky; uniform vec3 ambGround; uniform vec3 fogColor; uniform vec3
 uniform int nLamps; uniform vec4 lampPos[16]; uniform vec4 lampCol[16]; uniform vec4 lampDir[16];
 uniform int shadowOn; uniform mat4 lightVP; uniform sampler2D shadowMap; uniform float shadowTexel;
 uniform float exposure;
-uniform vec4 bumpK;   // (0.10.9) relief from the finish picture: x its depth as a share of one picture's width, y how much rougher its hollows are
+uniform vec4 bumpK;   // (0.10.9) relief from the finish picture: x its depth as a share of one picture's width, y how much rougher its hollows are,
+                      // (0.10.13) z parallax on, w the height picture's texel (0: none, the picture's brightness stands in)
+uniform sampler2D heightMap;
 uniform vec4 glowPt; uniform vec4 glowCol;   // heat (0.9.27): a glow from glowPt.xyz fading out over glowPt.w; glowCol.w how hot
 uniform int depthOnly;   // (the occlusion's depth picture: nothing worked out)
 uniform int aoOn; uniform sampler2D aoMap; uniform vec4 aoRect;   // shading in corners and crevices (ao.cpp)
@@ -52,13 +54,39 @@ void light(vec3 L, vec3 n, vec3 V, vec3 rad, vec3 dif, vec3 f0, float a, inout v
  acc+=((1.0-F)*dif/PI+spec)*rad*NoL; }
 uniform vec3 camFwd;
 void main(){ if(depthOnly==1){ finalColor=vec4(max(dot(fragPos-viewPos,camFwd),1e-4),0.0,0.0,1.0); return; }   // (the occlusion's prepass: distance in front of the camera)
- vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNormal);
+ vec2 uv=fragTexCoord; vec3 n=normalize(fragNormal);
  vec3 V=normalize(viewPos-fragPos);
  if(dot(n,V)<0.0) n=-n;
  float hR=0.0;
- if(bumpK.x>0.0){   // (0.10.9) bumpy finishes: the picture's brightness taken as height (dark = a hollow), the surface's slope from how it changes across the screen
+ vec2 dux=dFdx(fragTexCoord), duy=dFdy(fragTexCoord);
+ if(bumpK.x>0.0 && bumpK.w>0.0){   // (0.10.13) the finish's own height picture: parallax depth (the picture moved as if sunk into the surface), then the slope
+  vec3 dpx=dFdx(fragPos), dpy=dFdy(fragPos);
+  vec3 r1=cross(dpy,n), r2=cross(n,dpx); float det=dot(dpx,r1);
+  if(abs(det)>1e-24){
+   vec3 gu=(r1*dux.x+r2*duy.x)/det, gv=(r1*dux.y+r2*duy.y)/det;   // how fast the picture's u and v change across the surface
+   float tile=inversesqrt(max(0.5*(dot(gu,gu)+dot(gv,gv)),1e-24));   // (one picture's width in world units)
+   float dw=bumpK.x*tile;   // the deepest hollow, world units
+   float NoV0=max(dot(n,V),0.0);
+   vec2 dir=-vec2(dot(V,gu),dot(V,gv))*dw/max(NoV0,0.3);   // how far the picture shifts at the full depth
+   float pxs=max(length(dux),length(duy)), dl=length(dir);
+   if(bumpK.z>0.0 && dl>0.5*pxs){
+    float steps=floor(mix(24.0,8.0,NoV0)), st=1.0/steps;
+    vec2 cuv=uv, puv=uv; float cur=0.0, prevL=0.0;
+    float dAt=1.0-textureGrad(heightMap,cuv,dux,duy).r; float prevD=dAt;
+    for(int i=0;i<24;i++){ if(cur>=dAt || float(i)>=steps) break; puv=cuv; prevD=dAt; prevL=cur; cuv+=dir*st; cur+=st; dAt=1.0-textureGrad(heightMap,cuv,dux,duy).r; }
+    float aft=dAt-cur, bef=prevD-prevL; float wgt=(aft-bef)<-1e-6 ? aft/(aft-bef) : 0.0;
+    uv=mix(uv,mix(cuv,puv,wgt),smoothstep(0.5*pxs,1.5*pxs,dl)); }
+   float e=bumpK.w;
+   float hc=textureGrad(heightMap,uv,dux,duy).r;
+   float dhu=(textureGrad(heightMap,uv+vec2(e,0.0),dux,duy).r-textureGrad(heightMap,uv-vec2(e,0.0),dux,duy).r)/(2.0*e);
+   float dhv=(textureGrad(heightMap,uv+vec2(0.0,e),dux,duy).r-textureGrad(heightMap,uv-vec2(0.0,e),dux,duy).r)/(2.0*e);
+   n=normalize(n-dw*(dhu*gu+dhv*gv));
+   if(dot(n,V)<0.02) n=normalize(n+V*(0.02-dot(n,V)));
+   hR=(0.5-hc)*bumpK.y; } }
+ vec4 tex=textureGrad(texture0,uv,dux,duy);
+ if(bumpK.x>0.0 && bumpK.w<=0.0){   // (0.10.9) no height picture: the picture's brightness taken as height (dark = a hollow), the surface's slope from how it changes across the screen
   float h=dot(tex.rgb,vec3(0.299,0.587,0.114));
-  vec3 dpx=dFdx(fragPos), dpy=dFdy(fragPos); vec2 dux=dFdx(fragTexCoord), duy=dFdy(fragTexCoord);
+  vec3 dpx=dFdx(fragPos), dpy=dFdy(fragPos);
   float tile=sqrt((dot(dpx,dpx)+dot(dpy,dpy))/max(dot(dux,dux)+dot(duy,duy),1e-14));   // (one picture's width in world units: the same look at any scale)
   vec3 r1=cross(dpy,n), r2=cross(n,dpx); float det=dot(dpx,r1);
   vec3 g=(dFdx(h)*r1+dFdy(h)*r2)*bumpK.x*tile;
@@ -148,10 +176,18 @@ void setGlow(Vector3 at, float radius, float heat) {   // heat 0: none
     SetShaderValue(G.lit, lp, p, SHADER_UNIFORM_VEC4);
     SetShaderValue(G.lit, lc, c, SHADER_UNIFORM_VEC4);
 }
-void setBump(float depth, float roughVar) {   // (0.10.9) 0: flat
-    static int loc = GetShaderLocation(G.lit, "bumpK");
-    float v[4] = {depth, roughVar, 0, 0};
+void setBump(float depth, float roughVar, unsigned heightTex, float texel, bool parallax) {   // (0.10.9) 0: flat
+    static int loc = GetShaderLocation(G.lit, "bumpK"), locH = GetShaderLocation(G.lit, "heightMap");
+    bool h = heightTex && texel > 0 && depth > 0;
+    float v[4] = {depth, roughVar, h && parallax ? 1.f : 0.f, h ? texel : 0.f};
     SetShaderValue(G.lit, loc, v, SHADER_UNIFORM_VEC4);
+    if (h) {   // (0.10.13) the finish's height picture on unit 3 (meshes bind only their diffuse map, on 0)
+        int unit = 3;
+        SetShaderValue(G.lit, locH, &unit, SHADER_UNIFORM_INT);
+        rlActiveTextureSlot(unit);
+        rlEnableTexture(heightTex);
+        rlActiveTextureSlot(0);
+    }
 }
 void setExposure(float e) { SetShaderValue(G.lit, G.locExposure, &e, SHADER_UNIFORM_FLOAT); }
 void setSurfaceFor(const std::string& material, float wear) {   // a part's material: how metallic and how rough it looks

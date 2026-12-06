@@ -3,6 +3,7 @@ $input v_texcoord0, v_color0, v_normal, v_pos
 // Every float and int uniform is a vec4 here (the new engine's uniforms are vec4s): read .x.
 #include <bgfx_shader.sh>
 SAMPLER2D(texture0, 0);
+SAMPLER2D(heightMap, 3);
 SAMPLER2D(aoMap, 6);
 SAMPLER2D(shadowMap, 7);
 uniform vec4 colDiffuse; uniform vec4 viewPos; uniform vec4 metal; uniform vec4 rough;
@@ -32,13 +33,39 @@ vec3 lightOne(vec3 L, vec3 n, vec3 V, vec3 rad, vec3 dif, vec3 f0, float a) {
 void main()
 {
  if (depthOnly.x > 0.5) { gl_FragColor = vec4(max(dot(v_pos-viewPos.xyz, camFwd.xyz), 1e-4), 0.0, 0.0, 1.0); return; }
- vec4 tex = texture2D(texture0, v_texcoord0); vec3 n = normalize(v_normal);
+ vec2 uv = v_texcoord0; vec3 n = normalize(v_normal);
  vec3 V = normalize(viewPos.xyz-v_pos);
  if (dot(n,V) < 0.0) n = -n;
  float hR = 0.0;
- if (bumpK.x > 0.0) {
+ vec2 dux = dFdx(v_texcoord0); vec2 duy = dFdy(v_texcoord0);
+ if (bumpK.x > 0.0 && bumpK.w > 0.0) {
+  vec3 dpx = dFdx(v_pos); vec3 dpy = dFdy(v_pos);
+  vec3 r1 = cross(dpy,n); vec3 r2 = cross(n,dpx); float det = dot(dpx,r1);
+  if (abs(det) > 1e-24) {
+   vec3 gu = (r1*dux.x+r2*duy.x)/det; vec3 gv = (r1*dux.y+r2*duy.y)/det;
+   float tile = inversesqrt(max(0.5*(dot(gu,gu)+dot(gv,gv)),1e-24));
+   float dw = bumpK.x*tile;
+   float NoV0 = max(dot(n,V),0.0);
+   vec2 dir = -vec2(dot(V,gu),dot(V,gv))*dw/max(NoV0,0.3);
+   float pxs = max(length(dux),length(duy)); float dl = length(dir);
+   if (bumpK.z > 0.0 && dl > 0.5*pxs) {
+    float steps = floor(mix(24.0,8.0,NoV0)); float st = 1.0/steps;
+    vec2 cuv = uv; vec2 puv = uv; float cur = 0.0; float prevL = 0.0;
+    float dAt = 1.0-texture2DGrad(heightMap,cuv,dux,duy).x; float prevD = dAt;
+    for (int i = 0; i < 24; i++) { if (cur >= dAt || float(i) >= steps) break; puv = cuv; prevD = dAt; prevL = cur; cuv += dir*st; cur += st; dAt = 1.0-texture2DGrad(heightMap,cuv,dux,duy).x; }
+    float aft = dAt-cur; float bef = prevD-prevL; float wgt = (aft-bef) < -1e-6 ? aft/(aft-bef) : 0.0;
+    uv = mix(uv,mix(cuv,puv,wgt),smoothstep(0.5*pxs,1.5*pxs,dl)); }
+   float e = bumpK.w;
+   float hc = texture2DGrad(heightMap,uv,dux,duy).x;
+   float dhu = (texture2DGrad(heightMap,uv+vec2(e,0.0),dux,duy).x-texture2DGrad(heightMap,uv-vec2(e,0.0),dux,duy).x)/(2.0*e);
+   float dhv = (texture2DGrad(heightMap,uv+vec2(0.0,e),dux,duy).x-texture2DGrad(heightMap,uv-vec2(0.0,e),dux,duy).x)/(2.0*e);
+   n = normalize(n-dw*(dhu*gu+dhv*gv));
+   if (dot(n,V) < 0.02) n = normalize(n+V*(0.02-dot(n,V)));
+   hR = (0.5-hc)*bumpK.y; } }
+ vec4 tex = texture2DGrad(texture0, uv, dux, duy);
+ if (bumpK.x > 0.0 && bumpK.w <= 0.0) {
   float h = dot(tex.xyz, vec3(0.299,0.587,0.114));
-  vec3 dpx = dFdx(v_pos); vec3 dpy = dFdy(v_pos); vec2 dux = dFdx(v_texcoord0); vec2 duy = dFdy(v_texcoord0);
+  vec3 dpx = dFdx(v_pos); vec3 dpy = dFdy(v_pos);
   float tile = sqrt((dot(dpx,dpx)+dot(dpy,dpy))/max(dot(dux,dux)+dot(duy,duy),1e-14));
   vec3 r1 = cross(dpy,n); vec3 r2 = cross(n,dpx); float det = dot(dpx,r1);
   vec3 g = (dFdx(h)*r1+dFdy(h)*r2)*bumpK.x*tile;
