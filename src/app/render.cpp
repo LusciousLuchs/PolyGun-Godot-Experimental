@@ -1292,8 +1292,12 @@ static void drawAttachment(const std::string& file, const Design& att, Matrix Mf
         if (b.opacity >= 0.99 && pass == 1) continue;
         float a = alpha * (float)b.opacity;
         setSurfaceFor(b.material, (float)b.wear);
-        if (!tint.a) drawPartMesh(ms[i], M, col, b, a);
+        if (!tint.a && b.glows && !gDepthPrepass) {   // (0.10.4) tritium and glow paint on attachments too: a sight's dots
+            unsigned gc = b.glowColor;
+            drawMeshUnlit(ms[i], M, Color{(unsigned char)(gc >> 24), (unsigned char)(gc >> 16), (unsigned char)(gc >> 8), 255});
+        } else if (!tint.a) drawPartMesh(ms[i], M, col, b, a);
         else drawMesh(ms[i], M, col, a);
+        if (!tint.a && pass == 0) { drawMarksOn(b, M); drawCounterOn(b, M); }   // its engravings, and a counter showing the gun's rounds
     }
     if (pass == 1) rlEnableDepthMask();
     }
@@ -1313,7 +1317,11 @@ void drawDesignModel(const std::string& key, const Design& d, Matrix M) {
             V2 c = centroidOf(b);
             Matrix Mb = MatrixMultiply(MatrixTranslate((float)c.x * U, -(float)c.y * U, (float)(b.z * U)), M);
             setSurfaceFor(b.material, (float)b.wear);
-            drawPartMesh(ms[i], Mb, hexColor(b.color), b, (float)b.opacity);
+            if (b.glows && !gDepthPrepass) {
+                unsigned gc = b.glowColor;
+                drawMeshUnlit(ms[i], Mb, Color{(unsigned char)(gc >> 24), (unsigned char)(gc >> 16), (unsigned char)(gc >> 8), 255});
+            } else drawPartMesh(ms[i], Mb, hexColor(b.color), b, (float)b.opacity);
+            if (pass == 0) drawMarksOn(b, Mb);
         }
         if (pass == 1) rlEnableDepthMask();
     }

@@ -400,10 +400,19 @@ void toolbar() {
         gap(18);
         goto rightSide;
     }
-    if (A.design.attach.on && b) {   // the attachment designer: no test bench (attachments are tried on a gun's mounts)
-        accentButton(ICON_FA_PLUG "  Attachment designer", true, {0, sz});
+    if (A.design.attach.on) {   // the attachment designer: no test bench (attachments are tried on a gun's mounts)
+        // (0.10.4, the owner's: "port all the improvements from the gun editor to the attachments") Wiggle and units too
+        if (accentButton(ICON_FA_PLUG "  Attachment designer", b, {0, sz})) setMode(Mode::Build);
         if (tipHover()) ImGui::SetTooltip("You're designing an attachment. It's saved in your Attachments folder;\nNew > A new gun (or Open) goes back to guns.");
-        gap(18);
+        ImGui::SameLine(0, 2);
+        if (accentButton(ICON_FA_HAND " Wiggle", !b, {0, sz})) {
+            if (b) { A.wiggle = true; setMode(Mode::Test); toast("Wiggle: drag its parts to see how they move on their pins, slots and springs (a folding bipod, a flip-up sight)."); }
+            else setMode(Mode::Build);
+        }
+        if (tipHover()) ImGui::SetTooltip("Try its moving parts: drag any part and it moves as its pins, slots and springs allow.\nThe attachment designer button goes back to building.");
+        gap(16);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (sz - ImGui::GetFrameHeight()) / 2);
+        unitsSwitch(ImGui::GetFrameHeight());
     } else if (!A.benchOnly) {
         if (accentButton("Designer", b, {0, sz})) setMode(Mode::Build);
         tutAnchor("mode:designer");
@@ -488,12 +497,12 @@ void toolbar() {
     }
 rightSide:
     // view toggles on the right
-    bool refBtn = A.mode == Mode::Build && !A.design.attach.on;
+    bool refBtn = A.mode == Mode::Build;
     float right = (refBtn ? 6 : 5) * (sz + 4 * CFG.uiScale) + 10 * CFG.uiScale;
     ImGui::SameLine(GetScreenWidth() - right);
     if (refBtn) {
         if (gShowRefs) ImGui::PushStyleColor(ImGuiCol_Button, colAccent());
-        if (iconButton(ICON_FA_IMAGE, "Reference pictures: a photo of the real gun to trace over")) gShowRefs = !gShowRefs;
+        if (iconButton(ICON_FA_IMAGE, "Reference pictures: a photo of the real thing to trace over")) gShowRefs = !gShowRefs;
         if (gShowRefs) ImGui::PopStyleColor();
         ImGui::SameLine();
     }

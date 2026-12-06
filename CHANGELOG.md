@@ -8,6 +8,15 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.4-alpha
+
+Attachments catch up with the gun editor.
+
+- **Wiggle in the attachment designer**: a new Wiggle button lets you grab and move an attachment's moving parts (a folding bipod, a flip-up sight) to check they work, then put it back as drawn.
+- **mm / in switch and reference pictures** now work while designing attachments too: trace a photo of the real optic or light.
+- **Fitted attachments look right on the gun**: glowing parts (tritium dots, lit strips) glow and light the range at night, engravings show, and an ammo counter on an attachment shows the gun's rounds.
+- Fitted on a gun, an attachment still moves as one piece with the part it's mounted on.
+
 ## 0.10.3-alpha
 
 More finishes:

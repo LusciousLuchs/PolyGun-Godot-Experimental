@@ -204,7 +204,7 @@ static void buildSim() {
 static void resetSim() { A.S.reset(); A.running = false; A.shells.clear(); A.puffs.clear(); A.trace.clear(); A.hover = nullptr; A.dragKind = 0; }
 void setMode(Mode m) {
     if (m == A.mode) return;
-    if (m == Mode::Test && A.design.attach.on) { toast("This is an attachment: it's tried on a gun's rails and mounts, not on the test bench."); return; }
+    if (m == Mode::Test && A.design.attach.on && !A.wiggle) { toast("This is an attachment: it's tried on a gun's rails and mounts, not on the test bench."); return; }
     A.mode = m;
     if (m == Mode::Build) A.wiggle = false;
     A.drafting = false; A.draft.clear(); A.draftHasF = false; A.dragKind = 0;

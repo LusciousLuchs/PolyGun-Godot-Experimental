@@ -2056,6 +2056,23 @@ static std::vector<Lamp> gunLamps() {
             out.push_back(L);
             n++;
         }
+        for (auto& it : A.fitItems) {   // (0.10.4) and on the attachments fitted to it (a sight's tritium dots)
+            Matrix Mf = fitMatrix(it);
+            for (auto& b : it.att.bodies) {
+                if (n >= 6) break;
+                if (!b.glows || b.glowLight <= 0.01) continue;
+                V2 c = centroidOf(b);
+                Vector3 q = Vector3Transform({(float)c.x * U, -(float)c.y * U, (float)b.z * U}, Mf);
+                V3 p = gunToMap({q.x / U, -q.y / U}, q.z);
+                Lamp L;
+                L.pos[0] = (float)p.x; L.pos[1] = (float)p.y; L.pos[2] = (float)p.z;
+                L.col[0] = ((b.glowColor >> 24) & 255) / 255.f; L.col[1] = ((b.glowColor >> 16) & 255) / 255.f; L.col[2] = ((b.glowColor >> 8) & 255) / 255.f;
+                L.power = (float)(0.05 + 0.45 * b.glowLight);
+                L.range = (float)(0.25 + 0.9 * b.glowLight);
+                out.push_back(L);
+                n++;
+            }
+        }
     }
     return out;
 }

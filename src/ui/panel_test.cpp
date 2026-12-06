@@ -663,6 +663,17 @@ void testPanel() {
     if (A.posing) { posePanel(); ImGui::PopItemWidth(); ImGui::End(); return; }
     if (A.fitting) { fitPanel(); ImGui::PopItemWidth(); ImGui::End(); return; }
     auto& S = *A.S;
+    if (A.design.attach.on) {   // (0.10.4) an attachment in Wiggle: only its moving parts, nothing of a gun's
+        ImGui::PushFont(gFontBold, 18.0f); ImGui::TextUnformatted("Wiggle"); ImGui::PopFont();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Drag any part: it moves as its pins, slots and springs allow, the way a folding bipod or a flip-up sight would.");
+        ImGui::TextDisabled("Fitted on a gun it rides as one piece.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({0, 4 * CFG.uiScale});
+        if (ImGui::Button("Put it back as drawn", {-1, 0})) restartTest();
+        if (accentButton("Back to designing it", true, {-1, 0})) setMode(Mode::Build);
+        ImGui::PopItemWidth(); ImGui::End(); return;
+    }
     if (A.design.energy.on) {   // an energy weapon: its charge and battery, nothing of a real gun's
         const EnergyDef& e = A.design.energy;
         ImGui::PushFont(gFontBold, 18.0f);
