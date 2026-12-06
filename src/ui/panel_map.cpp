@@ -11,6 +11,7 @@
 #include "app/shop3d.hpp"
 #include "app/settings.hpp"
 #include "app/paths.hpp"
+#include "app/fitbench.hpp"
 #include "ui/ui.hpp"
 #include "npcai.hpp"
 #include "imgui.h"
@@ -111,6 +112,7 @@ void mapToolbar() {
         {ICON_FA_BOX_OPEN, "Gun spawner: a stand players take guns from", MTool::Spawner},
         {ICON_FA_SHIELD_HALVED, "Armour plates: walk over them to fill the armour bar", MTool::Armor},
         {ICON_FA_TOOLBOX, "Attachment crate: fit attachments to the gun in your hands", MTool::Crate},
+        {ICON_FA_CAMERA_RETRO, "Tripod: stands where you put it, pointing the way you look. On foot, F at it puts your gun on it", MTool::Tripod},
         {ICON_FA_LIGHTBULB, "Light: a lamp or a spotlight. Click a ceiling, a wall or the floor", MTool::Light},
         {ICON_FA_BOXES_STACKED, "Ammo box: press F by it to fill up the ammunition for every gun you carry", MTool::Ammo},
         {ICON_FA_BOX, "Weapon crate: press F by it to take any of your guns (like a gun spawner)", MTool::Weapons},
@@ -124,7 +126,7 @@ void mapToolbar() {
     // and weapon crates, ammo, targets); the sandbox has no workstations (they only mean something in career mode)
     const bool shop = !ME.careerFile.empty();
     auto shown = [&](MTool t) {
-        if (shop) return !(t == MTool::Start || t == MTool::Npc || t == MTool::Spawner || t == MTool::Armor || t == MTool::Crate
+        if (shop) return !(t == MTool::Start || t == MTool::Npc || t == MTool::Spawner || t == MTool::Armor || t == MTool::Crate || t == MTool::Tripod
                            || t == MTool::Ammo || t == MTool::Weapons || t == MTool::Target);
         return t != MTool::Station;
     };
@@ -219,6 +221,19 @@ void mapToolbar() {
 static int tab = -1;
 
 // Everything in the map, to find, pick and hide things (blocks and things placed; furniture's own blocks come with it)
+// (0.10.5) which tripod: the ready-made one or one of yours (attachments whose job is Tripod); true when changed
+static bool tripodCombo(std::string& ref, const char* id = "##tripodpick") {
+    prop("Tripod");
+    bool changed = false;
+    if (ImGui::BeginCombo(id, ref.empty() ? "Ready-made" : ref.c_str())) {
+        if (ImGui::Selectable("Ready-made", ref.empty())) { ref.clear(); changed = true; }
+        for (auto& f : tripodFiles()) if (ImGui::Selectable(f.c_str(), ref == f)) { ref = f; changed = true; }
+        ImGui::EndCombo();
+    }
+    if (tipHover()) ImGui::SetTooltip("Make your own in the attachment designer: a new attachment whose job is Tripod.");
+    return changed;
+}
+
 static void outliner() {
     auto& M = ME.map;
     if (!section("Everything in the map", false)) return;
@@ -439,6 +454,13 @@ static void editTab() {
             heading("Weapon crate");
             ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled("Walk up to it and press F: take any of your guns, as from a gun spawner.");
+            ImGui::PopTextWrapPos();
+        } else if (e.type == "tripod") {
+            heading("Tripod");
+            { std::string r = e.ref; if (tripodCombo(r)) { meSnapshot(); e.ref = r; meChanged(); } }
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("It stands here, pointing the way it faces. On foot, F at it puts the gun in your hands on it "
+                                "(heavy guns only fire from a tripod); U picks it up to set it down somewhere else.");
             ImGui::PopTextWrapPos();
         } else if (e.type == "attachment_crate") {
             heading("Attachment crate");
@@ -693,6 +715,10 @@ static void toolOptions() {
             ImGui::EndCombo();
         }
         ImGui::TextDisabled("A copy of each NPC you place is saved in the map file.");
+    }
+    if (ME.tool == MTool::Tripod) {
+        tripodCombo(ME.tripodPick, "##tripodtool");
+        ImGui::TextDisabled("Click the floor: it points the way you're looking.");
     }
     if (ME.tool == MTool::Door) {
         static const char* styles[][2] = {{"wood", "Wood, panelled"}, {"metal", "Steel, with a window"}, {"glass", "Glass"}};

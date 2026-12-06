@@ -7,6 +7,9 @@
 
 std::vector<std::string> attachmentFiles();          // names in the Attachments folder
 bool loadAttachment(const std::string& file, Design& out);
+// (0.10.5) tripods: set down in the world, not fitted. "" = the ready-made one, else a tripod from the Attachments folder
+std::vector<std::string> tripodFiles();              // your tripods (attachments whose job is tripod)
+const Design& tripodDesign(const std::string& ref);  // (cached; anything that isn't a tripod: the ready-made one)
 void enterFitting();
 void leaveFitting();
 void fitInput(bool overUI);

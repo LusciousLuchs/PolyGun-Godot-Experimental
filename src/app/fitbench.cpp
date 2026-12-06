@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <map>
 
 namespace fs = std::filesystem;
 
@@ -33,6 +34,23 @@ bool loadAttachment(const std::string& file, Design& out) {
     if (d.name.empty()) d.name = file;
     out = d;
     return true;
+}
+std::vector<std::string> tripodFiles() {
+    std::vector<std::string> out;
+    for (auto& f : attachmentFiles()) { Design d; if (loadAttachment(f, d) && d.attach.job == "tripod") out.push_back(f); }
+    return out;
+}
+const Design& tripodDesign(const std::string& ref) {
+    static std::map<std::string, Design> cache;
+    static const Design plain = builtinTripod();
+    if (ref.empty()) return plain;
+    auto it = cache.find(ref);
+    if (it == cache.end()) {
+        Design d;
+        if (!loadAttachment(ref, d) || d.attach.job != "tripod") d = plain;
+        it = cache.emplace(ref, d).first;
+    }
+    return it->second;
 }
 double attachmentMass(const Design& att) {
     double g = 0;
@@ -212,6 +230,7 @@ bool loadLoadout(const std::string& name) {
     for (auto& e : es) {   // each in order (an adapter before what sits on it), checked again: the gun may have changed
         fit::Item it;
         if (!loadAttachment(e.file, it.att)) { missing++; continue; }
+        if (it.att.attach.job == "tripod") continue;   // (0.10.5: tripods are set down on the range, not fitted)
         auto sites = fit::sites(A.design, A.fitItems);
         fit::Site* s = siteByKey(sites, e.site);
         if (!s) { wontFit++; continue; }

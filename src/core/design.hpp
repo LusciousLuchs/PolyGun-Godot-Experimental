@@ -636,7 +636,14 @@ Design newEnergyWeapon();   // a starting energy weapon: a receiver, an emitter,
 Design newRailgun();
 // too heavy or too long to fire from the shoulder: it needs a tripod set down (the gun alone, not what's fitted to it)
 constexpr double TRIPOD_KG = 15, TRIPOD_MM = 1500;
-bool needsTripod(const Design& d, double* kg = nullptr, double* mm = nullptr);        // a starting railgun: tungsten rails, six superconducting magnet coils, graphene fins
+bool needsTripod(const Design& d, double* kg = nullptr, double* mm = nullptr);
+// (0.10.5) tripods stand on the ground where the player sets them down (not fitted to the gun): a tripod is an attachment
+// design with job "tripod"; its head is its mount spot (attach.at), its feet its lowest point
+Design builtinTripod();            // the ready-made one: a cradle on a pintle, three legs, its head 850 mm up
+double tripodFootY(const Design& t);   // design mm (y down): its lowest point
+V2 tripodHead(const Design& t);        // where a gun sits on it (design mm)
+// where a gun sits on a tripod: a mount point named "Tripod" on any part, else under its balance point (design mm, z across)
+V2 gunTripodPoint(const Design& g, double* z = nullptr);        // a starting railgun: tungsten rails, six superconducting magnet coils, graphene fins
 // a gun turned into an energy weapon (0.9.24, for blasters made from real guns): the same parts as its looks, the shots
 // leaving along its bore, its first magazine the battery (else its own power), named "... (energy)"
 Design energyFromGun(const Design& g);

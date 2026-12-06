@@ -2546,9 +2546,12 @@ static void attachmentTab() {
     else if (a.job == "grip") muted("A grip steadies your aim: the gun sways less when you aim.");
     else if (a.job == "stock") muted("A stock or brace puts a one-handed gun in the shoulder: steadier, and it kicks less.");
     else if (a.job == "other") muted("Its weight still counts once it's on a gun.");
-    else if (a.job == "tripod") muted("A tripod for a heavy gun. On the range, %s sets the gun down on it where you stand: the legs unfold, you get down behind it, "
-                                      "and it swivels 60 degrees either way with almost no sway or kick. %s again packs it up (the legs fold while you carry it).\n"
-                                      "Its feet are its lowest point as drawn: draw the legs down from the mount.", keyName(keyOf(Act::Deploy)), keyName(keyOf(Act::Deploy)));
+    else if (a.job == "tripod") muted("A tripod isn't fitted to a gun: it stands in the world where it's put. Take it from a weapon crate, "
+                                      "an attachment crate or the gun spawner (or place it in the Level editor); on the range %s sets it down where you face "
+                                      "and %s at it puts the gun in your hands on it. It swivels 60 degrees either way with almost no sway or kick.\n"
+                                      "Its mount spot is the head the gun sits on; its feet are its lowest point as drawn. "
+                                      "A gun sits on it by a Tripod mount point if it has one, else under its balance point.",
+                                      keyName(keyOf(Act::Deploy)), keyName(keyOf(Act::Use)));
     else if (a.job == "bipod") muted("Legs down (on the range: Alt, then its button), aim with its feet near something to rest on (a bench, a wall, the floor when you're prone): the gun hardly sways and kicks less.\nIts feet are its lowest point as drawn: draw the legs down.");
     else if (a.job == "bayonet") {
         muted("V stabs on the range. The blade's point is its front end; it reaches as far as it sticks out past the muzzle.");

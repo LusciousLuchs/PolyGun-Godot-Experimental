@@ -8,6 +8,17 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.5-alpha
+
+Tripods stand on their own.
+
+- **A tripod is now a thing in the world**, not something bolted to the gun. Take one from a weapon crate, the gun spawner or an attachment crate and carry it.
+- **U sets it down** where you're facing; the legs unfold. **F at it puts the gun in your hands on it**: you get down behind it, it swivels 60 degrees either way, and the gun hardly sways or kicks. F (or U) gets you up again; U at a tripod picks it back up.
+- **Heavy guns** (machine guns over 15 kg or 1.5 m) still only fire from a tripod, but now any tripod on the map will do.
+- A gun sits on the tripod by its **Tripod mount point** if it has one, else under its balance point.
+- **Level editor**: a new Tripod tool places them on your maps, the ready-made one or your own.
+- Your own tripod designs from the attachment designer work the same way.
+
 ## 0.10.4-alpha
 
 Attachments catch up with the gun editor.

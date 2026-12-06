@@ -580,7 +580,14 @@ static void fitPanel() {
     for (auto& f : files) {
         if (ImGui::Selectable(f.c_str(), A.fitPick == f)) {
             if (A.fitPick == f) A.fitPick.clear();
-            else { Design d; if (loadAttachment(f, d)) { A.fitPick = f; A.fitPickD = d; } else toast("Couldn't read " + f + "."); }
+            else {
+                Design d;
+                if (!loadAttachment(f, d)) toast("Couldn't read " + f + ".");
+                else if (d.attach.job == "tripod") {   // (0.10.5) a tripod stands on the ground: you carry it out and set it down
+                    if (A.rangeFit) { rangeTakeTripod(f); toast("You'll carry the " + f + " back out: U sets it down, then F puts the gun on it."); }
+                    else toast("Tripods aren't fitted to the gun: on the range, set one down (U) and put the gun on it (F).");
+                } else { A.fitPick = f; A.fitPickD = d; }
+            }
         }
         if (ImGui::IsItemHovered() && A.fitPick != f) {
             Design d;

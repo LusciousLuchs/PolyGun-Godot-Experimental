@@ -18,6 +18,8 @@
 #include "app/npcedit.hpp"
 #include "app/scene.hpp"
 #include "app/settings.hpp"
+#include "app/render.hpp"
+#include "app/fitbench.hpp"
 #include "imgui.h"
 #include "rlgl.h"
 
@@ -36,11 +38,19 @@ using gmap::norm;
 
 MapEd ME;
 
+
 static const char* MAP_DIR = MAPS_DIR;
 static std::string mapAutosave() { return std::string(MAPS_DIR) + "/.autosave.gsmap"; }
 
 // ---------------------------------------------------------------- small helpers
 static Vector3 rv(V3 v) { return {(float)v.x, (float)v.y, (float)v.z}; }
+
+// (0.10.5) a map's tripod (entity "tripod": ref names a tripod design, "" the ready-made one), standing on its feet at pos
+static void drawMapTripod(const gmap::Entity& e) {
+    const Design& t = tripodDesign(e.ref);
+    V3 head = e.pos + V3{0, (tripodFootY(t) - tripodHead(t).y) / 1000, 0};
+    drawWorldTripod(e.ref.empty() ? "builtin" : e.ref, t, rv(head), e.yaw * DEG2RAD, 1);
+}
 static double snapG(double v) { return ME.grid > 0 ? std::round(v / ME.grid) * ME.grid : v; }
 static V3 snap3(V3 p) { return {snapG(p.x), snapG(p.y), snapG(p.z)}; }
 
@@ -1138,6 +1148,18 @@ static void toolInput() {
             meChanged();
             break;
         }
+        case MTool::Tripod: {   // (0.10.5) a tripod standing on the floor, pointing the way you look
+            V3 p, n; int b, f;
+            if (!surfaceUnderMouse(p, n, b, f)) break;
+            meSnapshot();
+            gmap::Entity e; e.type = "tripod"; e.ref = ME.tripodPick;
+            e.pos = {snapG(p.x), floorBelow(p, n), snapG(p.z)};
+            e.yaw = ME.top ? 0 : std::fmod(std::round(ME.yaw * RAD2DEG / 45) * 45 + 720, 360);
+            ME.map.ents.push_back(e);
+            ME.ent = (int)ME.map.ents.size() - 1; ME.sel.clear();
+            meChanged();
+            break;
+        }
         case MTool::Target: {   // a paper target: standing over the floor clicked, or flat on a wall, facing you
             V3 p, n; int b, f;
             if (!surfaceUnderMouse(p, n, b, f)) break;
@@ -1669,6 +1691,7 @@ static void drawEditor3D() {
         else if (e.type == "target_paper") drawPaperTargetMarker(e, (int)i == ME.ent);
         else if (e.type == "weapon_crate") drawWeaponCrate(rv(e.pos), (float)e.yaw, (int)i == ME.ent ? Color{255, 205, 60, 255} : Color{0, 0, 0, 0});
         else if (e.type == "attachment_crate") drawAttachmentCrate(rv(e.pos), (float)e.yaw, (int)i == ME.ent ? Color{255, 205, 60, 255} : Color{0, 0, 0, 0});
+        else if (e.type == "tripod") drawMapTripod(e);
         else if (e.type == "armor_plate") for (int k = 0; k < std::max(1, e.count); k++)
             drawArmorPlate(rv(e.pos + V3{0, 0.03 * k, 0}), (float)(e.yaw + 9 * k), (int)i == ME.ent ? Color{255, 205, 60, 255} : Color{0, 0, 0, 0});
     }
@@ -1862,6 +1885,7 @@ void mapEditorRender() {
     else for (auto& e : ME.map.ents) {   // on foot: the things you'd see (not the editor's markers)
         if (e.type.rfind("station_", 0) == 0 || e.type.rfind("shop_", 0) == 0 || gmap::isDisplay(e.type) || gmap::isDecor(e.type)) drawStation(e.type, rv(e.pos), (float)e.yaw);
         else if (e.type == "attachment_crate") drawAttachmentCrate(rv(e.pos), (float)e.yaw);
+        else if (e.type == "tripod") drawMapTripod(e);
         else if (e.type == "ammo_box") drawAmmoBox(rv(e.pos), (float)e.yaw);
         else if (e.type == "weapon_crate") drawWeaponCrate(rv(e.pos), (float)e.yaw);
         else if (e.type == "radio") drawRadio(rv(e.pos), (float)e.yaw, Color{0, 0, 0, 0}, e.playing);

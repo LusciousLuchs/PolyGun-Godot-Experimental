@@ -1329,7 +1329,19 @@ void drawDesignModel(const std::string& key, const Design& d, Matrix M) {
 }
 static float gOpticAlpha = 1;   // the optic you're aiming through fades (you look through it, not at it)
 void setOpticSeeThrough(float alpha) { gOpticAlpha = alpha; }
-float gTripodFold = 1;
+void drawWorldTripod(const std::string& key, const Design& t, Vector3 head, double yaw, float fold) {
+    V2 h = tripodHead(t);
+    float s = 1.0f / (1000 * U);
+    float c = (float)std::cos(yaw), sn = (float)std::sin(yaw);
+    // its frame: x forward (the way it faces), y up, z to its right; rows map that to the map
+    Matrix Rm = {c, 0, -sn, 0, 0, 1, 0, 0, sn, 0, c, 0, 0, 0, 0, 1};
+    Matrix M = MatrixTranslate(-(float)h.x * U, (float)h.y * U, 0);
+    M = MatrixMultiply(M, MatrixScale(1, std::clamp(fold, 0.05f, 1.f), 1));
+    M = MatrixMultiply(M, MatrixScale(s, s, s));
+    M = MatrixMultiply(M, Rm);
+    M = MatrixMultiply(M, MatrixTranslate(head.x, head.y, head.z));
+    drawDesignModel("tripod:" + key, t, M);
+}
 void drawAttachments(const std::vector<RB>& list) {
     auto delta = [&](const std::string& carrier) {   // a part it rides on that has moved (a slide with a rail): with it
         int bi = A.design.bodyIndex(carrier);
@@ -1341,13 +1353,8 @@ void drawAttachments(const std::vector<RB>& list) {
         return MatrixIdentity();
     };
     for (auto& it : A.fitItems) {
-        Matrix fold = MatrixIdentity();
-        if (it.att.attach.job == "tripod" && gTripodFold < 0.999f) {   // (0.9.28) the legs folded up toward its mount while carried
-            const auto& at = it.att.attach;
-            Vector3 sp{(float)at.at.x * U, -(float)at.at.y * U, (float)at.atZ * U};
-            fold = MatrixMultiply(MatrixMultiply(MatrixTranslate(-sp.x, -sp.y, -sp.z), MatrixScale(1, gTripodFold, 1)), MatrixTranslate(sp.x, sp.y, sp.z));
-        }
-        drawAttachment(it.file, it.att, MatrixMultiply(fold, MatrixMultiply(fitMatrix(it), delta(fitCarrier(it)))), it.att.attach.job == "optic" ? gOpticAlpha : 1.f, Color{0, 0, 0, 0});
+        if (it.att.attach.job == "tripod") continue;   // (0.10.5) tripods stand on the ground, not on the gun
+        drawAttachment(it.file, it.att, MatrixMultiply(fitMatrix(it), delta(fitCarrier(it))), it.att.attach.job == "optic" ? gOpticAlpha : 1.f, Color{0, 0, 0, 0});
     }
     if (A.fitting && !A.fitPick.empty() && A.fitHover.on) {   // where the one being placed would go: green if it can, red if not
         auto ss = fit::sites(A.design, A.fitItems);

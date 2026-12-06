@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-enum class MTool { Select, Box, Wedge, Cylinder, Stairs, Clip, Start, Npc, Spawner, Armor, Crate, Light, Ammo, Weapons, Station, Door, Target, Furniture, Prop, Radio, Pyramid, Cone, Sphere };
+enum class MTool { Select, Box, Wedge, Cylinder, Stairs, Clip, Start, Npc, Spawner, Armor, Crate, Light, Ammo, Weapons, Station, Door, Target, Furniture, Prop, Radio, Pyramid, Cone, Sphere, Tripod };
 
 struct MapEd {
     std::string doorStyle = "wood";       // the Door tool: wood, metal, glass
@@ -47,6 +47,7 @@ struct MapEd {
     gmap::Player pl;
     std::string status;                    // one-line message in the panel
     std::string npcPick;
+    std::string tripodPick;               // the Tripod tool: which tripod design ("" the ready-made one)
     std::string furnPick = "builtin:shelf";   // the Furniture tool's piece
     std::string propPick = "builtin:crate";   // the Prop tool's thing to pick up (a prop, or a gun: "gun:...")                   // the NPC the NPC spawn tool places (its name)
 };

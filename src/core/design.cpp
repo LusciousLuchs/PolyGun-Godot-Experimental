@@ -2602,6 +2602,76 @@ bool needsTripod(const Design& d, double* kgOut, double* mmOut) {
     return kg > TRIPOD_KG || mm > TRIPOD_MM;
 }
 
+Design builtinTripod() {
+    Design d;
+    d.name = "Tripod";
+    d.attach.on = true; d.attach.job = "tripod"; d.attach.mount = "Tripod"; d.attach.face = "top";
+    d.attach.atSet = true; d.attach.at = {0, 0}; d.attach.atZ = 0;
+    d.breech.on = false;
+    auto part = [&](const char* id, const char* name, std::vector<V2> pts, double thick, double z, const char* color) {
+        BodyDef b; b.id = id; b.name = name; b.pts = pts; b.thick = thick; b.z = z; b.fixed = true; b.color = color; b.weld = "tripod";
+        d.bodies.push_back(b);
+        return (int)d.bodies.size() - 1;
+    };
+    auto bar = [](V2 a, V2 b, double w) {   // a straight leg from a to b, w wide
+        double dx = b.x - a.x, dy = b.y - a.y, l = std::hypot(dx, dy), nx = -dy / l * w / 2, ny = dx / l * w / 2;
+        return std::vector<V2>{{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
+    };
+    part("cradle", "Cradle", {{-80, 0}, {80, 0}, {80, 26}, {-80, 26}}, 46, 0, "#3b4036");
+    int pin = part("pintle", "Pintle", {{-13, 26}, {13, 26}, {13, 92}, {-13, 92}}, 26, 0, "#2b2e2a");
+    d.bodies[pin].round = true; d.bodies[pin].roundAxis = 1;
+    part("hub", "Hub", {{-38, 88}, {38, 88}, {38, 128}, {-38, 128}}, 70, 0, "#3b4036");
+    part("front_leg", "Front leg", bar({20, 110}, {390, 850}, 26), 24, 0, "#4a4f44");
+    // the back legs splay out to either side: drawn leaning back in the side view and leaned out across the gun
+    for (int s : {-1, 1}) {
+        int k = part(s < 0 ? "left_leg" : "right_leg", s < 0 ? "Left leg" : "Right leg", bar({-20, 75}, {-330, 880}, 26), 24, s * 150.0, "#4a4f44");
+        d.bodies[k].tiltX = s * -21.9;   // (+X leans the top toward +z: the right leg's top comes in toward the hub)
+    }
+    part("front_foot", "Foot", {{364, 838}, {416, 838}, {416, 852}, {364, 852}}, 40, 0, "#22251f");
+    return d;
+}
+double tripodFootY(const Design& t) {
+    double y = -1e9;
+    for (auto& b : t.bodies) for (auto& p : b.pts) y = std::max(y, p.y);
+    return y > -1e8 ? y : 0;
+}
+V2 tripodHead(const Design& t) {
+    if (t.attach.atSet) return t.attach.at;
+    double y = 1e9, x0 = 1e9, x1 = -1e9;   // (worked out: the middle of its top)
+    for (auto& b : t.bodies) for (auto& p : b.pts) { y = std::min(y, p.y); x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+    return y < 1e8 ? V2{(x0 + x1) / 2, y} : V2{0, 0};
+}
+V2 gunTripodPoint(const Design& g, double* zOut) {
+    for (auto& b : g.bodies)
+        for (auto& m : b.mounts) {
+            std::string t = m.type; for (auto& c : t) c = (char)std::tolower((unsigned char)c);
+            if (t.find("tripod") != std::string::npos) { if (zOut) *zOut = b.z + m.atZ; return m.at; }
+        }
+    // none: under its balance point, on the bottom of the frame there
+    double a = 0, cx = 0;
+    for (auto& b : g.bodies) {
+        if (b.magazine) continue;
+        V2 c = centroidOf(b);
+        double ar = 0; for (size_t i = 0; i < b.pts.size(); i++) { const V2& p = b.pts[i]; const V2& q = b.pts[(i + 1) % b.pts.size()]; ar += p.x * q.y - q.x * p.y; }
+        double w = std::fabs(ar / 2) * std::max(1.0, b.thick) * densityOf(b);
+        a += w; cx += c.x * w;
+    }
+    cx = a > 0 ? cx / a : 0;
+    double y = -1e9;
+    for (auto& b : g.bodies) {
+        if (b.magazine || !b.fixed) continue;
+        auto o = outlineOf(b);
+        for (size_t i = 0; i < o.size(); i++) {   // the frame's lowest edge over that point
+            V2 p = o[i], q = o[(i + 1) % o.size()];
+            if ((p.x - cx) * (q.x - cx) > 0 || std::fabs(q.x - p.x) < 1e-9) continue;
+            y = std::max(y, p.y + (q.y - p.y) * (cx - p.x) / (q.x - p.x));
+        }
+    }
+    if (y < -1e8) for (auto& b : g.bodies) if (!b.magazine) for (auto& p : b.pts) y = std::max(y, p.y);
+    if (zOut) *zOut = 0;
+    return {cx, y > -1e8 ? y : 0};
+}
+
 // ---------------------------------------------------------------- attachments
 const std::vector<std::string>& attachJobs() {
     static const std::vector<std::string> j = {"optic", "grip", "bipod", "tripod", "bayonet", "light", "laser", "muzzle", "adapter", "stock", "other"};

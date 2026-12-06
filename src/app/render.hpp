@@ -35,4 +35,6 @@ BenchLayout benchLayout();
 
 void benchShadowPass();   // the test bench's shadows: call before the 3D view is begun (setShadow(false) after it)
 
-extern float gTripodFold;   // (0.9.28) a tripod's legs: 1 unfolded, less while carried folded (the range sets it)
+// (0.10.5) a tripod standing in the world: its head (where a gun sits) at `head` (map metres), facing yaw (radians, as the
+// player's), its legs folded toward the head by `fold` (1 standing, less while carried or unfolding)
+void drawWorldTripod(const std::string& key, const Design& t, Vector3 head, double yaw, float fold = 1);

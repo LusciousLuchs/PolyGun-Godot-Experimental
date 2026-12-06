@@ -20,6 +20,7 @@ void rangeSpawnerWindow();                                  // its list (ImGui)
 
 void openRangeFitting();   // an attachment crate: the held gun on the fitting bench
 void backToRange();
+void rangeTakeTripod(const std::string& file);   // (0.10.5) a tripod taken at the attachment crate: carried when you're back
 void rangeGadgetWindow();
 // career mode: a range demonstration (hits on the paper targets over `limit` rounds), reported by `done` when it ends
 void rangeDemoStart(const std::string& client, int need, int limit, std::function<void(int, int)> done);
