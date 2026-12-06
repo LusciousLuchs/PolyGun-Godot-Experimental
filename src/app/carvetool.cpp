@@ -198,6 +198,47 @@ static CarveDef movedCut() {
     return c;
 }
 
+// The Holes tool's steps (0.10.9): 0 pressed (a drag sizes it), 1 sizing by moving the mouse (after a plain click),
+// 2 turning it about its middle by moving the mouse; a click finishes each step
+static int gStage = 0;
+static CarveDef gSized;
+static double gAng0 = 0;
+// the mouse's angle about the cut's middle, on the face it goes into, in its unturned frame (degrees)
+static double mouseAngle(const CarveDef& c) {
+    Ray r = mouseRay();
+    Vector3 o = toWorld(A.carveBody, c.at.x, c.at.y, c.atZ), n{(float)c.dx, (float)-c.dy, (float)c.dz};
+    float den = Vector3DotProduct(r.direction, n);
+    if (std::fabs(den) < 1e-5f) return gAng0;
+    float t = Vector3DotProduct(Vector3Subtract(o, r.position), n) / den;
+    Vector3 q = Vector3Subtract(Vector3Add(r.position, Vector3Scale(r.direction, t)), o);
+    CarveDef flat = c; flat.spin = 0;
+    carve::P3 off{q.x / U, -q.y / U, q.z / U}, u, v, d;
+    carve::frame(flat, u, v, d);
+    double a = csg::dot(off, u), b = csg::dot(off, v);
+    if (std::hypot(a, b) < 1e-6) return gAng0;
+    return std::atan2(b, a) * 180 / PI;
+}
+static CarveDef turnedCut() {
+    CarveDef c = gSized;
+    double turn = mouseAngle(gSized) - gAng0;
+    bool free = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
+    if (!free) turn = std::round(turn / 15) * 15;   // (15 degree steps; Alt: free)
+    c.spin = std::remainder(gSized.spin + turn, 360.0);
+    return c;
+}
+static void finishCut(const CarveDef& c) {
+    A.carveDrag = false; gStage = 0;
+    A.carveW = c.w; if (c.shape != "circle") A.carveH = c.h;  // the next hole starts this size
+    auto& b = A.design.bodies[A.carveBody];
+    b.carves.push_back(c);
+    A.sel = {1, A.carveBody, -1};
+    A.selCarve = (int)b.carves.size() - 1;
+    gGuides.clear(); gGuideBody = -1;
+    commit();
+}
+bool carveBusy() { return A.carveDrag; }
+void carveCancel() { A.carveDrag = false; gStage = 0; gGuides.clear(); gGuideBody = -1; }
+
 void carveInput(bool overUI) {
     if (A.carveMove) {   // dragging a cut by its dot, across the face it goes into
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) return;
@@ -211,17 +252,25 @@ void carveInput(bool overUI) {
         commit();
         return;
     }
-    if (A.carveDrag) {
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) return;
-        A.carveDrag = false;
-        if (A.carveBody < 0 || A.carveBody >= (int)A.design.bodies.size()) return;
-        CarveDef c = dragCarve();
-        A.carveW = c.w; if (c.shape != "circle") A.carveH = c.h;  // the next plain click uses this size
-        auto& b = A.design.bodies[A.carveBody];
-        b.carves.push_back(c);
-        A.sel = {1, A.carveBody, -1};
-        A.selCarve = (int)b.carves.size() - 1;
-        commit();
+    if (A.carveDrag) {   // (0.10.9, the owner's: "1 click to size it, then a 2nd click to rotate it")
+        if (A.carveBody < 0 || A.carveBody >= (int)A.design.bodies.size()) { carveCancel(); return; }
+        if (gStage == 0) {   // the first press: held and dragged sizes it; let go and it's sized
+            if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) return;
+            if (Vector2Distance(GetMousePosition(), A.pressPos) < 4) { gStage = 1; return; }   // a plain click: the size follows the mouse until the next click
+            gSized = dragCarve();
+        } else if (gStage == 1) {   // sizing by moving the mouse: a click sets it
+            if (overUI || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
+            gSized = dragCarve();
+        } else {   // turning: a click cuts it (Enter cuts it as it is)
+            bool enter = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
+            if (!enter && (overUI || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) return;
+            finishCut(turnedCut());
+            return;
+        }
+        // sized: round holes are done (turning changes nothing); the rest go on to turning
+        if (gSized.shape == "circle") { finishCut(gSized); return; }
+        gStage = 2;
+        gAng0 = mouseAngle(gSized);
         return;
     }
     if (overUI || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
@@ -344,7 +393,22 @@ void drawCarveOverlay() {
     }
     if (A.tool != Tool::Carve || A.mode != Mode::Build) return;
     if (A.carveMove) { drawCarve(A.sel.idx, movedCut(), Color{120, 220, 255, 255}, true); drawGuides(); return; }
-    if (A.carveDrag) { CarveDef c = dragCarve(); drawCarve(A.carveBody, c, Color{120, 220, 255, 255}, true); drawGuides(); return; }
+    if (A.carveDrag) {
+        Vector2 m = GetMousePosition();
+        if (gStage == 2) {
+            CarveDef c = turnedCut();
+            drawCarve(A.carveBody, c, Color{120, 220, 255, 255}, true);
+            Vector2 s = toScreen(toWorld(A.carveBody, c.at.x, c.at.y, c.atZ));
+            DrawLineEx(s, m, 1.5f, Color{120, 220, 255, 160});
+            viewText(TextFormat("Turned %.0f\xc2\xb0: move the mouse round it, click to cut (Enter: as it is, Alt: free)", std::remainder(c.spin, 360.0)), m.x + 14, m.y + 10, 13, Color{120, 220, 255, 255});
+        } else {
+            CarveDef c = dragCarve();
+            drawCarve(A.carveBody, c, Color{120, 220, 255, 255}, true);
+            drawGuides();
+            if (gStage == 1) viewText(c.shape == "circle" ? "Move to size it, click to cut" : "Move to size it, click, then turn it", m.x + 14, m.y + 10, 13, Color{120, 220, 255, 255});
+        }
+        return;
+    }
     if (!mouseInViewport() || ImGui::GetIO().WantCaptureMouse) return;
     int dot = cutDotUnderMouse();
     if (dot >= 0) {   // a ring round the dot: it can be picked up and moved

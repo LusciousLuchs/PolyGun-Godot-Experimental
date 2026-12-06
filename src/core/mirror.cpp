@@ -18,7 +18,7 @@ void copyLook(const BodyDef& from, BodyDef& to) {
     to.depthOff = from.depthOff; to.depthZn = from.depthZn; to.depthZf = from.depthZf; to.depthRef = from.depthRef;
     to.mesh = from.mesh; to.meshRef = from.meshRef; to.meshRefZ = from.meshRefZ; to.meshRefThick = from.meshRefThick;
     to.z = from.z; to.thick = from.thick; to.tiltX = from.tiltX; to.tiltY = from.tiltY;
-    to.color = from.color; to.texture = from.texture; to.texScale = from.texScale; to.smooth = from.smooth; to.shade = from.shade; to.wear = from.wear;
+    to.color = from.color; to.texture = from.texture; to.texScale = from.texScale; to.bump = from.bump; to.smooth = from.smooth; to.shade = from.shade; to.wear = from.wear;
     to.round = from.round; to.roundSides = from.roundSides; to.roundTurn = from.roundTurn; to.roundSweep = from.roundSweep;
     to.roundAxis = from.roundAxis; to.mass = from.mass;
     to.glows = from.glows; to.glowColor = from.glowColor; to.glowLight = from.glowLight;   // (a mirrored sight dot glows too)
@@ -38,7 +38,7 @@ bool sameLook(const BodyDef& a, const BodyDef& b) {
     for (size_t i = 0; i < a.depthOff.size(); i++)
         if (!sameV(a.depthOff[i], b.depthOff[i]) || !near(a.depthZn[i], b.depthZn[i]) || !near(a.depthZf[i], b.depthZf[i])) return false;
     return near(a.z, b.z) && near(a.thick, b.thick) && near(a.tiltX, b.tiltX) && near(a.tiltY, b.tiltY) && a.color == b.color && near(a.wear, b.wear) &&
-           a.texture == b.texture && near(a.texScale, b.texScale) && near(a.smooth, b.smooth) && a.round == b.round &&
+           a.texture == b.texture && near(a.texScale, b.texScale) && near(a.bump, b.bump) && near(a.smooth, b.smooth) && a.round == b.round &&
            a.roundSides == b.roundSides && near(a.roundTurn, b.roundTurn) && near(a.roundSweep, b.roundSweep) &&
            a.roundAxis == b.roundAxis && near(a.mass, b.mass);
 }
@@ -50,12 +50,13 @@ BodyDef mirrorImage(const BodyDef& src) {
     if (src.mirrorKind == "line") {
         mirrorBody(c, src.mirrorA, src.mirrorB);
     } else {   // across the gun: the same outline on the far side, its cuts and lean turned round
-        c.z = -c.z;
+        const double zc = src.mirrorZ;   // (the plane across the gun: 0 = the middle)
+        c.z = 2 * zc - c.z;
         c.marks.clear();   // engravings are each side's own (text copied across would read backwards)
         carve::flipCarvesZ(c);
         c.tiltX = -c.tiltX; c.tiltY = -c.tiltY;
         if (meshShaped(c)) {   // a free 3D mesh: every corner across, every face turned round
-            for (auto& v : c.mesh.v) v.z = -v.z;
+            for (auto& v : c.mesh.v) v.z = 2 * zc - v.z;
             for (auto& f : c.mesh.f) std::reverse(f.begin(), f.end());
             c.meshRef = c.pts; c.meshRefZ = c.z; c.meshRefThick = c.thick;
         }
@@ -110,4 +111,40 @@ int syncMirrors(Design& d, const Design* prev, int prefer) {
         made++;
     }
     return made;
+}
+
+// ---------------------------------------------------------------- mirror planes (0.10.9)
+void setMirrorPlane(BodyDef& b, int axis, double at) {
+    if (axis == 2) { b.mirrorKind = "depth"; b.mirrorZ = at; return; }
+    b.mirrorKind = "line"; b.mirrorZ = 0;
+    if (axis == 0) { b.mirrorA = {at, 0}; b.mirrorB = {at, 100}; }   // x = at: front to back
+    else { b.mirrorA = {0, at}; b.mirrorB = {100, at}; }           // y = at: top to bottom
+}
+bool mirroredOver(const BodyDef& b, int axis, double at) {
+    if (b.mirror.empty()) return false;
+    if (axis == 2) return b.mirrorKind != "line" && near(b.mirrorZ, at);
+    if (b.mirrorKind != "line") return false;
+    if (axis == 0) return near(b.mirrorA.x, at) && near(b.mirrorB.x, at) && !near(b.mirrorA.y, b.mirrorB.y);
+    return near(b.mirrorA.y, at) && near(b.mirrorB.y, at) && !near(b.mirrorA.x, b.mirrorB.x);
+}
+BodyDef reflectedOver(const BodyDef& b, int axis, double at) {
+    BodyDef t = b;
+    setMirrorPlane(t, axis, at);
+    BodyDef r = mirrorImage(t);
+    r.mirror = b.mirror; r.mirrorKind = b.mirrorKind; r.mirrorA = b.mirrorA; r.mirrorB = b.mirrorB; r.mirrorZ = b.mirrorZ;
+    return r;
+}
+int movePlaneMirrors(Design& d, int axis, double from, double to) {
+    std::vector<int> moved;
+    for (int i = 0; i < (int)d.bodies.size(); i++) if (mirroredOver(d.bodies[i], axis, from)) { setMirrorPlane(d.bodies[i], axis, to); moved.push_back(i); }
+    std::vector<std::string> done;
+    int pairs = 0;
+    for (int i : moved) {   // each pair once: the first of it stays, the other is mirrored again over the moved plane
+        int o = mirrorPartner(d, i);
+        if (o < 0 || std::find(done.begin(), done.end(), d.bodies[i].mirror) != done.end()) continue;
+        done.push_back(d.bodies[i].mirror);
+        syncMirrors(d, nullptr, i);
+        pairs++;
+    }
+    return pairs;
 }

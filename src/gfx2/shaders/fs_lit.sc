@@ -14,6 +14,7 @@ uniform vec4 exposure;
 uniform vec4 depthOnly;
 uniform vec4 aoOn; uniform vec4 aoRect;
 uniform vec4 camFwd;
+uniform vec4 bumpK;   // (0.10.9) relief from the finish picture: x its depth as a share of one picture's width, y how much rougher its hollows are
 uniform vec4 glowPt; uniform vec4 glowCol;   // heat (0.9.27): a glow from glowPt.xyz fading out over glowPt.w; glowCol.w how hot
 #define PI 3.14159265
 vec3 lin(vec3 c) { return pow(max(c, vec3_splat(0.0)), vec3_splat(2.2)); }
@@ -34,6 +35,16 @@ void main()
  vec4 tex = texture2D(texture0, v_texcoord0); vec3 n = normalize(v_normal);
  vec3 V = normalize(viewPos.xyz-v_pos);
  if (dot(n,V) < 0.0) n = -n;
+ float hR = 0.0;
+ if (bumpK.x > 0.0) {
+  float h = dot(tex.xyz, vec3(0.299,0.587,0.114));
+  vec3 dpx = dFdx(v_pos); vec3 dpy = dFdy(v_pos); vec2 dux = dFdx(v_texcoord0); vec2 duy = dFdy(v_texcoord0);
+  float tile = sqrt((dot(dpx,dpx)+dot(dpy,dpy))/max(dot(dux,dux)+dot(duy,duy),1e-14));
+  vec3 r1 = cross(dpy,n); vec3 r2 = cross(n,dpx); float det = dot(dpx,r1);
+  vec3 g = (dFdx(h)*r1+dFdy(h)*r2)*bumpK.x*tile;
+  if (abs(det) > 1e-14) n = normalize(abs(det)*n-sign(det)*g);
+  if (dot(n,V) < 0.02) n = normalize(n+V*(0.02-dot(n,V)));
+  hR = (0.5-h)*bumpK.y; }
  float ao = 1.0;
  if (aoOn.x > 0.5) { vec2 auv = (gl_FragCoord.xy-aoRect.xy)/aoRect.zw; if (auv.x >= 0.0 && auv.x <= 1.0 && auv.y >= 0.0 && auv.y <= 1.0) ao = texture2D(aoMap, auv).x; }
  vec3 L = normalize(lightDir.xyz); vec3 Fd = normalize(fillDir.xyz);
@@ -44,7 +55,7 @@ void main()
    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { float dd = texture2D(shadowMap, pc.xy+vec2(float(x),float(y))*shadowTexel.x).x; sum += (pc.z-bias > dd) ? 0.0 : 1.0; }
    sh = sum/9.0; } }
  vec3 base = lin(tex.xyz*colDiffuse.xyz*v_color0.xyz);
- float r = clamp(rough.x,0.04,1.0); float a = r*r; float m = clamp(metal.x,0.0,1.0);
+ float r = clamp(rough.x+hR,0.04,1.0); float a = r*r; float m = clamp(metal.x,0.0,1.0);
  vec3 dif = base*(1.0-m); vec3 f0 = mix(vec3_splat(0.04),base,m);
  float NoV = max(dot(n,V),0.001);
  vec3 acc = vec3_splat(0.0);

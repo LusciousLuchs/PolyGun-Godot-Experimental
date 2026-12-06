@@ -31,6 +31,7 @@ uniform vec3 ambSky; uniform vec3 ambGround; uniform vec3 fogColor; uniform vec3
 uniform int nLamps; uniform vec4 lampPos[16]; uniform vec4 lampCol[16]; uniform vec4 lampDir[16];
 uniform int shadowOn; uniform mat4 lightVP; uniform sampler2D shadowMap; uniform float shadowTexel;
 uniform float exposure;
+uniform vec4 bumpK;   // (0.10.9) relief from the finish picture: x its depth as a share of one picture's width, y how much rougher its hollows are
 uniform vec4 glowPt; uniform vec4 glowCol;   // heat (0.9.27): a glow from glowPt.xyz fading out over glowPt.w; glowCol.w how hot
 uniform int depthOnly;   // (the occlusion's depth picture: nothing worked out)
 uniform int aoOn; uniform sampler2D aoMap; uniform vec4 aoRect;   // shading in corners and crevices (ao.cpp)
@@ -54,6 +55,16 @@ void main(){ if(depthOnly==1){ finalColor=vec4(max(dot(fragPos-viewPos,camFwd),1
  vec4 tex=texture(texture0,fragTexCoord); vec3 n=normalize(fragNormal);
  vec3 V=normalize(viewPos-fragPos);
  if(dot(n,V)<0.0) n=-n;
+ float hR=0.0;
+ if(bumpK.x>0.0){   // (0.10.9) bumpy finishes: the picture's brightness taken as height (dark = a hollow), the surface's slope from how it changes across the screen
+  float h=dot(tex.rgb,vec3(0.299,0.587,0.114));
+  vec3 dpx=dFdx(fragPos), dpy=dFdy(fragPos); vec2 dux=dFdx(fragTexCoord), duy=dFdy(fragTexCoord);
+  float tile=sqrt((dot(dpx,dpx)+dot(dpy,dpy))/max(dot(dux,dux)+dot(duy,duy),1e-14));   // (one picture's width in world units: the same look at any scale)
+  vec3 r1=cross(dpy,n), r2=cross(n,dpx); float det=dot(dpx,r1);
+  vec3 g=(dFdx(h)*r1+dFdy(h)*r2)*bumpK.x*tile;
+  if(abs(det)>1e-14) n=normalize(abs(det)*n-sign(det)*g);
+  if(dot(n,V)<0.02) n=normalize(n+V*(0.02-dot(n,V)));
+  hR=(0.5-h)*bumpK.y; }
  float ao=1.0;
  if(aoOn>=1){ vec2 auv=(gl_FragCoord.xy-aoRect.xy)/aoRect.zw; if(auv.x>=0.0&&auv.x<=1.0&&auv.y>=0.0&&auv.y<=1.0) ao=texture(aoMap,auv).r; }
  vec3 L=normalize(lightDir); vec3 Fd=normalize(fillDir);
@@ -64,7 +75,7 @@ void main(){ if(depthOnly==1){ finalColor=vec4(max(dot(fragPos-viewPos,camFwd),1
    for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){ float dd=texture(shadowMap,pc.xy+vec2(x,y)*shadowTexel).r; sum+=(pc.z-bias>dd)?0.0:1.0; }
    sh=sum/9.0; } }
  vec3 base=lin(tex.rgb*colDiffuse.rgb*fragTint.rgb);   // (a mesh with no colours: white)
- float r=clamp(rough,0.04,1.0), a=r*r, m=clamp(metal,0.0,1.0);
+ float r=clamp(rough+hR,0.04,1.0), a=r*r, m=clamp(metal,0.0,1.0);
  vec3 dif=base*(1.0-m); vec3 f0=mix(vec3(0.04),base,m);
  float NoV=max(dot(n,V),0.001);
  vec3 acc=vec3(0.0);
@@ -136,6 +147,11 @@ void setGlow(Vector3 at, float radius, float heat) {   // heat 0: none
     float p[4] = {at.x, at.y, at.z, radius}, c[4] = {1, 1, 1, heat};
     SetShaderValue(G.lit, lp, p, SHADER_UNIFORM_VEC4);
     SetShaderValue(G.lit, lc, c, SHADER_UNIFORM_VEC4);
+}
+void setBump(float depth, float roughVar) {   // (0.10.9) 0: flat
+    static int loc = GetShaderLocation(G.lit, "bumpK");
+    float v[4] = {depth, roughVar, 0, 0};
+    SetShaderValue(G.lit, loc, v, SHADER_UNIFORM_VEC4);
 }
 void setExposure(float e) { SetShaderValue(G.lit, G.locExposure, &e, SHADER_UNIFORM_FLOAT); }
 void setSurfaceFor(const std::string& material, float wear) {   // a part's material: how metallic and how rough it looks

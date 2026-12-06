@@ -12,6 +12,7 @@
 #include "heat.hpp"
 #include "app/careermode.hpp"
 #include "app/app.hpp"
+#include "app/overlay.hpp"
 #include "app/scaletool.hpp"
 #include "app/meshtool.hpp"
 #include "app/gfx.hpp"
@@ -900,7 +901,15 @@ static void motionSection(BodyDef& b) {
     double x0 = 1e9, x1 = -1e9;
     for (auto& p : outlineOf(b)) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
     auto unfix = [&]() { for (int k : piece) D.bodies[k].fixed = false; };
-    if (ImGui::Button(b.fixed ? ICON_FA_LOCK_OPEN "  Let it move" : ICON_FA_LOCK "  Part of the frame", {w2, 0})) {
+    // (0.10.9, the owner's friend: "the how it moves options should be a bit bigger") big tiles, lit for what it does now
+    bool hasTrack = false, hasPin = false, hasSpring = false;
+    for (auto& j : D.joints) {
+        bool mineJ = ours(j.a) || ours(j.b);
+        if (!mineJ) continue;
+        hasTrack |= j.type == "track"; hasPin |= j.type == "pin"; hasSpring |= j.type == "spring";
+    }
+    ImGui::Dummy({0, 2 * S()});
+    if (tileButton(ICON_FA_LOCK, "Part of the frame", w2, b.fixed)) {
         bool f = !b.fixed;
         for (int k : piece) D.bodies[k].fixed = f;
         A.nextLabel = f ? "Fixed " + b.name + " to the frame" : "Let " + b.name + " move";
@@ -908,7 +917,7 @@ static void motionSection(BodyDef& b) {
     }
     if (tipHover()) ImGui::SetTooltip(b.fixed ? "It stops being part of the frame, so it can move (give it a way to move below)." : "It becomes part of the frame: it doesn't move (receivers, frames, grips).");
     ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_ARROWS_LEFT_RIGHT "  Slides", {w2, 0})) {
+    if (tileButton(ICON_FA_ARROWS_LEFT_RIGHT, "Slides", w2, hasTrack)) {
         double travel = std::clamp((x1 - x0) * 0.5, 5.0, 80.0);
         JointDef j; j.type = "track"; j.a = b.id; j.b = hid; j.p = {std::round(c.x * 2) / 2, std::round(c.y * 2) / 2};
         j.path = {j.p, {j.p.x - travel, j.p.y}};
@@ -920,7 +929,7 @@ static void motionSection(BodyDef& b) {
         return;
     }
     if (tipHover()) ImGui::SetTooltip("It slides back and forth in a slot in %s (slides, bolts, carriers, triggers that slide).\nThe slot starts where it is and runs back; drag its dots to change it.", hname.c_str());
-    if (ImGui::Button(ICON_FA_ROTATE "  Turns on a pin", {w2, 0})) {
+    if (tileButton(ICON_FA_ROTATE, "Turns on a pin", w2, hasPin)) {
         JointDef j; j.type = "pin"; j.a = b.id; j.b = hid; j.p = {std::round(c.x * 2) / 2, std::round(c.y * 2) / 2};
         unfix();
         D.joints.push_back(j); A.sel = {2, (int)D.joints.size() - 1, -1};
@@ -931,7 +940,7 @@ static void motionSection(BodyDef& b) {
     }
     if (tipHover()) ImGui::SetTooltip("It turns about a pin in %s (triggers, hammers, sears, levers). The pin starts at its middle: drag it.", hname.c_str());
     ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_LINK "  Pin it to...", {w2, 0})) ImGui::OpenPopup("pinto");
+    if (tileButton(ICON_FA_LINK, "Pin it to...", w2)) ImGui::OpenPopup("pinto");
     if (tipHover()) ImGui::SetTooltip("Pin it to another moving part, for linkages: a toggle's links, a lever on a bolt, a hammer strut.\nThe pin goes where the two overlap.");
     if (ImGui::BeginPopup("pinto")) {
         std::vector<std::pair<double, int>> cands;
@@ -965,7 +974,7 @@ static void motionSection(BodyDef& b) {
         }
         ImGui::EndPopup();
     }
-    if (ImGui::Button(ICON_FA_WAVE_SQUARE "  Springs back", {w2, 0})) {
+    if (tileButton(ICON_FA_WAVE_SQUARE, "Springs back", w2, hasSpring)) {
         JointDef j; j.type = "spring"; j.a = b.id; j.b = hid;
         j.pa = {x0, c.y}; j.pb = {x0 - 15, c.y};
         j.rest = 22; j.k = 1; j.kind = "coil"; j.coilDia = 6; j.wire = 0.8; j.turns = 5;
@@ -981,7 +990,7 @@ static void motionSection(BodyDef& b) {
     {
         bool on = b.acrossMin != 0 || b.acrossMax != 0;
         ImGui::SameLine();
-        if (ImGui::Button(on ? ICON_FA_ARROWS_LEFT_RIGHT "  No sideways" : ICON_FA_ARROWS_LEFT_RIGHT "  Slides sideways", {w2, 0})) {
+        if (tileButton(ICON_FA_UP_DOWN, "Slides sideways", w2, on)) {
             if (on) { b.acrossMin = b.acrossMax = b.acrossK = 0; }
             else { b.acrossMin = -std::max(2.0, b.thick); b.acrossMax = std::max(2.0, b.thick); unfix(); }
             A.nextLabel = on ? b.name + " stops sliding across" : b.name + " slides across the gun";
@@ -1002,7 +1011,7 @@ static void motionSection(BodyDef& b) {
     }
     // (0.9.8, the owner's: rotating barrels, "parts on cam tracks that allow rotation") turning about the bore, by a
     // cam as it slides, and locked to another part until it has turned
-    if (ImGui::Button(b.rollOn ? ICON_FA_ROTATE "  Stops turning on the bore" : ICON_FA_ROTATE "  Turns on the bore", {w2, 0})) {
+    if (tileButton(ICON_FA_ARROWS_ROTATE, "Turns on the bore", w2, b.rollOn)) {
         b.rollOn = !b.rollOn;
         if (b.rollOn && std::fabs(b.rollMax - b.rollMin) < 1) { b.rollMin = 0; b.rollMax = 20; }
         A.nextLabel = b.rollOn ? b.name + " turns on the bore" : b.name + " stops turning";
@@ -1013,7 +1022,7 @@ static void motionSection(BodyDef& b) {
                                       "slides, and it can be locked to another part until it has turned.");
     if (b.rollOn) {
         ImGui::SameLine();
-        if (ImGui::Button(ICON_FA_BEZIER_CURVE "  Turned by a cam", {w2, 0})) {
+        if (tileButton(ICON_FA_BEZIER_CURVE, "Turned by a cam", w2)) {
             JointDef j; j.type = "cam"; j.a = b.id; j.b = hid; j.p = c;
             double th = b.rollMax - b.rollMin;
             j.table = {{0, b.rollMin}, {-1.5, b.rollMin}, {-5, b.rollMin + th}};
@@ -1294,6 +1303,155 @@ static void sizePlaceRows(BodyDef& b) {
         if (carve::tilted(b)) muted("Leaned parts collide by their turned shape. Their cuts show but don't collide yet.");
     }
 }
+// ---------------------------------------------------------------- mirror planes (0.10.9)
+// (the owner's friend: "a set of axes you can assign by coordinate and then mirror over"; "copy to the other side
+// should allow mirroring over any of the three axes") planes are saved with the gun (Parts tab); a part is mirrored
+// over one of them, the gun's middle, or one of its own ends, as a live mirror (or just flipped where it is)
+static const char* AXIS_NAME[3] = {"X", "Y", "Z"};
+static double planeShown(int axis, double at) { return axis == 1 ? -at : at; }   // (Y: + is up in the panel)
+static std::string planeLabel(int axis, double at) { return std::string(AXIS_NAME[axis]) + " " + fmtQ(Q::Length, planeShown(axis, at)); }
+static std::string mirrorPlaneText(const BodyDef& b) {
+    if (b.mirrorKind != "line") return b.mirrorZ == 0 ? " (the other side)" : " over " + planeLabel(2, b.mirrorZ);
+    if (std::fabs(b.mirrorA.x - b.mirrorB.x) < 1e-6) return " over " + planeLabel(0, b.mirrorA.x);
+    if (std::fabs(b.mirrorA.y - b.mirrorB.y) < 1e-6) return " over " + planeLabel(1, b.mirrorA.y);
+    return " (over a line)";
+}
+static void hotPlane(int axis, double at) { gPlaneHotAxis = axis; gPlaneHotAt = at; }
+// the planes saved with the gun: each with its coordinate, shown or hidden, removed; new ones on any axis
+static void planesEditor() {
+    auto& D = A.design;
+    if (D.mirrorPlanes.empty()) muted("No planes yet. Add one, then set where it is: parts are mirrored over it from their Part tab.");
+    for (int k = 0; k < (int)D.mirrorPlanes.size(); k++) {
+        auto& p = D.mirrorPlanes[k];
+        ImGui::PushID(k + 8100);
+        ImVec4 col = p.axis == 0 ? ImVec4(0.92f, 0.36f, 0.3f, 1) : p.axis == 1 ? ImVec4(0.4f, 0.8f, 0.4f, 1) : ImVec4(0.35f, 0.6f, 1, 1);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col, "%s", AXIS_NAME[p.axis]);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(p.shown ? ICON_FA_EYE : ICON_FA_EYE_SLASH)) { p.shown = !p.shown; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip(p.shown ? "Shown in the view: click to hide it" : "Hidden: click to show it in the view");
+        ImGui::SameLine();
+        double v = planeShown(p.axis, p.at), was = p.at;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 30 * S());
+        if (numFieldU("##pat", v, 0.5, Q::Length, -1, SIGNED)) {
+            p.at = p.axis == 1 ? -v : v;
+            int n = movePlaneMirrors(D, p.axis, was, p.at);
+            if (n) A.nextLabel = "Moved a mirror plane (its mirrored parts with it)";
+            editedAny = true;
+        }
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) hotPlane(p.axis, p.at);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(ICON_FA_XMARK)) { D.mirrorPlanes.erase(D.mirrorPlanes.begin() + k); editedAny = true; ImGui::PopID(); break; }
+        if (tipHover()) ImGui::SetTooltip("Remove the plane (parts mirrored over it stay mirrored where they are)");
+        ImGui::PopID();
+    }
+    float w3 = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3;
+    static const char* add[3] = {"+ X plane", "+ Y plane", "+ Z plane"};
+    static const char* tips[3] = {"A plane across the gun's length at an X: mirror parts front to back (a stock's two ends, a symmetric lever).",
+                                  "A level plane at a Y: mirror parts top to bottom (rails above and below, a symmetric receiver).",
+                                  "A plane along the gun at a Z: mirror parts side to side (grip panels, side plates), off the middle if you like."};
+    for (int a = 0; a < 3; a++) {
+        if (a) ImGui::SameLine();
+        if (ImGui::Button(add[a], {w3, 0})) {
+            MirrorPlane p; p.axis = a; p.at = 0;
+            if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size()) {   // (through the selected part's middle)
+                V2 c = centroidOf(D.bodies[A.sel.idx]);
+                p.at = a == 0 ? std::round(c.x) : a == 1 ? std::round(c.y) : std::round(D.bodies[A.sel.idx].z);
+            }
+            D.mirrorPlanes.push_back(p); editedAny = true;
+        }
+        if (tipHover()) ImGui::SetTooltip("%s\nIt starts through the selected part's middle (or 0); type where it goes.", tips[a]);
+    }
+}
+// The Part tab's Mirror block: pick an axis and a plane, then a live mirrored copy, or flip the part where it is.
+// Returns true when parts were added (the caller's references are stale).
+static bool mirrorSection(BodyDef& b) {
+    auto& D = A.design;
+    static int axis = 2;
+    static int pick[3] = {0, 0, 0};
+    ImGui::Dummy({0, 4 * S()});
+    ImGui::SeparatorText("Mirror");
+    ImGui::BeginGroup();
+    float w3 = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3;
+    static const char* names[3] = {"Front-back X", "Up-down Y", "Sides Z"};
+    static const char* tips[3] = {"Mirror front to back, over a plane across the gun at an X", "Mirror top to bottom, over a level plane at a Y", "Mirror side to side, over a plane along the gun at a Z (the gun's middle, or one you set)"};
+    for (int k : {2, 0, 1}) {
+        if (k != 2) ImGui::SameLine();
+        if (accentButton(names[k], axis == k, {w3, 0})) axis = k;
+        if (tipHover()) ImGui::SetTooltip("%s", tips[k]);
+    }
+    // the planes to choose from: the saved ones on this axis, then the gun's middle (Z) or the part's own ends
+    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (auto& q : outlineOf(b)) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); }
+    struct Opt { std::string label; double at; bool saved; };
+    std::vector<Opt> opts;
+    for (auto& p : D.mirrorPlanes) if (p.axis == axis) opts.push_back({"Plane " + planeLabel(axis, p.at), p.at, true});
+    if (axis == 2) {
+        bool has0 = false;
+        for (auto& o : opts) has0 |= std::fabs(o.at) < 1e-9;
+        if (!has0) opts.insert(opts.begin(), {"The gun's middle (Z 0)", 0, false});
+        opts.push_back({"Its near face (" + planeLabel(2, b.z + b.thick / 2) + ")", b.z + b.thick / 2, false});
+        opts.push_back({"Its far face (" + planeLabel(2, b.z - b.thick / 2) + ")", b.z - b.thick / 2, false});
+    } else if (axis == 0) {
+        opts.push_back({"Its front end (" + planeLabel(0, x1) + ")", x1, false});
+        opts.push_back({"Its back end (" + planeLabel(0, x0) + ")", x0, false});
+    } else {
+        opts.push_back({"Its top (" + planeLabel(1, y0) + ")", y0, false});
+        opts.push_back({"Its bottom (" + planeLabel(1, y1) + ")", y1, false});
+    }
+    int& pk = pick[axis];
+    pk = std::clamp(pk, 0, (int)opts.size() - 1);
+    prop("Over", "The plane it's mirrored over. Save planes of your own in the Parts tab (Mirror planes), or add one here.");
+    if (ImGui::BeginCombo("##mirover", opts[pk].label.c_str())) {
+        for (int i = 0; i < (int)opts.size(); i++) {
+            if (ImGui::Selectable((opts[i].label + "##mo" + std::to_string(i)).c_str(), i == pk)) pk = i;
+            if (ImGui::IsItemHovered()) hotPlane(axis, opts[i].at);
+        }
+        ImGui::EndCombo();
+    }
+    double at = opts[pk].at;
+    float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    bool copy = ImGui::Button(ICON_FA_CLONE "  Mirrored copy", {w2, 0});
+    tutAnchor("part:otherside");
+    if (tipHover()) ImGui::SetTooltip("Makes its mirror image over this plane, kept as a live mirror: change either one and the other follows\n(shape, cuts, depth, thickness, tilt and look). How each moves and what it's joined to stay its own.");
+    ImGui::SameLine();
+    bool flip = ImGui::Button(ICON_FA_LEFT_RIGHT "  Flip it here", {w2, 0});
+    if (tipHover()) ImGui::SetTooltip("Turns this part into its own mirror image over this plane (no copy). Pins and slots on it stay where they are.");
+    if (!opts[pk].saved && ImGui::SmallButton("Save this plane")) {
+        MirrorPlane p; p.axis = axis; p.at = at; D.mirrorPlanes.push_back(p); editedAny = true;
+        toast("Saved the plane " + planeLabel(axis, at) + " (Parts tab, Mirror planes).");
+    }
+    ImGui::EndGroup();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && gPlaneHotAxis < 0) hotPlane(axis, at);
+    if (flip) {
+        BodyDef r = reflectedOver(b, axis, at);
+        r.id = b.id; r.name = b.name;
+        b = r;
+        A.nextLabel = "Flipped " + b.name + " over " + planeLabel(axis, at);
+        commit();
+        return true;
+    }
+    if (copy) {
+        // on the plane already (a part sitting astride it): the copy would land on itself
+        bool astride = axis == 2 ? std::fabs(b.z - at) < 1e-3 : axis == 0 ? (x0 < at - 1e-3 && x1 > at + 1e-3 && std::fabs((x0 + x1) / 2 - at) < 1e-3)
+                                                                          : (y0 < at - 1e-3 && y1 > at + 1e-3 && std::fabs((y0 + y1) / 2 - at) < 1e-3);
+        if (astride) { toast("It's centred on that plane: its mirror image is itself. Pick another plane, or move it off."); return false; }
+        std::string tag = "m-" + uid();
+        b.mirror = tag;
+        setMirrorPlane(b, axis, at);
+        BodyDef cpy = mirrorImage(b);
+        cpy.id = uid(); cpy.name += axis == 2 && at == 0 ? " (other side)" : " (mirrored)"; cpy.magazine = false; cpy.weld.clear(); cpy.ghost = false;
+        cpy.mirror = tag; setMirrorPlane(cpy, axis, at);
+        D.bodies.push_back(cpy);
+        A.sel = {1, (int)D.bodies.size() - 1, -1};
+        A.nextLabel = "Mirrored a copy over " + planeLabel(axis, at);
+        commit();
+        toast("Made its mirror image over " + planeLabel(axis, at) + ". It's a live mirror: change either one and the other follows.");
+        return true;
+    }
+    return false;
+}
+
 static void inspectPart(BodyDef& b) {
     auto& D = A.design;
     const bool all = CFG.panelAll || A.tutLesson >= 0;   // every setting (tutorials point at them), else the everyday ones
@@ -1338,6 +1496,7 @@ static void inspectPart(BodyDef& b) {
             }
         }
         // (0.10.1) what it is, ticked in two columns; the settings of what's ticked follow below
+        ImGui::SeparatorText("What it is");
         {
             const float gx0 = ImGui::GetCursorPosX(), ghalf = ImGui::GetContentRegionAvail().x / 2;
             int gn = 0;
@@ -1364,8 +1523,6 @@ static void inspectPart(BodyDef& b) {
                 }
                 flag("Ammo counter", b.counter, "This part is a display showing the rounds left (an energy weapon's shots left), in glowing digits on its sides.\n"
                                                          "Make it a flat, dark part where you want the numbers.");
-                flag("Glows", b.glows, "Tritium, glow paint: it shines by itself in its own colour, day or night: tritium sight dots, glow paint, lit strips.\n"
-                                                              "It also casts a little light round it in the dark (on the range).");
             }
             flag("Heat sink", b.heatSink, "Its surface sheds three times as much heat: for a barrel that's fired hard, or an energy weapon\n(where heat is the whole fight). Best in a material that carries heat well (aluminum, graphene).");
             if (D.energy.on && D.energy.kind == "rail") flag("Magnet coil", b.magnet, "A railgun's coil along the rails: each one makes it more efficient (a faster slug).");
@@ -1398,7 +1555,7 @@ static void inspectPart(BodyDef& b) {
                     if (br.breech == b.id || br.breech.empty()) { br.breech = b.id; br.openBolt = kind == 2; }
                     editedAny = true;
                 }
-                if (kind == 2 && br.breech != b.id) muted("Open bolt applies to the part that closes the breech: pick this part as the Breech in the Firing panel.");
+                if (kind == 2 && br.breech != b.id) muted("Open bolt applies to the part that closes the breech: pick this part as the Breech in the Operation tab.");
                 if (kind != 0) {
                     if (pCheck("Rotates", b.rollOn, "Turns about the bore to lock and unlock (a turn bolt, a rotating bolt).")) {
                         if (b.rollOn && b.rollMax - b.rollMin < 1) { b.rollMin = 0; b.rollMax = 90; }
@@ -1413,27 +1570,12 @@ static void inspectPart(BodyDef& b) {
                 if (ImGui::Button(ICON_FA_KEY "  More in the Bolt tab: lugs, handle, straight pulls", {-1, 0})) gPanelTab = 5;
             }
             if (b.counter) counterSettings(b);
-            if (b.glows) {
-                ImGui::Indent(8 * S());
-                if (colorRow("Glow colour", "##glowcol", b.glowColor)) editedAny = true;
-                const struct { const char* name; unsigned c; } kinds[] = {{"Tritium green", 0x46FF6EFF}, {"Yellow-green", 0xC8FF3CFF}, {"Orange", 0xFF8C28FF}, {"Ice blue", 0x5AC8FFFF}, {"Red", 0xFF3C3CFF}};
-                for (int i = 0; i < 5; i++) {
-                    if (i) ImGui::SameLine(0, 2 * S());
-                    ImVec4 cv{((kinds[i].c >> 24) & 255) / 255.f, ((kinds[i].c >> 16) & 255) / 255.f, ((kinds[i].c >> 8) & 255) / 255.f, 1};
-                    if (ImGui::ColorButton(TextFormat("%s##gk%d", kinds[i].name, i), cv, 0, {18 * S(), 18 * S()})) { b.glowColor = kinds[i].c; editedAny = true; }
-                }
-                float lt = (float)(b.glowLight * 100);
-                prop("Light it gives", "How much it lights what's round it in the dark. 0: it only glows itself.");
-                ImGui::SetNextItemWidth(-1);
-                if (ImGui::SliderFloat("##glowlight", &lt, 0, 100, "%.0f%%")) { b.glowLight = lt / 100.0; editedAny = true; }
-                ImGui::Unindent(8 * S());
-            }
             if (!D.energy.on) {   // (an energy weapon needs no fire control)
             // the fire control group: the built-in trigger, sear and hammer or striker live in this part (new guns need
             // one, or drawn fire control), and its selector's positions
             if (b.fcg) {
                 auto& br = D.breech;
-                if (!br.on) muted("Set up the Firing panel (the breech and chamber) for it to fire.");
+                if (!br.on) muted("Set up the Operation tab (the breech and chamber) for it to fire.");
                 prop("Selector", "The positions the selector goes through (the selector key turns it). None ticked: it always fires as below.");
                 static const char* modes[][2] = {{"safe", "Safe"}, {"semi", "Semi"}, {"burst", "Burst"}, {"auto", "Auto"}};
                 float x0 = ImGui::GetCursorPosX(), colW = 90 * CFG.uiScale;
@@ -1523,113 +1665,11 @@ static void inspectPart(BodyDef& b) {
             if (b.rollOn) muted("This part turns on the bore: on the bench it still collides as a plain flat part for now.");
         }
         }   // (all)  (Z across: Size and place)
-        {   // what it's made of: its weight, how it slides on other parts, (career) its cost
+        {   // (0.10.9) its colour, material, finish and wear are in the Look tab
             const MaterialInfo& mt = materialOf(b.material);
-            prop("Material", "What the part is made of. It sets how heavy the part is (and so how the gun kicks and how fast its parts move),\nhow it slides against other parts, and what it costs to make in career mode.");
-            if (ImGui::BeginCombo("##material", mt.name)) {
-                for (auto& m : materials()) {
-                    if (m.space && !D.energy.on && &m != &mt) continue;   // (space-age materials: for energy weapons)
-                    if (ImGui::Selectable(m.name, &m == &mt)) {
-                        b.material = std::string(m.id) == "steel" ? "" : m.id; editedAny = true;
-                        std::string id = m.id;
-                        if ((id == "glass" || id == "clear") && b.opacity > 0.99) { b.opacity = id == "glass" ? 0.25 : 0.4; b.color = m.color; b.texture.clear(); }   // (clear things look clear)
-                    }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%.2f g/cm3, %s against steel.", m.tip, m.density,
-                                                                m.friction > 1.5 ? "grips" : m.friction > 1.05 ? "rubs a little harder" : m.friction < 0.95 ? "slides easily" : "slides as steel does");
-                }
-                ImGui::Separator();   // (0.10.1: these were two loose buttons under it)
-                if (ImGui::Selectable(TextFormat("Paint it as %s looks", mt.name))) { b.color = mt.color; b.texture.clear(); editedAny = true; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its usual colour (takes off a picture on it).");
-                auto wp = weldedWith(A.design, A.sel.idx);
-                if (wp.size() > 1 && ImGui::Selectable(TextFormat("Make the whole piece %s (%d parts)", mt.name, (int)wp.size()))) {
-                    for (int k : wp) A.design.bodies[k].material = b.material;
-                    editedAny = true;
-                    toast(std::string("The whole piece is ") + mt.name + " now (" + std::to_string(wp.size()) + " parts).");
-                }
-                ImGui::EndCombo();
-            }
-            if (all) {   // how solid it looks: see-through parts (glass, a clear magazine) show what's behind and inside them
-                float pct = (float)(b.opacity * 100);
-                prop("Opacity", "How solid it looks. Lower it for glass, a see-through magazine, a window: what's behind and inside shows through.\nLooks only: it doesn't change how it moves or collides.");
-                ImGui::SetNextItemWidth(-1);
-                if (ImGui::SliderFloat("##opacity", &pct, 5, 100, "%.0f%%")) { b.opacity = std::clamp(pct / 100.0, 0.05, 1.0); editedAny = true; }
-            }
-            if (all) {   // smooth shading: gently angled faces lit as one smooth surface (curves, a turned barrel, a sculpted grip)
-                bool on = b.shade > 0;
-                if (pCheck("Smooth shading", on, "Lights the part as a smooth surface where its faces meet at a gentle angle,\nso curves and 3D-shaped parts look round instead of faceted. Corners sharper than\nthe angle below stay crisp. Looks only.")) { b.shade = on ? 40 : 0; editedAny = true; }
-                if (b.shade > 0) {
-                    float ang = (float)b.shade;
-                    prop("Corners sharper than", "Faces meeting at more than this angle keep a crisp edge between them.");
-                    ImGui::SetNextItemWidth(-1);
-                    if (ImGui::SliderFloat("##shadeang", &ang, 5, 90, "%.0f\xc2\xb0")) { b.shade = ang; editedAny = true; }
-                }
-                auto piece2 = weldedWith(A.design, A.sel.idx);
-                if (ImGui::SmallButton(on ? "Whole piece##shp" : "Smooth the whole piece##shp")) { for (int k : piece2) A.design.bodies[k].shade = b.shade > 0 ? b.shade : 40; editedAny = true; }
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Every part##sha")) { double v = b.shade > 0 ? b.shade : 40; for (auto& q : A.design.bodies) q.shade = v; editedAny = true; }
-                if (tipHover()) ImGui::SetTooltip("Smooth shading on every part of the gun, at this angle");
-            }
-            auto piece = weldedWith(A.design, A.sel.idx);
-            {   // its surface: a finish picture (wood grains, brushed metal, stippling...) tinted by its colour
-                // (0.10.1) one row: the finish's name opens the swatches (they took half the panel)
-                prop("Finish", "A picture laid over the part: a wood grain, brushed metal, stippling, or your own picture.\nThe part's colour tints it (the grey grains take the colour you pick).");
-                std::string wasTex = b.texture;
-                Color pc = hexColor(b.color);
-                {
-                    std::string nm = b.texture.empty() ? std::string("Plain colour") : textureName(b.texture);
-                    if (ImGui::Button((nm + "  " ICON_FA_CARET_DOWN "##finbtn").c_str(), {-1, 0})) ImGui::OpenPopup("##finishpop");
-                    if (tipHover()) ImGui::SetTooltip("Pick a finish: wood grains, brushed metal, stippling, or your own picture.");
-                }
-                tutAnchor("part:surface");
-                bool picked = false;
-                ImGui::SetNextWindowSize({360 * S(), 0});
-                if (ImGui::BeginPopup("##finishpop")) {
-                    int wk = wearKind(b.material);   // (the tab to open on: what it's made of)
-                    const char* grp = wk <= 2 ? "Metal" : wk == 3 ? "Wood" : b.material == "rubber" ? "Rubber" : "Polymer";
-                    picked = finishTiles(b.texture, IM_COL32(pc.r, pc.g, pc.b, 255), grp);
-                    if (picked) ImGui::CloseCurrentPopup();
-                    ImGui::EndPopup();
-                }
-                if (picked) {
-                    editedAny = true;
-                    for (auto& bt : builtinTextures()) if (bt.file == b.texture && bt.file != wasTex) {
-                        b.texScale = bt.scale;
-                        bool own = bt.file == "builtin:stained_wood" || bt.file == "builtin:black_polymer" || bt.file == "builtin:blued_steel";
-                        if (own) { b.color = "#ffffff"; toast("The part's colour is set to white so the finish shows true. Pick a colour to tint it."); }
-                        else if (b.color == "#ffffff") b.color = mt.color;   // (a grey grain on a white part: the material's own colour)
-                    }
-                }
-                if (!b.texture.empty()) { pNumU("Picture size", b.texScale, 5, Q::Length, -1, "How big one copy of the picture is before it repeats."); b.texScale = std::clamp(b.texScale, 1.0, 5000.0); }
-            }
-            {   // (0.9.30) rust and grime: a neglected gun, a customer's gun in for cleaning, or just a style
-                static const char* HOW[6] = {"Steel rusts: brown blotches, pits, scratches through to bare metal. Rust also makes it grip harder.",
-                                             "Copper and its alloys darken and go green. A little grippier.",
-                                             "Aluminum and titanium go dull with a white bloom, and scratch.",
-                                             "Wood gets scratched, dented, pitted and split along the grain.",
-                                             "Plastics fade, scratch white, pit and craze with cracks.",
-                                             "Glass gets grimy and scratched."};
-                float pct = (float)(b.wear * 100);
-                prop("Rust and grime");
-                if (ImGui::SliderFloat("##wear", &pct, 0, 100, pct < 0.5f ? "Clean" : "%.0f%%")) { b.wear = std::clamp(std::round(pct / 5) * 0.05, 0.0, 1.0); editedAny = true; }
-                if (tipHover()) ImGui::SetTooltip("How worn and dirty the part is: 0 is clean, 100 the worst.\n%s\nCleaning a gun takes it back to 0.", HOW[wearKind(b.material)]);
-                bool anyWorn = false;
-                for (auto& q : A.design.bodies) anyWorn |= q.wear > 0;
-                if (anyWorn) {
-                if (piece.size() > 1) {
-                    if (ImGui::SmallButton("Whole piece##wrp")) { for (int k : piece) A.design.bodies[k].wear = b.wear; editedAny = true; }
-                    ImGui::SameLine();
-                }
-                if (ImGui::SmallButton("Whole gun##wrg")) { for (auto& q : A.design.bodies) q.wear = b.wear; editedAny = true; }
-                if (tipHover()) ImGui::SetTooltip("Every part of the gun as worn as this one");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Clean the gun##wrc")) {
-                    int n = 0;
-                    for (auto& q : A.design.bodies) if (q.wear > 0) { q.wear = 0; n++; }
-                    if (n) { editedAny = true; toast("Cleaned: " + std::to_string(n) + " parts like new."); }
-                }
-                if (tipHover()) ImGui::SetTooltip("Take the rust and grime off every part");
-                }
-            }
+            prop("Material", "What it's made of (it sets the part's weight and how it slides). Colour, finish and wear: the Look tab.");
+            if (ImGui::Button((std::string(mt.name) + "   " ICON_FA_PAINTBRUSH "  Look tab").c_str(), {-1, 0})) gPanelTab = 6;
+            if (tipHover()) ImGui::SetTooltip("Open the Look tab: colour, material, finish, rust and grime, see-through, smooth shading and glow.");
         }
         if (all && !b.fixed) {
             double autoMass;
@@ -1648,6 +1688,8 @@ static void inspectPart(BodyDef& b) {
             if (b.mass <= 0) muted("Worked out from the shape: %s.", fmtQ(Q::PartMass, autoMass).c_str());
         }
         // (where it is: Size and place, at the top)
+        ImGui::Dummy({0, 4 * S()});
+        ImGui::SeparatorText("Copy and keep");
         {   // copy, and keep for other guns
             float w2c = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
             if (ImGui::Button("Copy (Ctrl+C)", {w2c, 0})) copySelection();
@@ -1673,7 +1715,7 @@ static void inspectPart(BodyDef& b) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextColored(colAccent(), "%s", ICON_FA_LEFT_RIGHT);
             ImGui::SameLine();
-            ImGui::TextWrapped("Mirrored with %s%s", D.bodies[partner].name.c_str(), b.mirrorKind == "line" ? "" : " (the other side)");
+            ImGui::TextWrapped("Mirrored with %s%s", D.bodies[partner].name.c_str(), mirrorPlaneText(b).c_str());
             if (tipHover()) ImGui::SetTooltip("Change either one and the other follows: shape, cuts, depth, thickness, tilt and look.\nHow each moves and what it's joined to stay its own.");
             float w2m = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
             if (ImGui::Button("Select the other", {w2m, 0})) { A.sel = {1, partner, -1}; A.selVs.clear(); A.selCarve = -1; return; }
@@ -1684,21 +1726,10 @@ static void inspectPart(BodyDef& b) {
                 return;
             }
             if (tipHover()) ImGui::SetTooltip("Stops the mirroring, so each side can be shaped on its own.");
-        } else if (tutAnchorAfter(ImGui::Button("Copy to the other side", {-1, 0}), "part:otherside")) {
-            std::string tag = "m-" + uid();
-            b.mirror = tag; b.mirrorKind = "depth";
-            BodyDef cpy = mirrorImage(b);
-            cpy.id = uid(); cpy.name += " (other side)"; cpy.magazine = false; cpy.weld.clear(); cpy.ghost = false;
-            D.bodies.push_back(cpy);
-            A.sel = {1, (int)D.bodies.size() - 1, -1};
-            commit();
-            toast("Made the matching part on the other side. It's a live mirror: change either one and the other follows.");
-            return;
-        }
-        if (partner < 0 && tipHover()) ImGui::SetTooltip("Makes the matching part on the far side of the gun (side walls, rails, grip panels),\nkept as a live mirror: change either one and the other follows.");
+        } else if (mirrorSection(b)) return;   // (0.10.9) over any of the three axes, at a plane you set
         if (all && combineSection(b)) return;   // parts went away: this frame's references are stale
         ImGui::Dummy({0, 2 * S()});
-        if (A.tutLesson < 0 && ImGui::Button(CFG.panelAll ? ICON_FA_MINUS "  Fewer settings" : ICON_FA_SLIDERS "  Every setting (look, round, mass, hollow, shape...)", {-1, 0})) { CFG.panelAll = !CFG.panelAll; saveSettings(); }
+        if (A.tutLesson < 0 && ImGui::Button(CFG.panelAll ? ICON_FA_MINUS "  Fewer settings" : ICON_FA_SLIDERS "  Every setting (round, mass, hollow, shape...)", {-1, 0})) { CFG.panelAll = !CFG.panelAll; saveSettings(); }
         if (tipHover()) ImGui::SetTooltip(CFG.panelAll ? "Show only the everyday settings. The rest stay as they are." : "Show every setting for this part: see-through, solid, thickness, round,\nposition, turning, mass, hollow, shape, surface, motion, control...");
     }
 
@@ -2105,7 +2136,7 @@ static void inspectPart(BodyDef& b) {
 
     if (b.magazine) {   // (its settings are in the Magazine tab)
         muted(b.magFixed ? "A built-in magazine." : "A removable magazine.");
-        if (ImGui::Button(ICON_FA_BOX_ARCHIVE "  Edit it in the Magazine tab", {-1, 0})) gPanelTab = 4;
+        if (ImGui::Button(ICON_FA_BOX_ARCHIVE "  Edit it in the Operation tab", {-1, 0})) gPanelTab = 4;
     }
 
     if (all && section("Advanced", false)) {
@@ -2380,6 +2411,7 @@ static void outlineTab() {
         return a.find(f) != std::string::npos;
     };
     ImGui::BeginChild("##outline", {0, 0});
+    if (section("Mirror planes", !D.mirrorPlanes.empty())) planesEditor();   // (0.10.9)
     if (section("Parts", true)) {
         for (size_t i = 0; i < D.bodies.size(); i++) {
             auto& b = D.bodies[i];
@@ -2694,6 +2726,8 @@ static void attachmentTab() {
     }
 }
 
+static void magazineTab();
+static void feedHelpRow();
 static void firingTab() {
     auto& D = A.design;
     auto& br = D.breech;
@@ -2877,13 +2911,16 @@ static void firingTab() {
         prop("Feeds from");
         if (ImGui::Combo("##feed", &fm, "Magazine\0Built-in counter (simple)\0Loaded by hand\0")) { br.feedMode = modes[fm]; editedAny = true; }
         tutAnchor("firing:feeding");
-        if (fm == 0) {
-            int nMag = 0, k = 0;
-            for (auto& q : D.bodies) if (q.magazine) nMag++;
-            for (auto& q : D.bodies) if (wellless(q)) welllessFix(q, 7400 + k++);
-            if (nMag == 0 && !hasWell) warn("No magazine yet: select a part and make it a magazine (the Magazine tab), Removable or Built in.");
+        if (fm == 0) {   // (0.10.9, the owner's friend: "Magazine and Feeding should be merged") the magazine itself, here
+            (void)hasWell;
+            ImGui::Dummy({0, 2 * S()});
+            ImGui::SeparatorText("Magazine");
+            magazineTab();
         }
         if (fm == 1) { prop("Rounds"); ImGui::DragInt("##rounds", &br.rounds, 0.2f, 0, 1000); markEdit(); }
+        if (fm == 2) muted("Loaded by hand: R puts a round straight into the open chamber, and the test works the action for each shot.");
+    }
+    if (section("Rounds and cases", true)) {
         pCheck("Physical rounds", br.physicalFeed, "Every round and case is a real part: the magazine lips, feed ramp, chamber,\nextractor, ejector and port you draw decide whether it feeds and ejects.");
         tutAnchor("firing:physical");
         if (!br.physicalFeed) pNumU("Feeds when open", br.feed, 1, Q::Length);
@@ -2894,7 +2931,10 @@ static void firingTab() {
                               "Automatic: the edge away from the magazine (the top, unless the magazine is on top).");
             if (ImGui::Combo("##extr", &ex, "Automatic\0Top\0Bottom\0")) { br.extractor = ex == 1 ? "top" : ex == 2 ? "bottom" : "auto"; editedAny = true; }
         }
+        feedHelpRow();
         pCheck("Starts loaded", br.loaded, "Begin each test with a round in the chamber.");
+    }
+    if (section("Bolt catch", br.holdOpen)) {
         pCheck("Holds open when empty", br.holdOpen, "A built-in bolt catch: once the magazine is empty, the bolt or slide is caught open on its way back.\n"
                                                     "Let it go with the slide release, by pulling it back a little and letting go, or (if ticked below) by a loaded magazine going in.\n"
                                                     "Or draw your own catch: a part pressed by \"The empty magazine's follower\" (Controls).");
@@ -2916,6 +2956,8 @@ static void firingTab() {
             pCheck("A loaded magazine lets it go", br.holdReleaseMag, "Seating a magazine with rounds in it sends the bolt home (an auto-forward catch).");
             muted(TextFormat("Slide release: %s on the bench and the range.", keyName(keyOf(Act::SlideRelease))));
         }
+    }
+    if (section("Revolving cylinder", br.cylinder.on)) {
         pCheck("Revolving cylinder", br.cylinder.on, "The chamber part is a cylinder holding several rounds round its long middle line (draw it as a Round part).\n"
                                                      "It turns one chamber at a time, bringing the next round in line with the barrel.\n"
                                                      "Only the chamber in line fires; the others wait out of the side view (they don't collide).\n"
@@ -3406,8 +3448,6 @@ void layerStrip() {
 static void feedHelpRow() {
     auto& br = A.design.breech;
     if (!br.on) return;
-    ImGui::Dummy({0, 6 * S()});
-    ImGui::SeparatorText("Feeding");
     int mode = br.feedHelp >= 0.99 ? 0 : br.feedHelp <= 0.01 ? 2 : 1;
     prop("Help into the chamber", "Full: each round is steered into the chamber as if the feed ramp and the chamber's mouth were\n"
                                   "always just right: its nose aimed at the mouth, its bouncing about damped. It still has to be\n"
@@ -3453,7 +3493,7 @@ static void magazineTab() {
         if (ImGui::SmallButton("Select it")) { A.sel = {1, pick, -1}; gPickedInOutline = true; }
     }
     magazineEditor(b);
-    feedHelpRow();
+    if (D.attach.on) feedHelpRow();   // (an attachment magazine has no Operation tab)
     if (!D.attach.on && fit::gunMagazine(D) >= 0) {   // (0.10.6) a longer one, fitted as an attachment from the bench or a crate
         heading("Extended magazine");
         static int extra = 10;
@@ -3869,6 +3909,162 @@ static void layersTab() {
     }
 }
 
+// ---------------------------------------------------------------- the Look tab (0.10.9)
+// (the owner's friend, a 3D modeller: "texturing and material should be subdivided, it's too dense; they should be
+// their own tab") the selected part's colour, material, finish, wear, surface and glow, each in its own section
+static void lookTab() {
+    auto& D = A.design;
+    if (!(A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size())) {
+        ImGui::Dummy({0, 8 * S()});
+        ImGui::PushFont(gFontBold, 16.0f); ImGui::TextUnformatted("Nothing selected"); ImGui::PopFont();
+        muted("Click a part to choose its colour, material, finish, wear and glow.");
+        bool anyWorn = false;
+        for (auto& q : D.bodies) anyWorn |= q.wear > 0;
+        if (section("The whole gun", true)) {
+            if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES "  Smooth shading on every part", {-1, 0})) { for (auto& q : D.bodies) if (q.shade <= 0) q.shade = 40; editedAny = true; }
+            ImGui::BeginDisabled(!anyWorn);
+            if (ImGui::Button(ICON_FA_SOAP "  Clean the gun (no rust or grime)", {-1, 0})) { for (auto& q : D.bodies) q.wear = 0; editedAny = true; toast("Cleaned: every part like new."); }
+            ImGui::EndDisabled();
+        }
+        return;
+    }
+    BodyDef& b = D.bodies[A.sel.idx];
+    auto piece = weldedWith(D, A.sel.idx);
+    const MaterialInfo& mt = materialOf(b.material);
+    ImGui::Dummy({0, 2 * S()});
+    ImGui::PushFont(gFontBold, 16.0f); ImGui::TextUnformatted((b.name.empty() ? std::string("This part") : b.name).c_str()); ImGui::PopFont();
+    if (piece.size() > 1) muted("One of a welded piece of %d parts: the buttons marked Whole piece do them all.", (int)piece.size());
+
+    if (section("Colour", true)) {
+        Color c = hexColor(b.color);
+        float col[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
+        prop("Colour", "The part's paint. A finish picture is tinted by it.");
+        if (ImGui::ColorEdit3("##lookcol", col, ImGuiColorEditFlags_NoInputs)) { b.color = colorHex(col); editedAny = true; }
+        ImGui::SameLine();
+        if (ImGui::Button(TextFormat("As %s looks##usual", mt.name), {-1, 0})) { b.color = mt.color; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip("Its material's usual colour.");
+        if (piece.size() > 1 && ImGui::Button("Paint the whole piece this colour", {-1, 0})) { for (int k : piece) D.bodies[k].color = b.color; editedAny = true; }
+    }
+
+    if (section("Material", true)) {
+        prop("Made of", "What the part is made of. It sets how heavy the part is (and so how the gun kicks and how fast its parts move),\nhow it slides against other parts, and what it costs to make in career mode.");
+        if (ImGui::BeginCombo("##material", mt.name)) {
+            for (auto& m : materials()) {
+                if (m.space && !D.energy.on && &m != &mt) continue;   // (space-age materials: for energy weapons)
+                if (ImGui::Selectable(m.name, &m == &mt)) {
+                    b.material = std::string(m.id) == "steel" ? "" : m.id; editedAny = true;
+                    std::string id = m.id;
+                    if ((id == "glass" || id == "clear") && b.opacity > 0.99) { b.opacity = id == "glass" ? 0.25 : 0.4; b.color = m.color; b.texture.clear(); }   // (clear things look clear)
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%.2f g/cm3, %s against steel.", m.tip, m.density,
+                                                            m.friction > 1.5 ? "grips" : m.friction > 1.05 ? "rubs a little harder" : m.friction < 0.95 ? "slides easily" : "slides as steel does");
+            }
+            ImGui::EndCombo();
+        }
+        muted("%.2f g/cm3, %s against steel.", mt.density, mt.friction > 1.5 ? "grips" : mt.friction > 1.05 ? "rubs a little harder" : mt.friction < 0.95 ? "slides easily" : "slides as steel does");
+        if (piece.size() > 1 && ImGui::Button(TextFormat("Make the whole piece %s (%d parts)", mt.name, (int)piece.size()), {-1, 0})) {
+            for (int k : piece) D.bodies[k].material = b.material;
+            editedAny = true;
+            toast(std::string("The whole piece is ") + mt.name + " now.");
+        }
+    }
+
+    if (section("Finish", true)) {   // a picture laid over it (wood grains, brushed metal, stippling...), tinted by its colour
+        tutAnchor("part:surface");
+        std::string wasTex = b.texture;
+        Color pc = hexColor(b.color);
+        int wk = wearKind(b.material);   // (the group to open on: what it's made of)
+        const char* grp = wk <= 2 ? "Metal" : wk == 3 ? "Wood" : b.material == "rubber" ? "Rubber" : "Polymer";
+        bool picked = finishTiles(b.texture, IM_COL32(pc.r, pc.g, pc.b, 255), grp);
+        if (picked) {
+            editedAny = true;
+            for (auto& bt : builtinTextures()) if (bt.file == b.texture && bt.file != wasTex) {
+                b.texScale = bt.scale;
+                bool own = bt.file == "builtin:stained_wood" || bt.file == "builtin:black_polymer" || bt.file == "builtin:blued_steel";
+                if (own) { b.color = "#ffffff"; toast("The part's colour is set to white so the finish shows true. Pick a colour to tint it."); }
+                else if (b.color == "#ffffff") b.color = mt.color;   // (a grey grain on a white part: the material's own colour)
+            }
+        }
+        if (!b.texture.empty()) {
+            pNumU("Picture size", b.texScale, 5, Q::Length, -1, "How big one copy of the picture is before it repeats.");
+            b.texScale = std::clamp(b.texScale, 1.0, 5000.0);
+            float r = (float)(b.bump * 100);
+            prop("Relief", "How deep the finish's grain, stippling or machining looks: the light catches its ridges and hollows.\n0: flat, like a printed picture. Looks only.");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::SliderFloat("##bump", &r, 0, 100, r < 0.5f ? "Flat" : "%.0f%%")) { b.bump = std::clamp(r / 100.0, 0.0, 1.0); editedAny = true; }
+            if (piece.size() > 1 && ImGui::Button("The whole piece this finish", {-1, 0})) {
+                for (int k : piece) { auto& q = D.bodies[k]; q.texture = b.texture; q.texScale = b.texScale; q.bump = b.bump; }
+                editedAny = true;
+            }
+        }
+    }
+
+    if (section("Rust and grime", b.wear > 0)) {   // (0.9.30) a neglected gun, a customer's gun in for cleaning, or just a style
+        static const char* HOW[6] = {"Steel rusts: brown blotches, pits, scratches through to bare metal. Rust also makes it grip harder.",
+                                     "Copper and its alloys darken and go green. A little grippier.",
+                                     "Aluminum and titanium go dull with a white bloom, and scratch.",
+                                     "Wood gets scratched, dented, pitted and split along the grain.",
+                                     "Plastics fade, scratch white, pit and craze with cracks.",
+                                     "Glass gets grimy and scratched."};
+        float pct = (float)(b.wear * 100);
+        prop("How worn");
+        if (ImGui::SliderFloat("##wear", &pct, 0, 100, pct < 0.5f ? "Clean" : "%.0f%%")) { b.wear = std::clamp(std::round(pct / 5) * 0.05, 0.0, 1.0); editedAny = true; }
+        muted("%s", HOW[wearKind(b.material)]);
+        float w3 = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3;
+        ImGui::BeginDisabled(piece.size() < 2);
+        if (ImGui::Button("Whole piece##wrp", {w3, 0})) { for (int k : piece) D.bodies[k].wear = b.wear; editedAny = true; }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Whole gun##wrg", {w3, 0})) { for (auto& q : D.bodies) q.wear = b.wear; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip("Every part of the gun as worn as this one");
+        ImGui::SameLine();
+        if (ImGui::Button("Clean gun##wrc", {w3, 0})) {
+            int n = 0;
+            for (auto& q : D.bodies) if (q.wear > 0) { q.wear = 0; n++; }
+            if (n) { editedAny = true; toast("Cleaned: " + std::to_string(n) + " parts like new."); }
+        }
+        if (tipHover()) ImGui::SetTooltip("Take the rust and grime off every part");
+    }
+
+    if (section("Surface", b.opacity < 1 || b.shade > 0)) {
+        float pct = (float)(b.opacity * 100);
+        prop("Opacity", "How solid it looks. Lower it for glass, a see-through magazine, a window: what's behind and inside shows through.\nLooks only: it doesn't change how it moves or collides.");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderFloat("##opacity", &pct, 5, 100, "%.0f%%")) { b.opacity = std::clamp(pct / 100.0, 0.05, 1.0); editedAny = true; }
+        bool on = b.shade > 0;
+        if (pCheck("Smooth shading", on, "Lights the part as a smooth surface where its faces meet at a gentle angle,\nso curves and 3D-shaped parts look round instead of faceted. Corners sharper than\nthe angle below stay crisp. Looks only.")) { b.shade = on ? 40 : 0; editedAny = true; }
+        if (b.shade > 0) {
+            float ang = (float)b.shade;
+            prop("Corners sharper than", "Faces meeting at more than this angle keep a crisp edge between them.");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::SliderFloat("##shadeang", &ang, 5, 90, "%.0f\xc2\xb0")) { b.shade = ang; editedAny = true; }
+        }
+        float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        if (ImGui::Button("Smooth the whole piece##shp", {w2, 0})) { for (int k : piece) D.bodies[k].shade = b.shade > 0 ? b.shade : 40; editedAny = true; }
+        ImGui::SameLine();
+        if (ImGui::Button("Smooth every part##sha", {w2, 0})) { double v = b.shade > 0 ? b.shade : 40; for (auto& q : D.bodies) q.shade = v; editedAny = true; }
+    }
+
+    if (!b.magazine && section("Glow", b.glows)) {
+        pCheck("It glows", b.glows, "Tritium, glow paint: it shines by itself in its own colour, day or night: tritium sight dots, glow paint, lit strips.\n"
+                                    "It also casts a little light round it in the dark (on the range).");
+        if (b.glows) {
+                    if (colorRow("Glow colour", "##glowcol", b.glowColor)) editedAny = true;
+                    const struct { const char* name; unsigned c; } kinds[] = {{"Tritium green", 0x46FF6EFF}, {"Yellow-green", 0xC8FF3CFF}, {"Orange", 0xFF8C28FF}, {"Ice blue", 0x5AC8FFFF}, {"Red", 0xFF3C3CFF}};
+                    for (int i = 0; i < 5; i++) {
+                        if (i) ImGui::SameLine(0, 2 * S());
+                        ImVec4 cv{((kinds[i].c >> 24) & 255) / 255.f, ((kinds[i].c >> 16) & 255) / 255.f, ((kinds[i].c >> 8) & 255) / 255.f, 1};
+                        if (ImGui::ColorButton(TextFormat("%s##gk%d", kinds[i].name, i), cv, 0, {18 * S(), 18 * S()})) { b.glowColor = kinds[i].c; editedAny = true; }
+                    }
+                    float lt = (float)(b.glowLight * 100);
+                    prop("Light it gives", "How much it lights what's round it in the dark. 0: it only glows itself.");
+                    ImGui::SetNextItemWidth(-1);
+                    if (ImGui::SliderFloat("##glowlight", &lt, 0, 100, "%.0f%%")) { b.glowLight = lt / 100.0; editedAny = true; }
+                    ImGui::Unindent(8 * S());
+        }
+    }
+}
+
 void buildPanel() {
     panelHeader();
     auto& D = A.design;
@@ -3881,10 +4077,16 @@ void buildPanel() {
     static bool envTab = false;
     if (!envTab) { envTab = true; if (std::getenv("GUNSMITH_TAB")) gPanelTab = std::atoi(std::getenv("GUNSMITH_TAB")); }  // (automated screenshots)
     auto tabFlag = [&](int i) { if (gPanelTab == i) { gPanelTab = -1; return (int)ImGuiTabItemFlags_SetSelected; } return 0; };
+    // (0.10.9, the owner's friend) tabs: Part (what it is, how it moves, size, mirror), Look (colour, material, finish,
+    // wear, glow), Operation (barrel, cartridge, feeding and the magazine, fire control, gas, sights), Bolt, Parts, Layers
+    const bool magAttach = D.attach.on && D.attach.job == "magazine";
+    if (gPanelTab == 4 && !magAttach && !D.attach.on && !D.energy.on) gPanelTab = 2;   // (the magazine is in Operation now)
+    static int curTab = 0;
     if (ImGui::BeginTabBar("##designtabs", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
-        bool inspOpen = ImGui::BeginTabItem("Part###Inspect", nullptr, (newSel ? ImGuiTabItemFlags_SetSelected : 0) | tabFlag(0));
+        bool inspOpen = ImGui::BeginTabItem("Part###Inspect", nullptr, (newSel && curTab != 6 ? ImGuiTabItemFlags_SetSelected : 0) | tabFlag(0));
         tutAnchor("tab:Inspect");
         if (inspOpen) {
+            curTab = 0;
             ImGui::BeginChild("##inspect", {0, 0});
             if (A.tool == Tool::Carve) carveToolPanel();
             if (A.tool == Tool::Engrave) engraveToolPanel();
@@ -3896,7 +4098,7 @@ void buildPanel() {
             else {
                 ImGui::Dummy({0, 8 * S()});
                 ImGui::TextUnformatted("Nothing selected");
-                muted("Click a part or a joint in the view, or pick one from the Outline.");
+                muted("Click a part or a joint in the view, or pick one from the Parts tab.");
                 ImGui::Dummy({0, 8 * S()});
                 ImGui::PushFont(gFontBold, 15.0f); ImGui::TextUnformatted("Where it's held"); ImGui::PopFont();
                 heldSummary();
@@ -3904,21 +4106,26 @@ void buildPanel() {
             ImGui::EndChild();
             ImGui::EndTabItem();
         }
-        bool outOpen = ImGui::BeginTabItem("Parts###Outline", nullptr, tabFlag(1)); tutAnchor("tab:Outline");
-        if (outOpen) { outlineTab(); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-        if ((!D.attach.on || D.attach.job == "magazine") && !D.energy.on && ImGui::BeginTabItem("Mag###Magazine", nullptr, tabFlag(4))) { ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
-        if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Look###Look", nullptr, tabFlag(6))) {
+            curTab = 6;
+            tutAnchor("tab:Look");
+            ImGui::BeginChild("##look", {0, 0}); lookTab(); ImGui::EndChild(); ImGui::EndTabItem();
+        } else tutAnchor("tab:Look");
         if (D.energy.on) {   // an energy weapon: how it shoots, instead of a firing system
             bool enOpen = ImGui::BeginTabItem("Energy", nullptr, tabFlag(2));
-            if (enOpen) { ImGui::BeginChild("##energy", {0, 0}); energyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (enOpen) { curTab = 2; ImGui::BeginChild("##energy", {0, 0}); energyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         } else if (D.attach.on) {   // an attachment: what it is and how it mounts, instead of a firing system
             bool attOpen = ImGui::BeginTabItem("Attachment", nullptr, tabFlag(2));
-            if (attOpen) { ImGui::BeginChild("##attach", {0, 0}); attachmentTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (attOpen) { curTab = 2; ImGui::BeginChild("##attach", {0, 0}); attachmentTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (magAttach && ImGui::BeginTabItem("Mag###Magazine", nullptr, tabFlag(4))) { curTab = 4; ImGui::BeginChild("##magazine", {0, 0}); magazineTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         } else {
-            bool fireOpen = ImGui::BeginTabItem("Firing", nullptr, tabFlag(2)); tutAnchor("tab:Firing");
-            if (fireOpen) { ImGui::BeginChild("##firing", {0, 0}); firingTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            bool fireOpen = ImGui::BeginTabItem("Operation###Firing", nullptr, tabFlag(2)); tutAnchor("tab:Firing");
+            if (fireOpen) { curTab = 2; ImGui::BeginChild("##firing", {0, 0}); firingTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         }
+        if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { curTab = 5; ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        bool outOpen = ImGui::BeginTabItem("Parts###Outline", nullptr, tabFlag(1)); tutAnchor("tab:Outline");
+        if (outOpen) { curTab = 1; outlineTab(); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { curTab = 3; ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
     ImGui::PopItemWidth();

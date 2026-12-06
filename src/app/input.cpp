@@ -4,6 +4,7 @@
 #include "app/pieces.hpp"
 #include "app/pose.hpp"
 #include "app/app.hpp"
+#include "app/carvetool.hpp"
 #include "muzzle.hpp"
 #include "app/meshtool.hpp"
 #include "app/fitbench.hpp"
@@ -281,7 +282,8 @@ void handleKeys() {
         }
     }
     if (IsKeyPressed(KEY_ESCAPE)) {  // first cancel what you're doing, then the menu
-        if (A.tool != Tool::Select || A.drafting) { A.tool = Tool::Select; A.drafting = false; A.draft.clear(); A.draftHasF = false; }
+        if (carveBusy()) carveCancel();   // (a hole being sized or turned)
+        else if (A.tool != Tool::Select || A.drafting) { A.tool = Tool::Select; A.drafting = false; A.draft.clear(); A.draftHasF = false; }
         else A.showPause = true;
     }
     if (actPressed(Act::Finish)) {

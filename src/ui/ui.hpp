@@ -44,7 +44,8 @@ bool pNum(const char* label, double& v, double step, const char* fmt, const char
 bool pCheck(const char* label, bool& v, const char* tip = nullptr);
 bool pText(const char* label, std::string& s);
 bool pBody(const char* label, std::string& id, bool withWorld);
-bool section(const char* name, bool open);   // a quiet fold-away heading
+bool section(const char* name, bool open);   // a fold-away heading (a bar with an accent edge)
+bool tileButton(const char* icon, const char* label, float w, bool on = false);   // a big option tile (icon + name)
 void heading(const char* t);                 // a quiet fixed heading
 bool dangerButton(const char* label, ImVec2 size = {0, 0});
 void hintOverlay();
@@ -64,6 +65,8 @@ void introFrame(float dt);        // draws it (inside an ImGui frame)
 // toolbar.cpp
 void toolbar();
 void toolRail();
+void bottomDock();   // the editing and view buttons, bottom left of the view (0.10.9)
+float dockHeight(); // its height (0 when it isn't shown)
 void tutorialsWindow();   // the list of lessons
 void rangePicker();       // the firing range: which map and which gun
 void careerPicker();

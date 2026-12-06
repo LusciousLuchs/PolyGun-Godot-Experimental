@@ -23,10 +23,11 @@ struct Settings {
     std::string userDir;                 // where your files are kept ("": the default, Documents/OAB Foundry/Gunsmith/User on Windows)                // what F11 goes to from a window: 1 borderless, 2 fullscreen (the last one used)
     int mapUnit = 0;                     // the Level editor's lengths: 0 m, 1 cm, 2 ft (and inches), 3 in, 4 yd
     bool ao = true;                      // shading in corners and crevices (ambient occlusion; Settings > Display)
+    bool bumpy = true;                   // (0.10.9) finishes drawn with their relief (Settings > Display)
     bool shadows = true;                 // sun shadows on maps (Settings > Display)
     bool poseRings = true, poseArrows = true;
     bool panelAll = false;               // the designer's part panel: every setting (false: the everyday ones, the rest under More settings)
-    bool hoverHelp = true;               // the designer: what a click or drag will do, by the mouse after it rests a moment
+    bool hoverHelp = false;              // the designer: what a click or drag will do, by the mouse after it rests a moment (0.10.9: off unless asked for, saved as hoverHelp2)
     bool sizeLabels = true;              // (0.9.25) the designer: a selected part's Length/Height/Thick/Across labels (the toolbar's switch)
     bool editArrows = true;              // the designer, NPC editor and level editor: move arrows on picked corners and points (their toolbars' switch)
     bool editRings = true;               // the NPC editor and character maker: the picked bone's rotation rings (its toolbar's switch)   // Pose and animations: the rotation rings and move arrows on a picked point

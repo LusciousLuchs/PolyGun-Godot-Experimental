@@ -1282,6 +1282,10 @@ static const std::vector<Mesh>& attMeshes(const std::string& file, const Design&
 // A part with its picture, and with rust and grime (0.9.30) baked into one picture with its colour; c is the colour to draw
 // it in (its own, or brightened for a highlight)
 static void drawPartMesh(const Mesh& m, Matrix M, Color c, const BodyDef& b, float alpha = 1) {
+    // (0.10.9) bumpy finishes: the picture's light and dark drawn as a relief (Relief in the Look tab; worn parts' pits too)
+    bool pic = b.wear > 0.001 || !b.texture.empty();
+    if (pic && b.bump > 0.001 && CFG.bumpy) setBump((float)b.bump * 0.025f, 0.3f * (float)std::min(1.0, b.bump * 2));
+    struct Flat { bool on; ~Flat() { if (on) setBump(0, 0); } } flat{pic && b.bump > 0.001 && CFG.bumpy};
     if (b.wear > 0.001) {
         Color base = hexColor(b.color);
         float l0 = 0.3f * base.r + 0.59f * base.g + 0.11f * base.b + 1, l1 = 0.3f * c.r + 0.59f * c.g + 0.11f * c.b + 1;

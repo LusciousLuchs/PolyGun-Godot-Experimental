@@ -128,7 +128,7 @@ struct Step {
     const char* target = nullptr;  // widget(s) to point at, "a|b" for either
     const char* part = nullptr;    // part id to select and show
     const char* spring = nullptr;  // select the spring attached to this part instead
-    int tab = -1;                  // designer panel tab to open: 0 Inspect, 1 Outline, 2 Firing, 3 File
+    int tab = -1;                  // designer panel tab to open: 0 Part, 1 Parts, 2 Operation, 3 Layers, 5 Bolt, 6 Look
     int mode = -1;                 // switch to 0 the designer or 1 the bench when the step starts
     void (*helper)() = nullptr;    // "Do it for me": makes the step's part or setting, for anyone stuck
     bool sideView = false;         // switch to the side view when the step starts
@@ -361,7 +361,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Rounding", "Round corners rounds every corner; pick one corner to round just that one. Chamfer cuts corners off flat. Smoothness rounds the edges between the sides and the faces, good for grips.").check(rounded, "Round the corners or add smoothness").at("shape:round|shape:smooth").onTab(0),
         Step("The part's settings", "Thickness is how thick the part is. Z (offset) is where it sits across the gun: 0 is the middle, + is towards you. Fixed parts are the frame and never move. Solid parts bump into each other where they overlap; untick it for parts that are just for looks, like grip panels. Mass is how heavy it is. Every number can be typed: click it without dragging.").at("part:thickness|part:depth|part:fixed|part:solid"),
         Step("Round parts", "Tick Round to turn a part on a lathe: a rectangle becomes a round bar, and steps in its outline become shoulders. Sides turns it down to flats instead (8 is an octagon).").at("part:round").onTab(0),
-        Step("Finishes", "Under Finish (by Material), give a part a finish: a wood grain, brushed metal, stippling, blued steel, or a picture of your own.").check(finished, "Give a part a finish").at("part:surface").onTab(0),
+        Step("Finishes", "In the Look tab, under Finish, give a part a finish: a wood grain, brushed metal, stippling, blued steel, or a picture of your own.").check(finished, "Give a part a finish").at("part:surface").onTab(6),
         Step("Push and pull", "Pick Push/pull, second on the left rail, and turn the view so you see a part at an angle. Press on any of its faces (top, bottom, ends, front, back) and drag to push or pull it. Type a number while dragging, or just after, and press Enter to make it exact. Ctrl-drag pulls out a new piece.").check(facesPushed, "Push or pull a face").at("tool:Faces"),
         Step("Shaped in depth", "With Push/pull, the selected part's corners show on both faces: squares at the front, circles at the back. Drag one on its own to give the front and back different shapes, like a taper. From the top or the end it moves in the plane you're looking at.").check(shapedInDepth, "Drag a corner on one face only").at("tool:Faces"),
         Step("Knife", "The Knife cuts a part into two separate parts along a line you drag. Delete the offcut to cut a notch.").check(newPart, "Cut a part with the knife").at("tool:Knife"),
@@ -382,7 +382,7 @@ static const std::vector<Lesson>& lessons() {
         Step("The bolt", "Draw a block behind the barrel, touching its back end. Its bottom edge should sit just below the barrel's middle line, so the bottom of the round's rim peeks out underneath (the ejector will catch it there). The bolt holds the round in, and the shot pushes it back.").check(newMoving, "Draw the bolt").at("tool:Rectangle").doIt(helpBolt),
         Step("Make it heavy", "With the bolt selected, set Mass to 400 g. The gun doesn't lock, so only the bolt's weight holds the round in for the instant the bullet needs. A light bolt slams open and bounces.").check(heavyBolt, "Set the bolt's Mass to 400 g").at("part:mass").onTab(0).doIt(helpBolt),
         Step("Let it slide", "Pick Track, click the middle of the bolt, then click about 50 mm behind it. The bolt can now slide back that far.").check(newTrack, "Add a track for the bolt").at("tool:Track").doIt(helpTrack),
-        Step("Where the round sits", "In the Firing tab, add a firing system, then click the front face of the bolt, level with the middle of the barrel. That's where the back of the round sits.").check(faceSet, "Add a firing system and click the breech face").at("tab:Firing|firing:add").onTab(2).doIt(helpFace),
+        Step("Where the round sits", "In the Operation tab, add a firing system, then click the front face of the bolt, level with the middle of the barrel. That's where the back of the round sits.").check(faceSet, "Add a firing system and click the breech face").at("tab:Firing|firing:add").onTab(2).doIt(helpFace),
         Step("The muzzle", "Click Place muzzle, then click the front end of the barrel.").check(muzzleSet, "Place the muzzle").at("firing:muzzle").onTab(2).doIt(helpMuzzle),
         Step("The chamber", "Set Chamber to your barrel, so the round goes into the barrel and not the frame.").check(chamberSet, "Choose the barrel as the chamber").at("firing:chamber").onTab(2).doIt(helpChamber),
         Step("Loaded by hand", "Set Feeds from to Loaded by hand, and tick Physical rounds so the round and its empty case are real objects.").check(handFed, "Loaded by hand, physical rounds").at("firing:feeding|firing:physical").onTab(2).doIt(helpFeed),
@@ -393,14 +393,14 @@ static const std::vector<Lesson>& lessons() {
         Step("Fire again", "You built a working gun. Fire it again!\n\nIdeas for next time: a spring to close the bolt by itself (then you'll need a catch to hold it open while you load), a magazine, or a trigger you draw.").check(fired, "Fire").at("fire"),
     }},
     {"breech", "Barrel, breech and cartridge", "Where the round sits, and what it fires.", "blank", {
-        Step("The Firing tab", "Everything about the shot lives in the Firing tab.").at("tab:Firing").onTab(2),
+        Step("The Operation tab", "Everything about the shot lives in the Operation tab: barrel, cartridge, feeding and the magazine, fire control.").at("tab:Firing").onTab(2),
         Step("Breech face and muzzle", "The breech face is where the back of the round sits, and the muzzle is the end of the barrel; both show as red marks in the view once they're placed. These buttons move them.").at("firing:breechface").onTab(2),
         Step("Closed to fire", "The gun only fires when everything is closed up on a round, back where you drew it."),
         Step("Your own ammo", "Pick a round here, or click ... to design your own: the case, the bullet's shape, its weight and speed.").at("firing:cartridge").onTab(2),
     }},
     {"feeding", "Feeding and magazines", "How rounds get from the magazine into the chamber.", "blank", {
         Step("Ways to feed", "Most guns feed from a magazine. You can also load one round at a time by hand, or use a simple built-in counter that skips the physics of feeding.").at("firing:feeding").onTab(2),
-        Step("Any part can be a magazine", "Draw a part to hold the rounds, then open the Magazine tab and make it Removable (it slides into a well and you swap it) or Built in (part of the gun and loaded in place, like an internal box or a tube). Draw the path the rounds sit along, side by side or nose to tail.").at("tab:Magazine"),
+        Step("Any part can be a magazine", "Draw a part to hold the rounds, then open the Operation tab (Feeding) and make it Removable (it slides into a well and you swap it) or Built in (part of the gun and loaded in place, like an internal box or a tube). Draw the path the rounds sit along, side by side or nose to tail.").at("tab:Magazine"),
         Step("The magazine", "A magazine slides along its well (the green line) and clicks in. Fit to cartridge builds it around the round for you."),
         Step("Lips and spring", "The magazine's spring lifts each round up to the lips. If it's too weak, the breech comes back before the round is up, and the gun fails to feed."),
     }},
@@ -449,7 +449,7 @@ static const std::vector<Lesson>& lessons() {
         Step("A heavy bolt", "Draw the bolt behind the barrel, touching its back end, and untick Fixed. Make it heavy (Mass, about 450 g): the heavier it is, the longer it stays shut.").builds("blowback", "bolt", "Draw the bolt").at("part:mass"),
         Step("Let it slide", "Give the bolt a track to run back on (Track tool: click the bolt, then drag its way back, about 50 mm).").builds("blowback", "track", "Add a track").at("tool:Track"),
         Step("The recoil spring", "A spring from the bolt's back to the frame behind it, a little squeezed, pushes the bolt home and holds it there (Spring tool).").builds("blowback", "spring", "Add a spring").at("tool:Spring"),
-        Step("Breech, muzzle and fire control", "In the Firing tab put the breech face on the bolt's front and the muzzle at the barrel's end, pick the barrel as the chamber, and let the frame carry the built-in trigger (Fire control group).").builds("blowback", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Breech, muzzle and fire control", "In the Operation tab put the breech face on the bolt's front and the muzzle at the barrel's end, pick the barrel as the chamber, and let the frame carry the built-in trigger (Fire control group).").builds("blowback", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
         Step("Fire it", "On the test bench, press Space. The bolt blows back, the case flies, and it closes on the next round by itself.\\n\\nTry it lighter: it slams back harder. Too light and the case comes out while the pressure is still high.").check(fired, "Fire on the test bench").at("mode:test|fire"),
     }},
     {"act_shortrecoil", "Working actions: short recoil", "Barrel and slide recoil locked together for a few millimetres, then part.", "blank", {
@@ -458,7 +458,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Slide", "Draw the slide behind it, touching its back, and untick Fixed. Lighter than a blowback bolt: the lock does the holding now.").builds("shortrecoil", "bolt", "Draw the slide").at("part:mass"),
         Step("Slide track", "A track for the slide, about 50 mm back.").builds("shortrecoil", "track", "Add a track").at("tool:Track"),
         Step("Recoil spring", "A spring from the slide to the frame behind it.").builds("shortrecoil", "spring", "Add a spring").at("tool:Spring"),
-        Step("Firing tab", "Breech face on the slide's front, muzzle at the barrel's end, the barrel as the chamber, built-in fire control on the frame.").builds("shortrecoil", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Operation tab", "Breech face on the slide's front, muzzle at the barrel's end, the barrel as the chamber, built-in fire control on the frame.").builds("shortrecoil", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
         Step("Free the barrel", "Pick the barrel, untick Fixed, and give it a short track: 5 mm back. In its How it moves section, tick Turns on the bore.").builds("shortrecoil", "barrelmove", "Free the barrel"),
         Step("The cam", "Turned by a cam: the frame turns the barrel as it goes back. Still for the first 1.5 mm, then 20 degrees by 4.5 mm.").builds("shortrecoil", "cam", "Add the cam"),
         Step("The lugs", "Locks to the slide: the barrel's lugs hold the slide until the barrel has turned 15 degrees. Then the slide is free to run back on its own.").builds("shortrecoil", "lug", "Lock it to the slide"),
@@ -470,7 +470,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Bolt", "Draw the bolt behind it and untick Fixed.").builds("longrecoil", "bolt", "Draw the bolt"),
         Step("Bolt track", "A track for the bolt, about 60 mm back: the whole run.").builds("longrecoil", "track", "Add a track").at("tool:Track"),
         Step("Bolt spring", "A spring from the bolt to the frame behind it.").builds("longrecoil", "spring", "Add a spring").at("tool:Spring"),
-        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("longrecoil", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Operation tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("longrecoil", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
         Step("Free the barrel", "Untick Fixed on the barrel and give it its own track, nearly as long as the bolt's, and its own spring to bring it home.").builds("longrecoil", "barrelmove", "Free the barrel"),
         Step("A turning bolt", "The bolt turns on the bore, and its lugs hold it to the barrel until it has turned 40 degrees.").builds("longrecoil", "boltturn", "Make the bolt turn and lock"),
         Step("The cam", "A cam in the frame turns the bolt 60 degrees, but only in the last 10 mm of its run: right at the back it unlocks.").builds("longrecoil", "cam", "Add the cam"),
@@ -482,7 +482,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Barrel", "Draw a rifle-length barrel ahead of the frame.").builds("boltaction", "barrel", "Draw a barrel").at("tool:Rectangle"),
         Step("Bolt", "Draw the bolt behind it and untick Fixed.").builds("boltaction", "bolt", "Draw the bolt"),
         Step("Bolt track", "A track for the bolt, a little longer than the round.").builds("boltaction", "track", "Add a track").at("tool:Track"),
-        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control. Feeding: one round at a time by hand.").builds("boltaction", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Operation tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control. Feeding: one round at a time by hand.").builds("boltaction", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
         Step("Make it a turn bolt", "Tick Bolt on the bolt, then in the Bolt tab make it a turn bolt: it gets a handle, turns 90 degrees, and locks while it's down. The Bolt tab also sets its lugs and how far it turns.").builds("boltaction", "turnbolt", "Make it a turn bolt").at("tab:Bolt"),
         Step("Fire, work it, load it", "Fire on the bench. Then work it: drag the handle up and back (or press B), drop a round in (R), and push it home.").check(fired, "Fire on the test bench").at("mode:test|fire"),
     }},
@@ -492,7 +492,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Bolt", "Draw the bolt behind it, with a nose standing up over the barrel for the rod to push on, and untick Fixed.").builds("gas", "bolt", "Draw the bolt"),
         Step("Bolt track", "A track for the bolt, about 50 mm back.").builds("gas", "track", "Add a track").at("tool:Track"),
         Step("Recoil spring", "A spring from the bolt to the frame behind it.").builds("gas", "spring", "Add a spring").at("tool:Spring"),
-        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gas", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Operation tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gas", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
         Step("The operating rod", "Draw a short rod on top of the barrel, 2 mm ahead of the bolt's nose (that gap is free travel), on a track of its own with a light spring to bring it home. Make it the charging handle (Control: handle) so racking it works the gun.").builds("gas", "oprod", "Add the operating rod"),
         Step("The lock", "A Catch on the bolt that holds it shut, released by the rod moving 1.5 mm: the rod has to move before the bolt can.").builds("gas", "lock", "Add the lock"),
         Step("The gas port", "Firing > Gas: drill the port 45 mm up the bore, and pick the rod as the piston. Too small a port and it won't cycle; too big and it slams.").builds("gas", "port", "Drill the port").onTab(2).at("firing:gas"),
@@ -503,7 +503,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Barrel", "Draw a rifle-length barrel ahead of the frame.").builds("gasrotating", "barrel", "Draw a barrel").at("tool:Rectangle"),
         Step("Bolt head", "Draw the bolt behind it and untick Fixed.").builds("gasrotating", "bolt", "Draw the bolt"),
         Step("Bolt track", "A track for the bolt, a little longer than the round.").builds("gasrotating", "track", "Add a track").at("tool:Track"),
-        Step("Firing tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gasrotating", "breech", "Set up the Firing tab").onTab(2).at("tab:Firing"),
+        Step("Operation tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gasrotating", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
         Step("The carrier", "Tick Bolt on it, then in the Bolt tab make it a straight pull with a turning head. That draws a bolt body (the carrier) round the back of the bolt, with a cam slot that turns the head. Make the carrier heavier (about 280 g) and take its damping off: gas drives it now, not a hand.").builds("gasrotating", "straightpull", "Make the carrier").at("tab:Bolt"),
         Step("Recoil spring", "A spring from the carrier (not the head) to the frame behind it.").builds("gasrotating", "spring", "Add a spring").at("tool:Spring"),
         Step("The gas port", "Firing > Gas: a port far up the bore (180 mm), and the carrier as the piston.").builds("gasrotating", "port", "Drill the port").onTab(2).at("firing:gas"),
@@ -694,7 +694,7 @@ void tutorialPanel() {
 
     float s = CFG.uiScale, w = 400 * s;
     float x = mapLesson ? 10 * s : 92 * s;
-    ImGui::SetNextWindowPos({x, GetScreenHeight() - 84 * s}, ImGuiCond_Always, {0, 1});   // above the hint strip and messages
+    ImGui::SetNextWindowPos({x, GetScreenHeight() - 84 * s - (mapLesson ? 0 : dockHeight())}, ImGuiCond_Always, {0, 1});   // above the hint strip and messages
     ImGui::SetNextWindowSize({w, 0});
     ImGui::SetNextWindowBgAlpha(0.97f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * s);

@@ -648,6 +648,8 @@ void displayPage() {
     if (ImGui::Checkbox("##shadows", &CFG.shadows)) dirty = true;
     row("Shading in corners", "Corners, crevices and where parts meet are shaded, as a real room's light can't reach into them. Off: faster on slow computers.");
     if (ImGui::Checkbox("##ao", &CFG.ao)) dirty = true;
+    row("Bumpy finishes", "Wood grain, stippling, knurling and rust pits catch the light as real relief, not just a flat picture. Off: a little faster.");
+    if (ImGui::Checkbox("##bumpy", &CFG.bumpy)) dirty = true;
     row("Anti-aliasing", "Smooths edges. Takes effect the next time you start the game.");
     if (ImGui::Checkbox("##aa", &CFG.msaa)) dirty = true;
 #if defined(GUNSMITH_BGFX)

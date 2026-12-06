@@ -22,7 +22,53 @@
 #include <vector>
 #include <string>
 
+// Mirror planes (0.10.9): each shown plane as a see-through sheet round the gun, in its axis's colour (X red, Y green,
+// Z blue) with its coordinate, and the one the panel points at drawn bright even when hidden
+int gPlaneHotAxis = -1;
+double gPlaneHotAt = 0;
+static void drawMirrorPlanes() {
+    auto& D = A.design;
+    bool hot = gPlaneHotAxis >= 0;
+    if (D.mirrorPlanes.empty() && !hot) return;
+    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (auto& b : D.bodies) {
+        if (!partShown(D, b)) continue;
+        for (auto& p : outlineOf(b)) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+        z0 = std::min(z0, b.z - b.thick / 2); z1 = std::max(z1, b.z + b.thick / 2);
+    }
+    if (x0 > x1) { x0 = -50; x1 = 50; y0 = -30; y1 = 30; z0 = -10; z1 = 10; }
+    const double m = 15;
+    x0 -= m; x1 += m; y0 -= m; y1 += m; z0 -= m; z1 += m;
+    auto one = [&](int axis, double at, bool bright) {
+        Vector3 c[4];
+        auto P = [&](double x, double y, double z) { return W3({x, y}, (float)z * U); };
+        if (axis == 0) { c[0] = P(at, y0, z0); c[1] = P(at, y1, z0); c[2] = P(at, y1, z1); c[3] = P(at, y0, z1); }
+        else if (axis == 1) { c[0] = P(x0, at, z0); c[1] = P(x1, at, z0); c[2] = P(x1, at, z1); c[3] = P(x0, at, z1); }
+        else { c[0] = P(x0, y0, at); c[1] = P(x1, y0, at); c[2] = P(x1, y1, at); c[3] = P(x0, y1, at); }
+        Color col = axis == 0 ? Color{235, 80, 70, 255} : axis == 1 ? Color{90, 200, 90, 255} : Color{80, 140, 255, 255};
+        Vector2 s[4];
+        for (int k = 0; k < 4; k++) s[k] = toScreen(c[k]);
+        Color fill = col; fill.a = bright ? 60 : 22;
+        DrawTriangle(s[0], s[1], s[2], fill); DrawTriangle(s[0], s[2], s[1], fill);
+        DrawTriangle(s[0], s[2], s[3], fill); DrawTriangle(s[0], s[3], s[2], fill);
+        Color edge = col; edge.a = bright ? 255 : 150;
+        for (int k = 0; k < 4; k++) DrawLineEx(s[k], s[(k + 1) % 4], bright ? 2.f : 1.2f, edge);
+        double shown = axis == 1 ? -at : at;   // (up is + in the panel)
+        const char* t = TextFormat("%s %s", axis == 0 ? "X" : axis == 1 ? "Y" : "Z", fmtQ(Q::Length, shown).c_str());
+        viewText(t, s[0].x + 6, s[0].y - 18, 13, edge);
+    };
+    for (auto& p : D.mirrorPlanes) {
+        bool isHot = hot && p.axis == gPlaneHotAxis && std::fabs(p.at - gPlaneHotAt) < 1e-6;
+        if (p.shown || isHot) one(p.axis, p.at, isHot);
+    }
+    bool listed = false;
+    for (auto& p : D.mirrorPlanes) listed |= hot && p.axis == gPlaneHotAxis && std::fabs(p.at - gPlaneHotAt) < 1e-6;
+    if (hot && !listed) one(gPlaneHotAxis, gPlaneHotAt, true);   // (a plane picked in the panel that isn't saved: the gun's middle, a part's end)
+}
+
 void drawOverlay() {
+    if (A.mode == Mode::Build) drawMirrorPlanes();
+    gPlaneHotAxis = -1;   // (the panel sets it again each frame)
     drawFaces();
     drawPushBox();
     drawMoveGuides();

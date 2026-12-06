@@ -135,7 +135,7 @@ bool backdropGrid(const char* label) {
 struct RailTool { const char* icon; const char* label; const char* tip; Tool t; int act; };
 // 0.9.0 (the building rework, the owner's "the editor is fighting me"): push and pull first, a short rail of the
 // everyday tools, and the rest under More tools (still all there, as they were)
-static const RailTool RAIL_SELECT = {ICON_FA_CUBE, "Push/pull", "Press on any face of any part and drag to push or pull it.\nCtrl-drag pulls out a new piece. Type a number while dragging (or just after)\nand press Enter to make it exact. Click a part's size numbers to type its real size.", Tool::Faces, -1};
+static const RailTool RAIL_SELECT = {ICON_FA_CUBE, "Push/pull", "Press on any face of any part and drag to push or pull it.\nCtrl-drag pulls out a new piece. Type a number while dragging (or just after)\nand press Enter to make it exact. Type exact sizes in the panel's Size and place.", Tool::Faces, -1};
 static const RailTool RAIL_MOVE = {ICON_FA_ARROW_POINTER, "Move", "Click a part to select it, drag it to move it (its whole welded piece).\nThis never pushes faces: use Push/pull to reshape.\nRotate and Scale are on the top bar.", Tool::Select, -1};
 static const RailTool RAIL_DRAW[] = {
     {ICON_FA_SQUARE, "Block", "Drag out a block. Then push and pull its faces into shape.", Tool::Rect, -1},
@@ -210,7 +210,7 @@ static void railButton(const RailTool& t, float w, float h, bool labels) {
 void toolRail() {
     if (A.mode != Mode::Build || A.benchOnly) return;
     float s = CFG.uiScale, m = 10 * s;
-    float availH = GetScreenHeight() - TOOLBAR_H - 2 * m - 40 * s;   // keep clear of the hint strip at the bottom
+    float availH = GetScreenHeight() - TOOLBAR_H - 2 * m - 40 * s - dockHeight() - m;   // keep clear of the hint strip and the buttons at the bottom
     // how tall it is: every tool (counted, so a new tool can't push one off the bottom), three captions, padding
     const int tools = 3 + (int)(sizeof RAIL_DRAW / sizeof RAIL_DRAW[0]) + (int)(sizeof RAIL_SHAPE / sizeof RAIL_SHAPE[0]) + (int)(sizeof RAIL_JOIN / sizeof RAIL_JOIN[0]);
     float pad = 5 * s, gapY = 2 * s;
@@ -410,9 +410,7 @@ void toolbar() {
             else setMode(Mode::Build);
         }
         if (tipHover()) ImGui::SetTooltip("Try its moving parts: drag any part and it moves as its pins, slots and springs allow.\nThe attachment designer button goes back to building.");
-        gap(16);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (sz - ImGui::GetFrameHeight()) / 2);
-        unitsSwitch(ImGui::GetFrameHeight());
+        gap(18);
     } else if (!A.benchOnly) {
         if (accentButton("Designer", b, {0, sz})) setMode(Mode::Build);
         tutAnchor("mode:designer");
@@ -436,37 +434,6 @@ void toolbar() {
     }
     if (b) {
         fileButtons();
-        gap(16);
-        ImGui::BeginDisabled(A.hist.empty());
-        if (iconButton(ICON_FA_ROTATE_LEFT, "Undo (Ctrl+Z)")) undo();
-        tutAnchor("undo");
-        ImGui::EndDisabled();
-        ImGui::SameLine(0, 2);
-        ImGui::BeginDisabled(A.future.empty());
-        if (iconButton(ICON_FA_ROTATE_RIGHT, "Redo (Ctrl+Y)")) redo();
-        ImGui::EndDisabled();
-        ImGui::SameLine(0, 2);
-        if (iconButton(ICON_FA_CLOCK_ROTATE_LEFT, "History: every step you've made, in words. Click one to go back to just after it.")) ImGui::OpenPopup("##history");
-        historyPopup();
-        gap(16);
-        {   // what dragging the selected part does: move it, turn it (rings), or scale it (a box)
-            bool sel = A.tool == Tool::Select, mv = sel && !A.rotateMode, rt = sel && A.rotateMode, sc = A.tool == Tool::Scale;
-            if (iconButton(ICON_FA_UP_DOWN_LEFT_RIGHT, "Move: pick parts and drag them about.\nCorners, edges and faces of the selected part drag too.", mv)) { A.tool = Tool::Select; A.rotateMode = false; }
-            tutAnchor("tool:Select");
-            ImGui::SameLine(0, 2);
-            if (iconButton(ICON_FA_ROTATE, "Rotate: rings round the selected part. Drag a ring to turn it about that axis (Ctrl: 15 degree steps):\nthe blue one turns it in the side view, red and green lean it toward or away from you.", rt)) { A.tool = Tool::Select; A.rotateMode = true; }
-            ImGui::SameLine(0, 2);
-            if (iconButton(ICON_FA_MAXIMIZE, "Scale: a box round the selected part. Drag a corner to make it bigger or smaller (Shift: stretch freely),\nor an edge to stretch it one way. Ctrl scales about its middle. Pins, slots and springs on it go with it.\nOr type exact sizes in its panel. With corners picked, only those corners are scaled.", sc)) { A.tool = Tool::Scale; A.rotateMode = false; }
-            tutAnchor("tool:Scale");
-            ImGui::SameLine(0, 8);
-            if (iconButton(ICON_FA_RULER_COMBINED, CFG.sizeLabels ? "Size labels: on. A selected part shows its Length, Height, Thick and Across;\nclick one to type its size. Click to hide them (when they're in the way)."
-                                                                 : "Size labels: off. Click to show a selected part's sizes beside it again.", CFG.sizeLabels)) { CFG.sizeLabels = !CFG.sizeLabels; saveSettings(); }
-            ImGui::SameLine();
-            if (iconButton(ICON_FA_ARROWS_TO_CIRCLE, CFG.editArrows ? "Move arrows: on. Picked corners and 3D vertices get red, green and blue arrows;\ndrag one to slide them that way only. Click to switch them off."
-                                                                 : "Move arrows: off. Click to show arrows on picked corners and 3D vertices.", CFG.editArrows)) { CFG.editArrows = !CFG.editArrows; saveSettings(); }
-        }
-        gap(16);
-        snapControls(sz);
     } else {
         if (accentButton(ICON_FA_PERSON "  Pose", A.posing, {0, sz})) { if (A.fitting) leaveFitting(); if (A.posing) { leavePose(); A.running = true; } else { restartTest(); enterPose(); } }
         if (tipHover()) ImGui::SetTooltip("How a person holds this gun: place the hands and the stock's butt on it,\nand stand the body against it for aiming, high ready and low ready.");
@@ -491,55 +458,114 @@ void toolbar() {
         ImGui::PopStyleColor(3);
         gap(3);
         if (ImGui::Button("Reload", {0, sz})) { if (A.S) { sim::quickReload(*A.S); toast("Reloaded."); } }
-        gap(16);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (sz - ImGui::GetFrameHeight()) / 2);
-        unitsSwitch(ImGui::GetFrameHeight());
     }
 rightSide:
-    // view toggles on the right
-    bool refBtn = A.mode == Mode::Build;
-    float right = (refBtn ? 6 : 5) * (sz + 4 * CFG.uiScale) + 10 * CFG.uiScale;
-    ImGui::SameLine(GetScreenWidth() - right);
-    if (refBtn) {
+    ImGui::End();
+}
+
+// (0.10.9, the owner's friend, a 3D modeller: "the top bar buttons should be at the bottom left") the editing and
+// view buttons in one strip at the bottom left of the view: undo and history, move / rotate / scale, size labels and
+// arrows, snap and units, then the view (pictures, background, view, fit, X-ray, cutaway). The top bar keeps the menu,
+// the designer / bench switch, files and the test bench's buttons.
+float dockHeight() { return A.screen == Screen::Workshop && !A.benchOnly ? TOOLBAR_H : 0; }
+static void dockDivider() {
+    ImGui::SameLine(0, 8 * CFG.uiScale);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float h = TOOLBAR_H - 14 * CFG.uiScale;
+    ImGui::GetWindowDrawList()->AddLine({p.x, p.y + 4 * CFG.uiScale}, {p.x, p.y + h - 4 * CFG.uiScale}, IM_COL32(255, 255, 255, 38), 1.5f);
+    ImGui::Dummy({1, h});
+    ImGui::SameLine(0, 8 * CFG.uiScale);
+}
+void bottomDock() {
+    if (dockHeight() <= 0) return;
+    const bool b = A.mode == Mode::Build;
+    float s = CFG.uiScale, m = 10 * s;
+    float sz = TOOLBAR_H - 14 * s;
+    ImGui::SetNextWindowPos({m, TOOLBAR_H + A.vh - m}, ImGuiCond_Always, {0, 1});
+    ImGui::SetNextWindowBgAlpha(0.88f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * s, 6 * s});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * s);
+    ImGui::Begin("##dock", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PopStyleVar(2);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {2 * s, 0});
+    if (b) {
+        ImGui::BeginDisabled(A.hist.empty());
+        if (iconButton(ICON_FA_ROTATE_LEFT, "Undo (Ctrl+Z)")) undo();
+        tutAnchor("undo");
+        ImGui::EndDisabled();
+        ImGui::SameLine(0, 2);
+        ImGui::BeginDisabled(A.future.empty());
+        if (iconButton(ICON_FA_ROTATE_RIGHT, "Redo (Ctrl+Y)")) redo();
+        ImGui::EndDisabled();
+        ImGui::SameLine(0, 2);
+        if (iconButton(ICON_FA_CLOCK_ROTATE_LEFT, "History: every step you've made, in words. Click one to go back to just after it.")) ImGui::OpenPopup("##history");
+        historyPopup();
+        dockDivider();
+        {   // what dragging the selected part does: move it, turn it (rings), or scale it (a box)
+            bool sel = A.tool == Tool::Select, mv = sel && !A.rotateMode, rt = sel && A.rotateMode, sc = A.tool == Tool::Scale;
+            if (iconButton(ICON_FA_UP_DOWN_LEFT_RIGHT, "Move: pick parts and drag them about.\nCorners, edges and faces of the selected part drag too.", mv)) { A.tool = Tool::Select; A.rotateMode = false; }
+            tutAnchor("tool:Select");
+            ImGui::SameLine(0, 2);
+            if (iconButton(ICON_FA_ROTATE, "Rotate: rings round the selected part. Drag a ring to turn it about that axis (Ctrl: 15 degree steps):\nthe blue one turns it in the side view, red and green lean it toward or away from you.", rt)) { A.tool = Tool::Select; A.rotateMode = true; }
+            ImGui::SameLine(0, 2);
+            if (iconButton(ICON_FA_MAXIMIZE, "Scale: a box round the selected part. Drag a corner to make it bigger or smaller (Shift: stretch freely),\nor an edge to stretch it one way. Ctrl scales about its middle. Pins, slots and springs on it go with it.\nOr type exact sizes in its panel. With corners picked, only those corners are scaled.", sc)) { A.tool = Tool::Scale; A.rotateMode = false; }
+            tutAnchor("tool:Scale");
+            ImGui::SameLine(0, 8);
+            if (iconButton(ICON_FA_RULER_COMBINED, CFG.sizeLabels ? "Sizes: on. A selected part shows each edge's length and its thickness (to read only:\ntype exact sizes in the panel's Size and place). Click to hide them."
+                                                                 : "Sizes: off. Click to show a selected part's edge lengths and thickness again.", CFG.sizeLabels)) { CFG.sizeLabels = !CFG.sizeLabels; saveSettings(); }
+            ImGui::SameLine();
+            if (iconButton(ICON_FA_ARROWS_TO_CIRCLE, CFG.editArrows ? "Move arrows: on. Picked corners and 3D vertices get red, green and blue arrows;\ndrag one to slide them that way only. Click to switch them off."
+                                                                 : "Move arrows: off. Click to show arrows on picked corners and 3D vertices.", CFG.editArrows)) { CFG.editArrows = !CFG.editArrows; saveSettings(); }
+        }
+        dockDivider();
+        snapControls(sz);
+        dockDivider();
         if (gShowRefs) ImGui::PushStyleColor(ImGuiCol_Button, colAccent());
         if (iconButton(ICON_FA_IMAGE, "Reference pictures: a photo of the real thing to trace over")) gShowRefs = !gShowRefs;
         if (gShowRefs) ImGui::PopStyleColor();
         ImGui::SameLine();
+    } else {
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (sz - ImGui::GetFrameHeight()) / 2);
+        unitsSwitch(ImGui::GetFrameHeight());
+        dockDivider();
     }
-    if (iconButton(ICON_FA_PALETTE, "Workspace background")) ImGui::OpenPopup("##backdrop");
-    if (ImGui::BeginPopup("##backdrop")) {
-        ImGui::TextDisabled("Background");
-        backdropList();
-        if (CFG.backdrop == Backdrop::Solid) { backdropColour(); ImGui::SameLine(); ImGui::TextUnformatted("Colour"); }
-        ImGui::Separator();
-        backdropGrid("Drafting grid");
-        if (ImGui::Checkbox("Workbench, tools and ruler", &CFG.workbench)) saveSettings();
-        if (tipHover()) ImGui::SetTooltip("A bench under the gun in the designer, with a ruler and a few tools for scale.");
-        ImGui::EndPopup();
+    {
+        if (iconButton(ICON_FA_PALETTE, "Workspace background")) ImGui::OpenPopup("##backdrop");
+        if (ImGui::BeginPopup("##backdrop")) {
+            ImGui::TextDisabled("Background");
+            backdropList();
+            if (CFG.backdrop == Backdrop::Solid) { backdropColour(); ImGui::SameLine(); ImGui::TextUnformatted("Colour"); }
+            ImGui::Separator();
+            backdropGrid("Drafting grid");
+            if (ImGui::Checkbox("Workbench, tools and ruler", &CFG.workbench)) saveSettings();
+            if (tipHover()) ImGui::SetTooltip("A bench under the gun in the designer, with a ruler and a few tools for scale.");
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine(0, 2 * s);
+        if (iconButton(ICON_FA_CUBE, "View: side, top, front... and orthographic (V: side view)", A.ortho)) ImGui::OpenPopup("##view");
+        tutAnchor("view:side");
+        if (ImGui::BeginPopup("##view")) {
+            bool o = A.ortho;
+            if (ImGui::Checkbox("Orthographic (no perspective)", &o)) setOrtho(o);
+            if (tipHover()) ImGui::SetTooltip("Parallel lines stay parallel and sizes don't shrink with distance:\nfor lining things up exactly. Turn the view to any angle. (Numpad 5)");
+            ImGui::Separator();
+            ImGui::TextDisabled("Look straight at");
+            struct VS { const char* l; View v; const char* k; };
+            const VS vs[] = {{"Right side", View::Right, "V, Numpad 3"}, {"Left side", View::Left, "Ctrl+Numpad 3"}, {"Top", View::Top, "Numpad 7"},
+                             {"Bottom", View::Bottom, "Ctrl+Numpad 7"}, {"Front (muzzle)", View::Front, "Numpad 1"}, {"Back", View::Back, "Ctrl+Numpad 1"}};
+            for (auto& v : vs) { if (ImGui::Selectable(v.l)) { snapView(v.v); ImGui::CloseCurrentPopup(); } ImGui::SameLine(170 * CFG.uiScale); ImGui::TextDisabled("%s", v.k); }
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine(0, 2 * s);
+        if (iconButton(ICON_FA_EXPAND, "Fit the view (F)")) fitView();
+        tutAnchor("view:fit");
+        ImGui::SameLine(0, 2 * s);
+        if (iconButton(ICON_FA_EYE, "X-ray: see-through parts drawn as ghosts (X)", A.xray)) A.xray = !A.xray;
+        tutAnchor("view:xray");
+        ImGui::SameLine(0, 2 * s);
+        if (iconButton(ICON_FA_LAYER_GROUP, "Cutaway: near-side parts drawn as ghosts (C)", A.cutaway)) A.cutaway = !A.cutaway;
+        tutAnchor("view:cutaway");
     }
-    gap(4);
-    if (iconButton(ICON_FA_CUBE, "View: side, top, front... and orthographic (V: side view)", A.ortho)) ImGui::OpenPopup("##view");
-    tutAnchor("view:side");
-    if (ImGui::BeginPopup("##view")) {
-        bool o = A.ortho;
-        if (ImGui::Checkbox("Orthographic (no perspective)", &o)) setOrtho(o);
-        if (tipHover()) ImGui::SetTooltip("Parallel lines stay parallel and sizes don't shrink with distance:\nfor lining things up exactly. Turn the view to any angle. (Numpad 5)");
-        ImGui::Separator();
-        ImGui::TextDisabled("Look straight at");
-        struct VS { const char* l; View v; const char* k; };
-        const VS vs[] = {{"Right side", View::Right, "V, Numpad 3"}, {"Left side", View::Left, "Ctrl+Numpad 3"}, {"Top", View::Top, "Numpad 7"},
-                         {"Bottom", View::Bottom, "Ctrl+Numpad 7"}, {"Front (muzzle)", View::Front, "Numpad 1"}, {"Back", View::Back, "Ctrl+Numpad 1"}};
-        for (auto& v : vs) { if (ImGui::Selectable(v.l)) { snapView(v.v); ImGui::CloseCurrentPopup(); } ImGui::SameLine(170 * CFG.uiScale); ImGui::TextDisabled("%s", v.k); }
-        ImGui::EndPopup();
-    }
-    gap(4);
-    if (iconButton(ICON_FA_EXPAND, "Fit the view (F)")) fitView();
-    tutAnchor("view:fit");
-    gap(4);
-    if (iconButton(ICON_FA_EYE, "X-ray: see-through parts drawn as ghosts (X)", A.xray)) A.xray = !A.xray;
-    tutAnchor("view:xray");
-    gap(4);
-    if (iconButton(ICON_FA_LAYER_GROUP, "Cutaway: near-side parts drawn as ghosts (C)", A.cutaway)) A.cutaway = !A.cutaway;
-    tutAnchor("view:cutaway");
+    ImGui::PopStyleVar();
     ImGui::End();
 }

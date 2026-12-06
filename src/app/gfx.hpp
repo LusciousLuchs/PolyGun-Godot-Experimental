@@ -35,6 +35,7 @@ void setGlow(Vector3 at, float radius, float heat);   // heat 0..1 glowing from 
 void setSurface(float metal, float rough);   // physically based: 0..1 metalness, 0..1 roughness, for the following draws
 void setSurfaceFor(const std::string& material, float wear = 0);   // a part's material (materials() ids, "" = steel), rust and grime 0..1
 void setExposure(float e);
+void setBump(float depth, float roughVar);   // (0.10.9) bumpy finishes: depth as a share of the picture's width; 0 = flat
 extern bool gDepthPrepass;          // the occlusion's prepass is drawing: lines and unlit things stay out of it
 void setDepthOnly(bool on, Vector3 camFwd);   // the lit shader draws each pixel's distance in front of the camera (the occlusion's prepass)          // the tone mapper's exposure (1 = as tuned)
 void setFog(Color c);               // far things fade to this colour

@@ -790,7 +790,7 @@ void drawHoverHelp() {
             else t = "Drag: make " + n + " thicker or thinner all round (it stays on its middle line)";
         } else {
             auto hits = bodiesUnderMouse();
-            if (!hits.empty()) t = "Click to select " + nm(hits[0].body) + " (its faces can't be pushed: use the size numbers by it)";
+            if (!hits.empty()) t = "Click to select " + nm(hits[0].body) + " (its faces can't be pushed: type its sizes in the panel)";
         }
     } else if (A.tool == Tool::Select && !A.rotateMode) {
         auto hits = bodiesUnderMouse();

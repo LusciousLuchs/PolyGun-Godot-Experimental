@@ -1371,6 +1371,11 @@ std::string designToJson(const Design& d, bool pretty) {
         for (auto& l : d.layers) { json jl = {{"id", l.id}, {"name", l.name}}; if (!l.visible) jl["hidden"] = true; if (l.locked) jl["locked"] = true; if (l.faint) jl["faint"] = true; ls.push_back(jl); }
         o["layers"] = ls;
     }
+    if (!d.mirrorPlanes.empty()) {
+        json mp = json::array();
+        for (auto& p : d.mirrorPlanes) { json jp = {{"axis", p.axis}, {"at", p.at}}; if (!p.shown) jp["hidden"] = true; mp.push_back(jp); }
+        o["mirrorPlanes"] = mp;
+    }
     {
         json rs;
         auto put = [&](const char* k, const RefPicture& r) {
@@ -1457,8 +1462,10 @@ std::string designToJson(const Design& d, bool pretty) {
         if (!b.mirror.empty()) {
             jb["mirror"] = b.mirror; jb["mirrorKind"] = b.mirrorKind;
             if (b.mirrorKind == "line") { jb["mirrorA"] = v2j(b.mirrorA); jb["mirrorB"] = v2j(b.mirrorB); }
+            else if (b.mirrorZ != 0) jb["mirrorZ"] = b.mirrorZ;
         }
         if (!b.texture.empty()) { jb["texture"] = b.texture; jb["texScale"] = b.texScale; }
+        if (std::fabs(b.bump - 0.5) > 1e-9) jb["bump"] = b.bump;
         if (b.round) {
             jb["round"] = true;
             if (b.roundSides) jb["roundSides"] = b.roundSides;
@@ -1745,6 +1752,13 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             EdLayer l; l.id = std::max(0, jl.value("id", 0)); l.name = jl.value("name", std::string("Layer")); l.visible = !jl.value("hidden", false); l.locked = jl.value("locked", false); l.faint = jl.value("faint", false);
             d.layers.push_back(l);
         }
+    d.mirrorPlanes.clear();
+    if (o.contains("mirrorPlanes") && o["mirrorPlanes"].is_array())
+        for (auto& jp : o["mirrorPlanes"]) {
+            if (!jp.is_object()) continue;
+            MirrorPlane p; p.axis = std::clamp(jp.value("axis", 2), 0, 2); p.at = jp.value("at", 0.0); p.shown = !jp.value("hidden", false);
+            d.mirrorPlanes.push_back(p);
+        }
     d.refSide = RefPicture{}; d.refTop = RefPicture{};
     if (o.contains("refs") && o["refs"].is_object()) {
         auto get = [&](const char* k, RefPicture& r) {
@@ -1823,9 +1837,11 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         b.mirrorKind = opt<std::string>(jb, "mirrorKind", "depth");
         if (jb.contains("mirrorA")) b.mirrorA = j2v(jb["mirrorA"]);
         if (jb.contains("mirrorB")) b.mirrorB = j2v(jb["mirrorB"]);
+        b.mirrorZ = opt<double>(jb, "mirrorZ", 0.0);
         b.round = opt<bool>(jb, "round", false);
         b.texture = opt<std::string>(jb, "texture", "");
         b.texScale = std::clamp(opt<double>(jb, "texScale", 40.0), 1.0, 5000.0);
+        b.bump = std::clamp(opt<double>(jb, "bump", 0.5), 0.0, 1.0);
         b.roundSides = std::clamp(opt<int>(jb, "roundSides", 0), 0, 64);
         if (b.roundSides > 0 && b.roundSides < 3) b.roundSides = 3;
         b.roundTurn = opt<double>(jb, "roundTurn", 0.0);

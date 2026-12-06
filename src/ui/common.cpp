@@ -10,6 +10,7 @@
 #include "app/usertex.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <cstdlib>
 #include <cmath>
 #include <cstdio>
@@ -320,16 +321,49 @@ bool pCheck(const char* label, bool& v, const char* tip) {
 }
 bool pText(const char* label, std::string& s) { prop(label); return inputText(pid(label).c_str(), s); }
 bool pBody(const char* label, std::string& id, bool withWorld) { prop(label); return bodyCombo(pid(label).c_str(), id, withWorld); }
+// (0.10.9, the owner's friend: "buttons and settings that all look the same") a section's heading is a bar of its
+// own: a tinted strip with an accent edge on the left and a bigger bold name, with room above it, so the panel reads
+// as blocks instead of one long list
 bool section(const char* name, bool open) {
-    ImGui::Dummy({0, 2 * CFG.uiScale});
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1, 1, 1, 0.04f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1, 1, 1, 0.07f));
-    ImGui::PushFont(gFontBold, 15.0f);
+    float s = CFG.uiScale;
+    ImGui::Dummy({0, 6 * s});
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(1, 1, 1, 0.055f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1, 1, 1, 0.09f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1, 1, 1, 0.12f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10 * s, 6 * s});
+    ImGui::PushFont(gFontBold, 16.0f);
     bool r = ImGui::CollapsingHeader(name, open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
     ImGui::PopFont();
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
+    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImVec4 ac = colAccent(); ac.w = r ? 0.95f : 0.45f;
+    ImGui::GetWindowDrawList()->AddRectFilled(a, {a.x + 3 * s, b.y}, ImGui::GetColorU32(ac));
+    if (r) ImGui::Dummy({0, 2 * s});
     return r;
+}
+// A big option tile (0.10.9): an icon and a name, two to a row, lit when it's what the part does now
+bool tileButton(const char* icon, const char* label, float w, bool on) {
+    float s = CFG.uiScale, h = 46 * s;
+    ImGui::PushID(label);
+    bool click = ImGui::InvisibleButton("##tile", {w, h});
+    bool hov = ImGui::IsItemHovered();
+    ImGui::PopID();
+    ImVec2 a = ImGui::GetItemRectMin(), c = ImGui::GetItemRectMax();
+    auto* dl = ImGui::GetWindowDrawList();
+    ImVec4 ac = colAccent();
+    ImU32 bg = on ? ImGui::GetColorU32(ImVec4(ac.x, ac.y, ac.z, 0.28f)) : hov ? IM_COL32(255, 255, 255, 30) : IM_COL32(255, 255, 255, 14);
+    dl->AddRectFilled(a, c, bg, 6 * s);
+    dl->AddRect(a, c, on ? ImGui::GetColorU32(ac) : IM_COL32(255, 255, 255, hov ? 70 : 34), 6 * s, 0, on ? 1.6f : 1.0f);
+    ImFont* f = ImGui::GetFont();
+    float fsI = ImGui::GetFontSize() * 1.35f, fsL = ImGui::GetFontSize();
+    ImVec2 is = f->CalcTextSizeA(fsI, FLT_MAX, 0, icon);
+    dl->AddText(f, fsI, {a.x + 10 * s, (a.y + c.y - is.y) / 2}, on ? ImGui::GetColorU32(ac) : ImGui::GetColorU32(ImGuiCol_Text), icon);
+    float tx = a.x + 18 * s + std::max(is.x, 20 * s);
+    ImGui::PushClipRect(a, c, true);
+    dl->AddText(gFontBold ? gFontBold : f, fsL, {tx, (a.y + c.y - fsL) / 2}, ImGui::GetColorU32(ImGuiCol_Text), label);
+    ImGui::PopClipRect();
+    return click;
 }
 void heading(const char* t) {
     ImGui::Dummy({0, 6 * CFG.uiScale});
@@ -363,7 +397,7 @@ void hintOverlay() {
     bool click = A.clickT > 0, msg = A.toastT > 0;
     if (h.empty() && !click && !msg) return;
     float s = CFG.uiScale;
-    ImGui::SetNextWindowPos({12 * s, TOOLBAR_H + A.vh - 12 * s}, ImGuiCond_Always, {0, 1});
+    ImGui::SetNextWindowPos({12 * s, TOOLBAR_H + A.vh - 12 * s - (A.screen == Screen::Workshop ? dockHeight() + 6 * s : 0)}, ImGuiCond_Always, {0, 1});   // (above the buttons at the bottom left)
     ImGui::SetNextWindowBgAlpha(0.72f);
     ImGui::SetNextWindowSizeConstraints({0, 0}, {std::max(200.f, A.vw - 24 * s), 400});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6 * s);

@@ -8,6 +8,33 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.9-alpha
+
+### A cleaner designer
+
+Based on feedback from a 3D modeller who found building confusing.
+
+- **The buttons moved to the bottom left**: undo and redo, history, Move / Rotate / Scale, sizes, snapping, units and the view buttons now sit in a bar at the bottom left of the view. The top bar keeps the menu, the modes and firing.
+- **A Look tab**: colour, material, finish, relief, rust and grime, see-through and smooth shading moved out of the Part tab into their own tab, in separate sections. The Part tab's Material row opens it.
+- **An Operation tab**: Firing, Magazine and Feeding are one tab now. Pick what it feeds from, and the magazine's settings are right there under it.
+- **Clearer panels**: section headers stand out from the settings under them, and *How it moves* has big buttons.
+- **Sizes you can read, not click**: with sizes on, the picked part shows the length of each edge and its thickness. They no longer get in the way of pushing faces. Type exact sizes in the Part tab's *Size and place*.
+- **Fewer pop-ups**: the hover help is off by default (Settings > Interface turns it back on).
+
+### Mirror planes
+
+- **Mirror over any of the three directions**: the Part tab's *Mirror* section mirrors across the gun (side to side), front to back, or up and down.
+- **Planes you place by number**: the Parts tab has *Mirror planes*. Add an X, Y or Z plane and type where it sits. Planes show in the view, and moving one moves the parts mirrored over it.
+- Mirror over a saved plane, the gun's middle, its faces, its ends or its top and bottom. *Mirrored copy* makes a linked twin. *Flip it here* flips the part in place.
+
+### Holes in two clicks
+
+- The Holes tool works in two clicks: the first click sets the size, the second sets the angle (15-degree steps, Alt for free). Enter cuts it, Esc cancels. Dragging to size still works. Circles cut after the first click.
+
+### Bumpy finishes
+
+- Finishes have real relief now. Wood grain, stippling, knurling, checkering, cast metal and rust pits catch the light, and their hollows are a little rougher. The Look tab's *Relief* sets how deep it looks per part. Settings > Display > *Bumpy finishes* turns it off on slow computers.
+
 ## 0.10.8-alpha
 
 ### A better icon

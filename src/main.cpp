@@ -665,6 +665,7 @@ int main(int argc, char** argv) {
         if (demo.empty() && !modal && !A.modalAtFrameStart) handleViewportInput();
         toolbar();
         toolRail();
+        bottomDock();
         if (A.mode == Mode::Test) testPanel(); else { buildPanel(); cartridgeDesigner(); refWindow(); sizeLabels(); }
         tutorialPanel();
         if (A.showTutorials) tutorialsWindow();

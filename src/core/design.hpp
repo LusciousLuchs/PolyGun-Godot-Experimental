@@ -182,6 +182,7 @@ struct BodyDef {
     std::string color = "#8e9ab4";
     std::string texture;                 // a picture from user/textures on its surface ("" = plain colour); the colour tints it
     double texScale = 40;                // mm before the picture repeats
+    double bump = 0.5;                   // (0.10.9) how deep the finish picture's relief looks, 0 flat..1 (looks only; JSON `bump` only when not 0.5)
     double wear = 0;                     // rust and grime 0 (clean) .. 1 (the worst): rust pits and scratches on metal, scratches,
                                          // pits and cracks on wood and plastics; rusty metal also grips (friction). JSON "wear"
     bool ghost = false;                  // drawn see-through in X-ray mode
@@ -325,6 +326,7 @@ struct BodyDef {
     std::string mirror;
     std::string mirrorKind = "depth";
     V2 mirrorA, mirrorB;
+    double mirrorZ = 0;                  // (0.10.9) "depth": the plane across the gun it's mirrored over (mm; 0 = the gun's middle). JSON only when set
     bool round = false;                  // turned: the outline spun about its long middle line (barrels, rods, bolts);
                                          // its thickness is then its width across
     int roundSides = 0;                  // 0 = a circle; 3+ = that many flats (4 = the square bar it was drawn as, 8 = octagon)
@@ -687,6 +689,10 @@ struct RefPicture {
     bool flip = false;           // mirrored left to right (a photo of the other side)
     bool shown = true;
 };
+// A mirror plane (0.10.9, the owner's friend: "a set of axes you can assign by coordinate and then mirror over"): parts
+// are mirrored over it. axis 0: x = at (front to back), 1: y = at (design y, + down: top to bottom), 2: z = at (side to
+// side). JSON `mirrorPlanes` only when any.
+struct MirrorPlane { int axis = 2; double at = 0; bool shown = true; };
 struct EdLayer { int id = 0; std::string name = "Main"; bool visible = true, locked = false, faint = false; };   // (faint: shown see-through, can't be picked)
 struct Design {
     std::string name = "Untitled action";
@@ -698,6 +704,7 @@ struct Design {
     Pose pose;                           // how it's held (nothing placed in older blueprints)
     NpcGunDef npcGun;                    // made for NPCs only (off in older blueprints)
     std::vector<EdLayer> layers;         // editor layers (none in older blueprints: everything in Main)
+    std::vector<MirrorPlane> mirrorPlanes;   // planes to mirror parts over (0.10.9)
     RefPicture refSide, refTop;          // reference pictures to trace (off in older blueprints)
     SightDef sights;                     // the sight line (off in older blueprints)
     bool fcgRequired = false;            // built-in fire control needs a part marked as the fire control group (new guns
@@ -747,6 +754,10 @@ std::vector<V2> circlePts(V2 c, double r, std::vector<double>* bulge);
 std::vector<BodyDef> splitBody(const BodyDef& b, V2 a, V2 c);   // knife cut along segment a-c; returns the pieces (1 if no cut)
 void mirrorBody(BodyDef& b, V2 a, V2 c);
 BodyDef mirrorImage(const BodyDef& src);                            // src reflected by its mirror link (shape and look)
+void setMirrorPlane(BodyDef& b, int axis, double at);               // b's mirror link reflects over that plane (0.10.9)
+bool mirroredOver(const BodyDef& b, int axis, double at);           // b's mirror link is that plane
+BodyDef reflectedOver(const BodyDef& b, int axis, double at);       // b's shape and look reflected over that plane (its own mirror link kept)
+int movePlaneMirrors(Design& d, int axis, double from, double to);  // live mirrors over a plane follow it when it moves; how many pairs
 bool mirrorMatches(const BodyDef& src, const BodyDef& other);       // other already is src's mirror image
 int mirrorPartner(const Design& d, int bodyIndex);                  // the other part of its live mirror, or -1
 // Keeps live mirrors in step. With `prev`: the part of each pair that changed since then is copied to the other (if

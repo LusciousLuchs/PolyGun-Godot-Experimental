@@ -306,11 +306,11 @@ const char* TOOL_HINT[] = {
     "Drag a line across a part to cut it into pieces.",
     "Drag the mirror axis. A mirrored copy of the selected part appears across it.",
     "Click along the inside of the magazine, starting where rounds are fed from. Enter (or a double-click) finishes.",
-    "Click a part's surface to cut into it there, or drag to size the cut. It goes straight in from that face: turn the view to cut from any side. It snaps to the part's middle, in line with its other cuts, and to the grid (hold Alt to place it freely). Drag a cut's dot to move it.",
+    "Holes: click a part's surface where the hole goes, move the mouse to size it and click (or drag and let go), then move round it to turn it and click to cut (Enter: as it is; Esc drops it). It goes straight in from that face: turn the view to cut from any side. It snaps to the part's middle and its other cuts (Alt: free).",
     "",   // (grip markers: replaced by Pose on the test bench)
     "Drag from the breech end to the muzzle. Its cartridge, rifling and length are in its panel.",
     "Drag between two points to measure the length, how far across and up, and the angle. Snaps to corners and joints.",
-    "Press on any face of any part and drag to push or pull it (Ctrl-drag pulls out a new piece). Type a number while dragging, or just after, and press Enter to make it exact. Click the size numbers beside a part to type its real length, height or thickness. Corners: squares front, circles back, drag one to shape the part in depth.",
+    "Press on any face of any part and drag to push or pull it (Ctrl-drag pulls out a new piece). Type a number while dragging, or just after, and press Enter to make it exact. A selected part shows its edge lengths; type exact sizes in the panel's Size and place. Corners: squares front, circles back, drag one to shape the part in depth.",
     "Engrave: click a part to pick it, then draw on its surface with the mouse, or switch to Text and click where the words go. Any face, from any side. Erase removes a line or a word.",
     "Scale: click a part, click a handle of its box, then drag it. Corners keep the proportions (Shift: free), edges stretch one way, Ctrl scales about the middle. Or type sizes in the panel.",
     "Rail: drag along the top (or bottom) of a part to lay a Picatinny rail on it, slotted to the standard. Put it on a side from its panel. Attachments clamp on anywhere along it.",
