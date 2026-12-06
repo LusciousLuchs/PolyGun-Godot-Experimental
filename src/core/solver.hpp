@@ -143,7 +143,7 @@ struct Pusher {
     bool stuckTold = false;        // (the app has said this press isn't moving it)
 };
 
-enum class Ev { Bang, Eject, EjectLive, Click, Chambered, Malfunction, MagLoaded, ClipOut, Index };   // Index: a cylinder turned one chamber  // MagLoaded: a round pushed into a magazine  // EjectLive: an unfired round thrown out
+enum class Ev { Bang, Eject, EjectLive, Click, Chambered, Malfunction, MagLoaded, ClipOut, Index, Cap };   // Cap: a percussion cap went off and nothing else did   // Index: a cylinder turned one chamber  // MagLoaded: a round pushed into a magazine  // EjectLive: an unfired round thrown out
 
 // What can go wrong when a gun cycles. Physical feeding lets these happen for real.
 enum class Malf { None, FailureToFeed, DoubleFeed, Stovepipe, FailureToEject, FailureToReturn, LightStrike, FailureToCock, LugsSheared, Overheated, Count };
@@ -280,6 +280,22 @@ struct Sim {
     double cylFrac = 0;                  // 0..1 of the way to the next chamber (for the eye)
     int cur = 0;                         // which chamber is in the fields above
     int nextChamber = 0;                 // fired in turn: the one to try first on the next pull
+    // Muzzle loading and percussion caps (0.10.2, core/muzzle.cpp). Per chamber: whether it's loaded from the muzzle,
+    // what's down its bore (powder under the ball, powder poured on top of a ball that went down dry, balls, rammed),
+    // and the last shot it fired. Caps: one per chamber that a cap fires (and per cylinder chamber, after the others).
+    // A muzzle-loaded chamber's `chambered` is "there's powder in it to go off".
+    struct Charge { double grains = 0, over = 0; int balls = 0; bool rammed = true; };
+    struct Fired { double v = 0, mass = 0; int balls = 0; };
+    std::vector<char> muzzleCh;
+    std::vector<Charge> charge;
+    std::vector<Fired> fired;
+    std::vector<char> capped;
+    bool handCocked = false;             // the built-in hammer is cocked by the thumb (B), not by the action (a muzzle loader)
+    double shotPower = 1;                // this shot's push against the cartridge's (a muzzle load's own charge)
+    struct LoadStep { int kind = 0, chamber = 0; double dur = 0, grains = 0; };
+    std::deque<LoadStep> loading;        // loading by hand, step by step: the first is being done
+    double loadT = 0;                    // how far into it (s)
+    unsigned capRng = 0x9E3779B9u;
 
     Body* find(const std::string& id);
 };

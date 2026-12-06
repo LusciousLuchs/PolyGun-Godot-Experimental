@@ -1,5 +1,6 @@
 #include "carve.hpp"
 #include "design.hpp"
+#include "muzzle.hpp"
 #include "version.hpp"
 #include "json.hpp"
 #include <algorithm>
@@ -192,7 +193,7 @@ std::vector<V2> cartridgeOutline(const Cartridge& c, bool caseOnly) {
         if (caseOnly) { top.push_back({c.caseLen, base}); top.push_back({c.caseLen, base * 0.9}); }
         else top.push_back({c.caseLen, base * 0.62});
     } else {
-    if (c.kind == "caseless") top.push_back({c.rimThick, base});  // no rim, no groove: just the block
+    if (c.burnsAway()) top.push_back({c.rimThick, base});  // no rim, no groove: just the block (or the paper tube)
     else if (!c.rimmed) top.push_back({c.rimThick + 0.6, base * 0.86}), top.push_back({c.rimThick + 1.4, base});  // extractor groove
     else top.push_back({c.rimThick, base});
     top.push_back({sAt, sh});
@@ -322,13 +323,13 @@ BodyHold holdOf(const Design& d, int h) {
     }
     return o;
 }
-static const char* KIND_IDS[] = {"centerfire", "rimfire", "shotshell", "caseless"};
-const char* cartKinds() { return "Centrefire\0Rimfire\0Shotshell\0Caseless\0"; }
-const char* cartKindId(int i) { return KIND_IDS[std::clamp(i, 0, 3)]; }
-int cartKindIndex(const std::string& id) { for (int i = 0; i < 4; i++) if (id == KIND_IDS[i]) return i; return 0; }
+static const char* KIND_IDS[] = {"centerfire", "rimfire", "shotshell", "caseless", "paper"};
+const char* cartKinds() { return "Centrefire\0Rimfire\0Shotshell\0Caseless\0Paper (percussion cap)\0"; }
+const char* cartKindId(int i) { return KIND_IDS[std::clamp(i, 0, 4)]; }
+int cartKindIndex(const std::string& id) { for (int i = 0; i < 5; i++) if (id == KIND_IDS[i]) return i; return 0; }
 double spentCaseMass(const Cartridge& c) {
     const double brass = 0.0085, plastic = 0.00095;  // g per mm^3
-    if (c.kind == "caseless") return 0;
+    if (c.burnsAway()) return 0;
     if (c.kind == "shotshell") {  // a thin brass head with a thick base wad, and a plastic hull
         double hl = std::clamp(c.headLen, 0.0, c.caseLen);
         double head = 3.14159 * c.baseDia * hl * 0.3 * brass + 3.14159 * c.headDia() * c.headDia() / 4 * 1.5 * brass;
@@ -339,9 +340,9 @@ double spentCaseMass(const Cartridge& c) {
     return wall + head;
 }
 double cartridgeMass(const Cartridge& c) {
-    if (c.kind == "caseless") {  // the block of propellant
+    if (c.burnsAway()) {  // the block of propellant (or the powder in its paper, or down the bore)
         double r = c.baseDia / 2;
-        return c.payloadMass() + 3.14159 * r * r * c.caseLen * 0.0012;
+        return c.payloadMass() + 3.14159 * r * r * c.caseLen * (c.kind == "caseless" ? 0.0012 : 0.0009);
     }
     if (c.kind == "shotshell") return c.payloadMass() + spentCaseMass(c) + 2.0 /* wad and powder */;
     return c.payloadMass() + spentCaseMass(c);
@@ -371,6 +372,8 @@ const std::vector<Cartridge>& cartridgePresets() {
             shell("12 gauge birdshot", 0xC9A227FF, 2.41, 380, 370),
             shaped(mk(".38 Special", 29.30, 11.20, 1.40, 9.60, 9.60, 29.30, 9.60, 9.07, 39.40, 7.0, 10.20, 270, true), "round"),
             kinded(shaped(mk("6mm caseless", 26.0, 9.50, 0.0, 9.50, 9.50, 26.0, 9.50, 6.00, 36.0, 10.0, 5.0, 880, false), "spitzer"), "caseless"),
+            // (0.10.2) a paper cartridge for a breech-loader: a linen-paper tube of powder with the bullet tied in front
+            kinded(shaped(mk(".52 paper", 38.0, 13.60, 0.0, 13.60, 13.60, 38.0, 13.60, 13.40, 60.0, 11.0, 30.8, 370, false), "round"), "paper"),
         };
     }();
     return v;
@@ -517,17 +520,24 @@ void syncBarrels(Design& d) {
     BreechDef& br = d.breech;
     if (!br.on) { br = BreechDef(); br.on = true; br.physicalFeed = true; br.feedMode = "single"; }
     V2 rear, muz;
-    barrelEnds(*bs[0], rear, muz);
+    // (0.10.2) a barrel loaded from the muzzle: its breech plug's face is the breech face, the plug is its own breech (it
+    // never opens), and its load is worked out from the bore, the powder and the ball (core/muzzle.cpp)
+    auto ends = [](const BodyDef& b, V2& r, V2& m) { if (b.barrel.muzzle()) muzzle::boreEnds(b, r, m); else barrelEnds(b, r, m); };
+    auto cartOf = [](const BodyDef& b) { return b.barrel.muzzle() ? muzzle::loadOf(b) : b.barrel.cart; };
+    ends(*bs[0], rear, muz);
     br.chamber = bs[0]->id; br.face = rear; br.hasFace = true; br.muzzle = muz; br.hasMuzzle = true;
-    br.cart = bs[0]->barrel.cart; br.cartImpulse = true; applyCartridge(br);
+    if (bs[0]->barrel.muzzle()) { br.breech = bs[0]->id; br.feedMode = "single"; br.physicalFeed = false; }
+    else if (br.breech == bs[0]->id) { br.breech.clear(); br.physicalFeed = true; }   // (made back into a breech-loading barrel)
+    br.cart = cartOf(*bs[0]); br.cartImpulse = true; applyCartridge(br);
     std::vector<ChamberDef> more;
     for (size_t k = 1; k < bs.size(); k++) {
         ChamberDef c;
         for (auto& o : br.more) if (o.chamber == bs[k]->id) c = o;   // keep what was set for it (its breech part, loaded)
         if (c.breech.empty()) c.breech = br.breech;
-        barrelEnds(*bs[k], rear, muz);
+        if (bs[k]->barrel.muzzle()) c.breech = bs[k]->id;
+        ends(*bs[k], rear, muz);
         c.chamber = bs[k]->id; c.face = rear; c.muzzle = muz; c.hasMuzzle = true;
-        c.ownCart = true; c.cart = bs[k]->barrel.cart;
+        c.ownCart = true; c.cart = cartOf(*bs[k]);
         more.push_back(c);
     }
     br.more = more;
@@ -1474,7 +1484,13 @@ std::string designToJson(const Design& d, bool pretty) {
             for (auto& m : b.mounts) ms.push_back({{"type", m.type}, {"at", {m.at.x, m.at.y, m.atZ}}, {"n", {m.nx, m.ny, m.nz}}, {"spin", m.spin}});
             jb["mounts"] = ms;
         }
-        if (b.barrel.on) jb["barrel"] = {{"cartridge", cartToJson(b.barrel.cart)}, {"rifled", b.barrel.rifled}, {"twist", b.barrel.twist}, {"grooves", b.barrel.grooves}, {"muzzleEnd", b.barrel.muzzleEnd}};
+        if (b.barrel.on) {
+            jb["barrel"] = {{"cartridge", cartToJson(b.barrel.cart)}, {"rifled", b.barrel.rifled}, {"twist", b.barrel.twist}, {"grooves", b.barrel.grooves}, {"muzzleEnd", b.barrel.muzzleEnd}};
+            if (b.barrel.muzzle()) {   // (0.10.2) loaded from the muzzle
+                const BarrelDef& R = b.barrel;
+                jb["barrel"]["muzzle"] = {{"bore", R.bore}, {"powder", R.powder}, {"ball", R.ball}, {"shot", R.shot}, {"patch", R.patch}, {"paper", R.paper}};
+            }
+        }
         if (b.rollOn) jb["roll"] = {{"on", true}, {"min", b.rollMin}, {"max", b.rollMax}, {"handle", b.handle}};
         if (b.lugs.on) {
             const auto& L = b.lugs;
@@ -1571,6 +1587,8 @@ std::string designToJson(const Design& d, bool pretty) {
             if (r.cylinder.stroke > 0) jb["cylinder"]["stroke"] = r.cylinder.stroke;
         }
         if (r.feedHelp != 1.0) jb["feedHelp"] = r.feedHelp;
+        if (!r.nipple.empty()) jb["nipple"] = r.nipple;
+        if (r.nippleSet) jb["nippleAt"] = v2j(r.nippleAt);
         if (r.holdOpen) { jb["holdOpen"] = true; if (r.holdAt > 0) jb["holdAt"] = r.holdAt; if (r.holdReleaseMag) jb["holdReleaseMag"] = true; }
         if (!r.gas.empty()) {
             json g = json::array();
@@ -1848,6 +1866,17 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             b.barrel.twist = std::clamp(opt<double>(jr, "twist", 254.0), 50.0, 2000.0);
             b.barrel.grooves = std::clamp(opt<int>(jr, "grooves", 6), 2, 16);
             b.barrel.muzzleEnd = opt<int>(jr, "muzzleEnd", 1) < 0 ? -1 : 1;
+            if (jr.contains("muzzle") && jr["muzzle"].is_object()) {
+                const auto& jm = jr["muzzle"];
+                b.barrel.kind = "muzzle";
+                b.barrel.bore = std::clamp(opt<double>(jm, "bore", 13.72), 2.0, 60.0);
+                b.barrel.powder = std::clamp(opt<double>(jm, "powder", 0.0), 0.0, 2000.0);
+                b.barrel.ball = std::clamp(opt<double>(jm, "ball", 0.0), 0.0, 60.0);
+                b.barrel.shot = opt<std::string>(jm, "shot", "ball");
+                if (b.barrel.shot != "minie" && b.barrel.shot != "conical") b.barrel.shot = "ball";
+                b.barrel.patch = opt<bool>(jm, "patch", true);
+                b.barrel.paper = opt<bool>(jm, "paper", false);
+            }
         }
         if (jb.contains("tilt") && jb["tilt"].is_array() && jb["tilt"].size() >= 2) { b.tiltX = jb["tilt"][0].get<double>(); b.tiltY = jb["tilt"][1].get<double>(); }
         if (jb.contains("rotZ") && jb["rotZ"].is_number()) b.rotZ = jb["rotZ"].get<double>();
@@ -2058,6 +2087,8 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         r.holdAt = opt<double>(jb, "holdAt", 0.0);
         r.holdReleaseMag = opt<bool>(jb, "holdReleaseMag", false);
         r.feedHelp = std::clamp(opt<double>(jb, "feedHelp", 1.0), 0.0, 1.0);
+        r.nipple = opt<std::string>(jb, "nipple", "");
+        if (jb.contains("nippleAt") && jb["nippleAt"].is_array() && jb["nippleAt"].size() >= 2) { r.nippleAt = {jb["nippleAt"][0].get<double>(), jb["nippleAt"][1].get<double>()}; r.nippleSet = true; }
         if (jb.contains("gas") && jb["gas"].is_array())
             for (auto& jg : jb["gas"]) {
                 if (!jg.is_object()) continue;

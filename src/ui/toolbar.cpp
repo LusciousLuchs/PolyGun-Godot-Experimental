@@ -312,6 +312,21 @@ void toolRail() {
         }
         ImGui::End();
     }
+    if (A.tool == Tool::Barrel) {   // (0.10.2) which kind of barrel
+        ImGui::SetNextWindowPos({railPos.x + railSize.x + 6 * s, railPos.y});
+        ImGui::SetNextWindowBgAlpha(0.88f);
+        ImGui::Begin("##barrelkind", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoMove);
+        ImGui::TextDisabled("Barrel");
+        static const char* kinds[4][2] = {{ICON_FA_RING "  Rifled", "Chambered for a cartridge, rifled: spins the bullet so it flies point first"},
+                                          {ICON_FA_CIRCLE "  Smooth bore", "Chambered for a cartridge, no rifling: for shot and slugs"},
+                                          {ICON_FA_GRIP_LINES "  Bored through", "A plain tube with a hole right through it: no chamber, nothing fires from it"},
+                                          {ICON_FA_FIRE "  Musket", "Loaded from the muzzle: powder, then a ball (or a paper cartridge), rammed home,\nfired by a percussion cap. Any bore you like; a slightly big ball still goes (soft lead)."}};
+        for (int k = 0; k < 4; k++) {
+            if (accentButton(kinds[k][0], A.barrelKind == k)) A.barrelKind = k;
+            if (tipHover()) ImGui::SetTooltip("%s", kinds[k][1]);
+        }
+        ImGui::End();
+    }
     if (A.tool == Tool::Circle) {   // which way round: lengthwise (a rod) or across (a plate)
         ImGui::SetNextWindowPos({railPos.x + railSize.x + 6 * s, railPos.y});
         ImGui::SetNextWindowBgAlpha(0.88f);

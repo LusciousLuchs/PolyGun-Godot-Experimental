@@ -1,5 +1,6 @@
 // Gunsmith3D - Test mode: running the simulation, grabbing parts, shot effects.
 #include "app/app.hpp"
+#include "muzzle.hpp"
 #include "app/reltest.hpp"
 #include "app/perf.hpp"
 #include "reliability.hpp"
@@ -110,6 +111,11 @@ void testInput(bool overUI) {
 // Work the action: your recorded animation, or the plain way worked out from the parts (what the reliability test does)
 void workAction() {
     if (!A.S || sim::animPlaying(*A.S)) return;
+    if (A.S->handCocked) {   // (0.10.2) a muzzle loader: the action is the thumb drawing the hammer back
+        if (A.S->cocked) toast("The hammer's already back.");
+        else { muzzle::cock(*A.S); toast("Hammer cocked."); if (SFX.ok && A.sound) PlaySound(SFX.click); }
+        return;
+    }
     A.S->design.anims = A.design.anims;
     if (sim::playAnim(*A.S, "work_action")) { A.running = true; toast("Working the action (your animation)."); return; }   // (running: a paused bench left it frozen, the slide never racked)
     Animation a = sim::autoWorkAction(*A.S);
@@ -171,6 +177,7 @@ void stepSim(float dt) {
             if (SFX.ok && A.sound) PlaySound(SFX.click);
         }
         if (e.kind == sim::Ev::Click) { A.clickT = 1.0f; if (SFX.ok && A.sound) PlaySound(SFX.click); }
+        if (e.kind == sim::Ev::Cap && SFX.ok && A.sound) PlaySound(SFX.cap);
         if (e.kind == sim::Ev::Index && SFX.ok && A.sound) { SetSoundPitch(SFX.click, 1.7f); PlaySound(SFX.click); SetSoundPitch(SFX.click, 1.f); }   // (a cylinder turning)
         if (e.kind == sim::Ev::EjectLive || e.kind == sim::Ev::Chambered) actionEventSound(S, e.kind);
         if (e.kind == sim::Ev::MagLoaded && SFX.ok && A.sound) PlaySound(SFX.click);

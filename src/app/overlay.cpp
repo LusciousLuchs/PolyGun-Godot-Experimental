@@ -1,4 +1,5 @@
 // Gunsmith3D - 2D overlay drawn over the 3D view: handles, joints, labels.
+#include "muzzle.hpp"
 #include "app/refpics.hpp"
 #include "app/app.hpp"
 #include "mounts.hpp"
@@ -119,6 +120,14 @@ void drawOverlay() {
         A.handles.push_back({r, 17, -1, -1}); A.handles.push_back({f, 18, -1, -1});
         label(r, sg.z != 0 ? TextFormat("Rear sight (%s %s)", fmtQ(Q::Length, std::fabs(sg.z)).c_str(), sg.z < 0 ? "left" : "right") : "Rear sight", c);
         label(f, "Front sight", c);
+    }
+    if (br.on && br.hasFace && (br.cart.capFired() || br.cart.kind == "muzzle")) {   // (0.10.2) the nipple a percussion cap sits on
+        int ci = D.bodyIndex(br.chamber);
+        Vector2 s = toScreen(W3(muzzle::nippleAt(D, 0), ci >= 0 ? bodyFront(ci) + 0.2f : 0.2f));
+        Color c{205, 120, 70, 255};
+        DrawCircleV(s, 4.5f, c);
+        if (br.nippleSet) A.handles.push_back({s, 19, -1, -1});
+        label(s, br.nippleSet ? TextFormat("Nipple (%s caps)", muzzle::capFor(D).id) : TextFormat("Nipple (%s caps; place it by hand in the barrel's panel)", muzzle::capFor(D).id), c);
     }
     if (br.on) for (size_t k = 0; k < br.more.size(); k++) {  // further chambers: numbered from 2
         auto& c = br.more[k];
@@ -301,7 +310,7 @@ void drawOverlay() {
         } else if (A.tool == Tool::Barrel) {
             const Cartridge& cart = A.design.breech.on ? A.design.breech.cart : cartridgePresets()[0];
             if (std::hypot(w.x - a.x, w.y - a.y) >= 10) {
-                BodyDef pv = makeBarrel(a, w, cart);
+                BodyDef pv = makeBarrel(a, w, cart, A.barrelKind);
                 for (size_t k = 0; k < pv.pts.size(); k++) DrawLineEx(toScreen(W3(pv.pts[k], 0)), toScreen(W3(pv.pts[(k + 1) % pv.pts.size()], 0)), 2, Color{255, 205, 60, 255});
             }
             viewText((fmtQ(Q::Length, std::hypot(w.x - a.x, w.y - a.y)) + "  breech  \xe2\x86\x92  muzzle").c_str(), m.x + 14, m.y + 12, 12, RAYWHITE);

@@ -1,6 +1,7 @@
 // Gunsmith3D - reliability test (see reliability.hpp).
 #include <chrono>
 #include "reliability.hpp"
+#include "muzzle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -311,7 +312,9 @@ ReliabilityReport runReliability(const Design& design, const ReliabilityOptions&
     const int counterRounds = S.design.breech.rounds;
     run(S, 0.1);
 
+    const bool ml = muzzle::anyMuzzle(S);   // (0.10.2) loaded from the muzzle: powder, ball, ram, cap and cock, all at once here
     auto chamberNext = [&]() {  // get a round into the chamber the way this gun is loaded
+        if (ml) { muzzle::loadNow(S); R.reloads++; return; }
         if (cyl) { if (cylinderLive(S) == 0) { cylinderReload(S); R.reloads++; } return; }
         if (!S.magTmpl && S.feedMode == "internal" && S.rounds == 0) { S.rounds = std::max(1, counterRounds); R.reloads++; }   // (a built-in counter: refill it)
         if (R.singleLoad) { run_.open(); run_.loadAll(); run_.close(); return; }
@@ -348,6 +351,7 @@ ReliabilityReport runReliability(const Design& design, const ReliabilityOptions&
     int limit = o.rounds * 3 + 10;
     while (S.shots < o.rounds && R.attempts < limit && !run_.stop()) {
         if (!anyChambered(S)) chamberNext();
+        else if (ml) muzzle::loadNow(S);   // (a fresh cap after a misfire, the hammer back)
         if (S.malf != Malf::None) {  // jammed while loading
             record(S.malf);
             if (!clear()) { R.gaveUp = true; R.note = std::string("Stuck after a ") + malfName(S.malf) + " that racking didn't clear."; break; }
@@ -374,13 +378,13 @@ ReliabilityReport runReliability(const Design& design, const ReliabilityOptions&
         if (S.shots == before) {
             if (wasChambered) {  // the trigger fell on a chambered round and nothing happened
                 record(S.deadPull || (S.design.breech.openBolt && !S.strikerIgnition && !S.searHeld) ? Malf::FailureToCock : Malf::LightStrike);
-                if (!cyl) run_.cycle();     // work the action to get rid of the dud (a cylinder just turns past it on the next pull)
+                if (!cyl && !ml) run_.cycle();     // work the action to get rid of the dud (a muzzle loader: a fresh cap next time) (a cylinder just turns past it on the next pull)
             } else if (S.malf == Malf::None) {
                 chamberNext();
             }
-        } else if (!R.manual && !cyl && S.malf == Malf::None && S.spent && inBattery(S) && !anyChambered(S)) {
+        } else if (!R.manual && !cyl && !ml && S.malf == Malf::None && S.spent && inBattery(S) && !anyChambered(S)) {
             record(Malf::FailureToEject);   // a self-loader that fired and never opened: the case is still in the chamber
-        } else if (R.manual && !cyl && S.malf == Malf::None && !anyChambered(S)) {  // (another barrel still loaded: fire that first)
+        } else if (R.manual && !cyl && !ml && S.malf == Malf::None && !anyChambered(S)) {  // (another barrel still loaded: fire that first)
             run_.cycle();
         }
         if (S.malf != Malf::None) {

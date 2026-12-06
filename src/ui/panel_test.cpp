@@ -5,6 +5,7 @@
 #include "app/app.hpp"
 #include "app/energy.hpp"
 #include "heat.hpp"
+#include "muzzle.hpp"
 #include "app/range.hpp"
 #include "mounts.hpp"
 #include "app/fitbench.hpp"
@@ -731,6 +732,50 @@ void testPanel() {
         ImGui::TextColored(hc, "Barrel %.0f\xC2\xB0" "C%s", S.barrelC, S.barrelRuined ? ": ruined (shots go wide and slow)" : S.barrelC > heat::FAILS ? ": too hot, rounds misfire"
                                                              : S.barrelC > heat::HOT ? ": hot, shots wander" : "");
         if (S.barrelC > 60 && ImGui::SmallButton("Cool the barrel")) S.barrelC = heat::AMBIENT;
+    }
+    if (muzzle::anyMuzzle(S)) {   // (0.10.2) a muzzle loader: what's down each bore, and loading it step by step
+        ImGui::Spacing();
+        ImGui::SeparatorText("Muzzle loading");
+        int nch = sim::chamberCount(S);
+        static int mlK = 0;
+        mlK = std::clamp(mlK, 0, nch - 1);
+        for (int k = 0; k < nch; k++) if (muzzle::isMuzzle(S, k)) {
+            std::string st = muzzle::state(S, k);
+            if (nch > 1) { if (ImGui::RadioButton(TextFormat("Barrel %d##mlk%d", k + 1, k), mlK == k)) mlK = k; ImGui::SameLine(); }
+            ImGui::TextDisabled("%s", st.c_str());
+        }
+        if (S.handCocked) ImGui::TextDisabled("Hammer %s", S.cocked ? "cocked" : "down (B cocks it)");
+        if (muzzle::busy(S)) {
+            const auto& st = S.loading.front();
+            ImGui::ProgressBar((float)std::clamp(S.loadT / std::max(0.01, st.dur), 0.0, 1.0), {-1, 0}, muzzle::doing(S).c_str());
+            if (S.loading.size() > 1) ImGui::TextDisabled("Then %d more step%s.", (int)S.loading.size() - 1, S.loading.size() > 2 ? "s" : "");
+            if (ImGui::SmallButton("Stop loading")) { S.loading.clear(); S.loadT = 0; }
+        }
+        if (!muzzle::isMuzzle(S, mlK)) for (int k = 0; k < nch; k++) if (muzzle::isMuzzle(S, k)) { mlK = k; break; }
+        if (accentButton(TextFormat("Load it  (%s)", keyName(keyOf(Act::Reload))), false, {-1, 0})) { if (muzzle::reload(S) >= 0) A.running = true; else toast("It's loaded, capped and cocked."); }
+        if (tipHover()) ImGui::SetTooltip("Every step in order: powder, ball, ram, cap%s.", S.handCocked ? ", cock" : "");
+        ImGui::TextDisabled("Or one step at a time (mistakes included):");
+        static double mlGr = 0;
+        const BodyDef* bb = nullptr;
+        {
+            const std::string& id = mlK == 0 ? S.design.breech.chamber : S.design.breech.more[mlK - 1].chamber;
+            for (auto& b : S.design.bodies) if (b.id == id) bb = &b;
+        }
+        if (bb && mlGr <= 0) mlGr = muzzle::grains(bb->barrel, muzzle::boreLength(*bb));
+        auto step = [&](const char* label, int kind, const char* tip, double gr = 0) {
+            if (ImGui::Button(label)) { muzzle::queue(S, kind, mlK, gr); A.running = true; }
+            if (tipHover()) ImGui::SetTooltip("%s", tip);
+        };
+        ImGui::SetNextItemWidth(110 * CFG.uiScale);
+        ImGui::DragScalar("##mlgr", ImGuiDataType_Double, &mlGr, 0.5f, nullptr, nullptr, "%.0f gr");
+        ImGui::SameLine(); step("Pour powder", muzzle::Powder, "Down the bore. Poured on top of a ball it sits above it: the ball won't go anywhere.", mlGr);
+        step("Ball", muzzle::Ball, "Start a ball down the bore (with its patch if it takes one). It has to be rammed home onto the powder.");
+        ImGui::SameLine(); step("Paper cartridge", muzzle::Paper, "Bite it open, pour the powder, ball and paper in after it. Still to be rammed.");
+        ImGui::SameLine(); step("Ram", muzzle::Ram, "The ramrod pushes the ball down onto the powder. Fired with a gap, the barrel can bulge.");
+        step("Cap", muzzle::Cap, "A percussion cap on the nipple. Without one the hammer just clicks.");
+        if (S.handCocked) { ImGui::SameLine(); step("Cock", muzzle::Cock, "Draw the hammer back (B)."); }
+        ImGui::SameLine(); step("Pull the ball", muzzle::PullBall, "Screw a ball puller into a ball stuck down a dry bore and draw everything out (slow).");
+        if (S.barrelRuined) ImGui::TextColored(colBad(), "The barrel is ruined. %s restarts the test with a new one.", keyName(keyOf(Act::Restart)));
     }
 
     // ---- more numbers for those who want them (Settings > Interface > Statistics)

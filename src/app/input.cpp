@@ -4,6 +4,7 @@
 #include "app/pieces.hpp"
 #include "app/pose.hpp"
 #include "app/app.hpp"
+#include "muzzle.hpp"
 #include "app/meshtool.hpp"
 #include "app/fitbench.hpp"
 #include "app/view.hpp"
@@ -209,6 +210,10 @@ void handleKeys() {
         if (actPressed(Act::Reload) && A.design.energy.on) {   // an energy weapon: a fresh battery (or nothing to do)
             if (energy::swap(A.design)) toast("Changing the battery.");
             else toast("Its power is inside: it recharges itself when you stop firing.");
+        } else if (actPressed(Act::Reload) && A.S && muzzle::anyMuzzle(*A.S)) {   // (0.10.2) loaded from the muzzle: step by step
+            if (muzzle::busy(*A.S)) toast("Still loading: " + muzzle::doing(*A.S));
+            else if (muzzle::reload(*A.S) >= 0) { A.running = true; toast("Loading: powder, ball, ram, cap. Watch the steps in the Muzzle loading card."); }
+            else toast("It's loaded, capped and cocked.");
         } else
         if (actPressed(Act::Reload) && A.S && !sim::animPlaying(*A.S)) {   // your reload animation, or the plain swap
             sim::Body* m = sim::seatedMag(*A.S);

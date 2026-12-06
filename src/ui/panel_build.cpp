@@ -1,6 +1,7 @@
 // Gunsmith3D - Designer panel. Four tabs: Inspect (what's selected), Outline (every part and joint),
 // Firing (breech, cartridge, feeding, ignition) and File (save, load, examples). Each shows only what matters
 // for the job at hand; less-used settings fold away.
+#include "muzzle.hpp"
 #include "carve.hpp"
 #include "mounts.hpp"
 #include "app/usertex.hpp"
@@ -1912,6 +1913,77 @@ static void inspectPart(BodyDef& b) {
 
     if (b.barrel.on && section("Barrel", true)) {
         auto& R = b.barrel;
+        {   // (0.10.2) loaded from the breech (a cartridge) or from the muzzle (powder and ball)
+            int ml = R.muzzle() ? 1 : 0;
+            prop("Loaded from", "The breech: a cartridge goes into its chamber.\nThe muzzle: powder, then a ball (or a paper cartridge holding both), rammed down the bore\nonto a breech plug, fired by a percussion cap on a nipple. Any bore you like.");
+            if (ImGui::Combo("##mlkind", &ml, "The breech (a cartridge)\0The muzzle (powder and ball)\0")) {
+                R.kind = ml ? "muzzle" : "";
+                if (ml) R.bore = std::round(R.cart.bulletDia * 100) / 100;   // (the bore it had)
+                editedAny = true;
+            }
+        }
+        if (R.muzzle()) {
+            double L = muzzle::boreLength(b);
+            // the bore: a common size or any number
+            prop("Bore", "Across the lands, in hundredths of an inch (.54) or mm. Any size: the load is worked out from it.");
+            std::string cur = muzzle::caliberName(R.bore) + "  (" + fmtQ(Q::Length, R.bore, 2) + ")";
+            float bw = ImGui::GetContentRegionAvail().x * 0.5f;
+            ImGui::SetNextItemWidth(bw);
+            if (ImGui::BeginCombo("##mlbore", cur.c_str())) {
+                for (auto& c : muzzle::calibers())
+                    if (ImGui::Selectable(TextFormat("%s  (%.2f mm)", c.name, c.mm), std::fabs(R.bore - c.mm) < 0.01)) { R.bore = c.mm; editedAny = true; }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-1);
+            if (numFieldU("##mlboremm", R.bore, 0.05, Q::Length, 2)) { R.bore = std::clamp(R.bore, 2.0, 60.0); editedAny = true; }
+            int sh = R.shot == "minie" ? 1 : R.shot == "conical" ? 2 : 0;
+            prop("Projectile", "Round ball: light, cheap, quick to load with a patch.\nMinie ball: a hollow-based conical bullet that goes down loose and flares into the rifling when it fires.\nConical: a solid bullet, heavier, pressed into the rifling.");
+            if (ImGui::Combo("##mlshot", &sh, "Round ball\0Minie ball\0Conical bullet\0")) { R.shot = sh == 1 ? "minie" : sh == 2 ? "conical" : "ball"; editedAny = true; }
+            if (R.shot == "ball") pCheck("Patched", R.patch, "A greased cloth patch round the ball: it takes the rifling and seals the bore. Without one a\nround ball rattles down a smooth bore (a musket) or has to be bigger than the bore to grip.");
+            if (pCheck("Paper cartridges", R.paper, "Powder and ball wrapped together in paper: bite it open, pour, ram the ball and paper down. Quicker than a flask and a loose ball.")) editedAny = true;
+            bool autoBall = R.ball <= 0;
+            double bd = muzzle::ballDia(R);
+            prop("Ball across", "The projectile's diameter. Soft lead: a little bigger than the bore still goes down (it rams harder),\nmost of a millimetre over won't start. Smaller rattles: gas blows past it and it goes wide.");
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
+            if (numFieldU("##mlball", bd, 0.02, Q::Length, 2)) { R.ball = std::clamp(bd, 1.0, 60.0); editedAny = true; }
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Usual", &autoBall)) { R.ball = autoBall ? 0 : bd; editedAny = true; }
+            muzzle::Fit f = muzzle::fitOf(R);
+            ImGui::PushTextWrapPos(0);
+            if (!f.goes) ImGui::TextColored(colBad(), "%s", f.words.c_str());
+            else if (f.loss < 0.9) ImGui::TextColored(ImVec4{1.f, 0.62f, 0.3f, 1.f}, "%s", f.words.c_str());
+            else muted("%s", f.words.c_str());
+            ImGui::PopTextWrapPos();
+            double usual = muzzle::usualGrains(R, L);
+            double gr = muzzle::grains(R, L);
+            prop("Powder", "Grains of black powder a load. More is faster, but each grain gives less; three times the usual bursts the barrel.");
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
+            if (ImGui::DragScalar("##mlpowder", ImGuiDataType_Double, &gr, 0.5f, nullptr, nullptr, "%.0f gr")) { R.powder = std::clamp(gr, 1.0, 2000.0); editedAny = true; }
+            ImGui::SameLine();
+            if (ImGui::SmallButton(TextFormat("Usual (%.0f)", usual))) { R.powder = 0; editedAny = true; }
+            double m = muzzle::ballMass(R), v = muzzle::velocity(R, gr, m, L) * f.loss;
+            muted("%.1f g (%.0f gr) %s at about %s, %.0f J, from %s of bore.", m, m / 0.0648, muzzle::shotName(R.shot), fmtQ(Q::Velocity, v).c_str(), 0.5 * m / 1000 * v * v,
+                  fmtQ(Q::Length, L, 0).c_str());
+            if (gr > 3 * usual) ImGui::TextColored(colBad(), "Far too much powder: the barrel will burst.");
+            {   // caps: the standard sizes, the nipple takes one
+                auto& br = A.design.breech;
+                const muzzle::CapSize& cap = muzzle::capOf(br.nipple, R.bore);
+                prop("Caps", "Percussion caps come in standard sizes; the nipple is made for one. The big winged musket cap is\nquickest to put on with cold fingers, a #10 the fiddliest. Now and then one pops without lighting the charge.");
+                std::string cn = br.nipple.empty() ? std::string("Usual: ") + cap.name : cap.name;
+                if (ImGui::BeginCombo("##mlcap", cn.c_str())) {
+                    if (ImGui::Selectable("The usual for this bore", br.nipple.empty())) { br.nipple.clear(); editedAny = true; }
+                    for (auto& c : muzzle::capSizes()) if (ImGui::Selectable(c.name, br.nipple == c.id)) { br.nipple = c.id; editedAny = true; }
+                    ImGui::EndCombo();
+                }
+                if (pCheck("Nipple placed by hand", br.nippleSet, "Off: it sits on a bolster over the back of the bore. On: drag its dot in the view\n(a drawn hammer has to come down on it).")) {
+                    if (br.nippleSet) br.nippleAt = muzzle::nippleAt(A.design, 0);
+                    editedAny = true;
+                }
+            }
+            double tLoad = (R.paper ? 4.5 : 3.0 + (R.shot == "ball" && (R.patch) ? 2.5 : 1.4)) + (1.0 + L / 700) * f.rams + muzzle::capOf(A.design.breech.nipple, R.bore).seconds;
+            muted("About %.0f s to load: %s, ram, cap%s.", tLoad, R.paper ? "bite and pour the cartridge" : "powder, ball", A.design.breech.ignition == "striker" ? "" : ", cock");
+        } else {
         prop("Chambered for", "The cartridge its chamber is cut for. Each barrel can take its own.");
         if (ImGui::BeginCombo("##bcart", R.cart.name.c_str())) {
             for (auto& c : cartridgePresets()) if (ImGui::Selectable(c.name.c_str(), R.cart.name == c.name)) { R.cart = c; editedAny = true; }
@@ -1920,6 +1992,7 @@ static void inspectPart(BodyDef& b) {
             ImGui::EndCombo();
         }
         muted("Bore %s, chamber %s deep.", fmtQ(Q::Length, R.cart.bulletDia, 2).c_str(), fmtQ(Q::Length, R.cart.caseLen, 1).c_str());
+        }   // (a breech-loading barrel's cartridge)
         int bore = R.rifled ? 0 : 1;
         prop("Bore", "Rifled: spiral grooves spin the bullet, which keeps it flying point first.\nSmoothbore: for shot (pellets spread more from rifling) and for slugs made for it.\nWhat it does to accuracy comes with the firing range.");
         if (ImGui::Combo("##rifling", &bore, "Rifled\0Smoothbore\0")) { R.rifled = bore == 0; editedAny = true; }
@@ -1927,14 +2000,14 @@ static void inspectPart(BodyDef& b) {
             double inches = R.twist / 25.4;
             if (pNum("Twist", inches, 0.5, "1 turn in %.1f\"", "How far the bullet travels down the bore for one turn of the rifling. Faster twists (fewer inches) suit longer, heavier bullets.")) R.twist = std::clamp(inches, 2.0, 80.0) * 25.4;
             V2 r0, m0;
-            double rifled = barrelEnds(b, r0, m0) ? std::max(0.0, std::hypot(m0.x - r0.x, m0.y - r0.y) - R.cart.caseLen) : 0;
+            double rifled = barrelEnds(b, r0, m0) ? std::max(0.0, std::hypot(m0.x - r0.x, m0.y - r0.y) - (R.muzzle() ? muzzle::plugLength(R) : R.cart.caseLen)) : 0;
             double turns = rifled / std::max(1.0, R.twist);
             if (pNum("Turns", turns, 0.05, "%.2f along the bore", "How many times the rifling goes round from the chamber to the muzzle. Setting it sets the twist to match this barrel's length.") && turns > 0.01 && rifled > 1)
                 R.twist = std::clamp(rifled / turns, 2.0 * 25.4, 80.0 * 25.4);
             double g = R.grooves;
             if (pNum("Grooves", g, 1, "%.0f")) R.grooves = std::clamp((int)std::lround(g), 2, 16);
         }
-        {   // what it does to the bullet: spun fast enough, it flies point first
+        if (!R.muzzle()) {   // what it does to the bullet: spun fast enough, it flies point first
             double sg = spinStability(R.cart, R.twist, R.rifled);
             bool shot = R.cart.shot();
             if (shot) muted(R.rifled ? "Shot comes out of a rifled bore spinning, and spreads wider." : "Shot from a smooth bore: the usual pattern.");

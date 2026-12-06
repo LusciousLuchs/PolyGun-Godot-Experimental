@@ -7,6 +7,7 @@
 #include "app/fitbench.hpp"
 #include "app/settings.hpp"
 #include "carve.hpp"
+#include "muzzle.hpp"
 #include "app/usertex.hpp"
 #include "app/scene.hpp"
 #include "app/engrave.hpp"
@@ -200,6 +201,14 @@ static std::vector<std::vector<csg::Poly>> partCutters(const BodyDef& d, V2 c) {
         const Cartridge& ct = d.barrel.cart;
         double L = std::hypot(muz.x - rear.x, muz.y - rear.y);
         V2 u{(muz.x - rear.x) / L, (muz.y - rear.y) / L};
+        if (d.barrel.muzzle()) {   // (0.10.2) loaded from the muzzle: one bore, closed by the breech plug, no chamber
+            V2 face, m2;
+            muzzle::boreEnds(d, face, m2);
+            CarveDef bo; bo.shape = "circle"; bo.at = muz; bo.atZ = 0; bo.dx = -u.x; bo.dy = -u.y; bo.dz = 0;
+            bo.w = bo.h = d.barrel.bore; bo.depth = std::max(1.0, std::hypot(muz.x - face.x, muz.y - face.y));
+            cuts.push_back(bo);
+            goto cylinder;
+        }
         CarveDef ch; ch.shape = "circle"; ch.at = rear; ch.atZ = 0; ch.dx = u.x; ch.dy = u.y; ch.dz = 0;
         ch.w = ch.h = std::max(ct.baseDia, ct.shoulderDia) + 0.4; ch.depth = ct.caseLen;
         cuts.push_back(ch);
@@ -207,6 +216,7 @@ static std::vector<std::vector<csg::Poly>> partCutters(const BodyDef& d, V2 c) {
         cuts.push_back(bo);
         // (the rifling is drawn as a spiral along the bore: see drawRifling)
     }
+    cylinder:
     {   // a revolving cylinder: its chambers bored right through it, round the axis
         const BreechDef& br = A.design.breech;
         CylGeo g = cylGeo();
@@ -435,7 +445,7 @@ static void partKeys(const BodyDef& d, std::string& base, std::vector<std::strin
     for (double b : d.bulge) k << 'b' << b;
     if (meshShaped(d)) { for (auto& v : d.mesh.v) k << 'M' << v.x << ' ' << v.y << ' ' << v.z; for (auto& f : d.mesh.f) { k << 'f'; for (int q : f) k << q << ' '; } }
     if (depthShaped(d)) for (size_t q = 0; q < d.pts.size(); q++) k << 'D' << d.depthOff[q].x << ' ' << d.depthOff[q].y << ' ' << d.depthZn[q] << ' ' << d.depthZf[q];
-    if (d.barrel.on) k << 'B' << d.barrel.cart.caseLen << ' ' << d.barrel.cart.headDia() << ' ' << d.barrel.cart.baseDia << ' ' << d.barrel.cart.shoulderDia << ' ' << d.barrel.cart.bulletDia << ' ' << d.barrel.rifled << d.barrel.grooves << d.barrel.muzzleEnd;
+    if (d.barrel.on) k << 'B' << d.barrel.cart.caseLen << ' ' << d.barrel.cart.headDia() << ' ' << d.barrel.cart.baseDia << ' ' << d.barrel.cart.shoulderDia << ' ' << d.barrel.cart.bulletDia << ' ' << d.barrel.rifled << d.barrel.grooves << d.barrel.muzzleEnd << (d.barrel.muzzle() ? " ML" + std::to_string(d.barrel.bore) : std::string());
     if (d.hollow.on) { k << 'H' << d.hollow.wall << ' ' << d.hollow.sides; for (double e : d.hollow.edges) k << 'e' << e; }
     if (D.breech.cylinder.on && d.id == D.breech.chamber) { CylGeo g = cylGeo(); k << 'C' << g.n << ' ' << g.r << ' ' << g.len << ' ' << D.breech.cart.headDia() << ' ' << D.breech.cart.baseDia << ' ' << D.breech.cart.shoulderDia; }
     base = k.str();
@@ -591,7 +601,8 @@ static void drawRifling(int tmpl, Matrix M) {
     const BodyDef& d = A.design.bodies[tmpl];
     V2 rear, muz;
     if (!d.barrel.on || !d.barrel.rifled || !barrelEnds(d, rear, muz)) return;
-    const Cartridge& ct = d.barrel.cart;
+    Cartridge ct = d.barrel.cart;
+    if (d.barrel.muzzle()) { ct.bulletDia = d.barrel.bore; ct.caseLen = muzzle::plugLength(d.barrel); }   // (rifled from the plug)
     double L = std::hypot(muz.x - rear.x, muz.y - rear.y);
     if (L <= ct.caseLen + 1 || d.barrel.grooves < 1) return;
     V2 u{(muz.x - rear.x) / L, (muz.y - rear.y) / L}, c = centroidOf(d);
@@ -727,7 +738,7 @@ std::vector<V2> caseProfile(const Cartridge& c) {  // (x along the axis, radius)
         double hl = std::clamp(c.headLen, c.rimThick + 0.5, c.caseLen - 1);
         return {{0, 0}, {0, rim}, {c.rimThick, rim}, {c.rimThick, base + 0.08}, {hl, base + 0.08}, {hl, base * 0.9}};
     }
-    if (c.kind == "caseless") return {{0, 0}, {0, base}, {c.caseLen, base}, {c.caseLen, std::min(base, c.bulletDia / 2)}};
+    if (c.burnsAway()) return {{0, 0}, {0, base}, {c.caseLen, base}, {c.caseLen, std::min(base, c.bulletDia / 2)}};
     std::vector<V2> p = {{0, 0}, {0, rim}, {c.rimThick, rim}};
     if (!c.rimmed) { double g = base * 0.84; p.push_back({c.rimThick, g}); p.push_back({c.rimThick + 0.9, g}); p.push_back({c.rimThick + 1.6, base}); }
     else p.push_back({c.rimThick, base});
@@ -912,12 +923,16 @@ static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float
     RoundMesh& RM = ensureRoundMesh(c);
     Matrix M = MatrixMultiply(alignX(dir), MatrixTranslate(o.x, o.y, o.z));
     setSurface(1.f, 0.3f);  // polished brass and copper
-    if (c.kind == "caseless") {  // a block of propellant: matt
+    bool lead = c.kind == "paper" || c.kind == "muzzle";   // (0.10.2) a bare lead ball or bullet
+    if (c.burnsAway()) {  // a block of propellant (caseless), a paper tube, or loose powder down a bore: matt
         setSpecular(0.15f);
-        if (!caseOnly) drawMesh(RM.caseM, M, shade(Color{122, 98, 70, 255}, bright));
+        Color col = c.kind == "paper" ? Color{226, 214, 186, 255} : c.kind == "muzzle" ? Color{46, 46, 50, 255} : Color{122, 98, 70, 255};
+        if (!caseOnly) drawMesh(RM.caseM, M, shade(col, bright));
         setSurface(1.f, 0.3f);
     } else drawMesh(RM.caseM, M, shade(Color{214, 168, 78, 255}, bright));
-    if (!caseOnly && RM.bullet) drawMesh(RM.bulletM, M, shade(Color{184, 102, 62, 255}, bright));
+    if (lead) setSurface(0.6f, 0.55f);
+    if (!caseOnly && RM.bullet) drawMesh(RM.bulletM, M, shade(lead ? Color{128, 130, 136, 255} : Color{184, 102, 62, 255}, bright));
+    if (lead) setSurface(1.f, 0.3f);
     if (RM.hull) {
         unsigned h = c.hullColor;
         setSpecular(0.35f);  // plastic
@@ -1650,6 +1665,59 @@ static void drawSceneImpl(bool gunOnly) {
                 if (st.spent && A.S->physicalFeed) drawCartridge(c.chamber, c.face, 0, true, cc, mz);
             } else if (!A.S && c.loaded) drawCartridge(c.chamber, c.face, 0, false, c.ownCart ? &c.cart : nullptr, c.hasMuzzle ? &c.muzzle : nullptr);
         }
+    }
+    if (br.on && br.hasFace && !A.design.energy.on) {   // (0.10.2) percussion caps: each nipple, the cap on it, and a ramrod at work
+        int n = 1 + (int)br.more.size();
+        for (int k = 0; k < n; k++) {
+            const std::string& cid = k == 0 ? br.chamber : br.more[k - 1].chamber;
+            const Cartridge& cc = k == 0 || !br.more[k - 1].ownCart ? br.cart : br.more[k - 1].cart;
+            bool ml = A.S ? muzzle::isMuzzle(*A.S, k) : cc.kind == "muzzle";
+            if (!(ml || cc.capFired())) continue;
+            int ci = D.bodyIndex(cid);
+            if (ci < 0) continue;
+            float zc = bodyZ(ci);
+            V2 np = muzzle::nippleAt(D, k);
+            V2 face = k == 0 ? br.face : br.more[k - 1].face, mz = k == 0 ? br.muzzle : br.more[k - 1].muzzle;
+            double L = std::hypot(mz.x - face.x, mz.y - face.y);
+            V2 u = L > 1e-6 ? V2{(mz.x - face.x) / L, (mz.y - face.y) / L} : V2{1, 0}, up{u.y, -u.x};
+            if (up.y > 0) up = {-up.x, -up.y};
+            Vector3 tip = W3(curMM(cid, np), zc), base = W3(curMM(cid, {np.x - up.x * 4, np.y - up.y * 4}), zc);
+            Vector3 ax = Vector3Normalize(Vector3Subtract(tip, base));
+            const muzzle::CapSize& cap = muzzle::capFor(D);
+            setSurface(0.7f, 0.45f);
+            drawCyl(base, tip, (float)(cap.dia / 2 - 0.35) * U, Color{92, 96, 104, 255});   // the nipple
+            bool capped = A.S ? (muzzle::capIndex(*A.S, k) < (int)A.S->capped.size() && A.S->capped[muzzle::capIndex(*A.S, k)]) : true;
+            if (capped) {   // a copper cap pressed on it (a musket cap with its skirt)
+                setSurface(1.f, 0.35f);
+                Vector3 c0 = Vector3Subtract(tip, Vector3Scale(ax, 2.6f * U)), c1 = Vector3Add(tip, Vector3Scale(ax, 0.5f * U));
+                drawCyl(c0, c1, (float)(cap.dia / 2 + 0.25) * U, Color{184, 98, 52, 255});
+                if (std::string(cap.id) == "musket") drawCyl(c0, Vector3Add(c0, Vector3Scale(ax, 0.4f * U)), (float)(cap.dia / 2 + 1.4) * U, Color{184, 98, 52, 255});
+            }
+            setSurface(0.7f, 0.4f);
+        }
+        if (A.S) {   // the ramrod, while it's in use: down the bore from the muzzle and back out
+            int k = 0;
+            double depth = muzzle::ramrod(*A.S, k);
+            if (depth >= 0 && k < n) {
+                const std::string& cid = k == 0 ? br.chamber : br.more[k - 1].chamber;
+                int ci = D.bodyIndex(cid);
+                V2 face = k == 0 ? br.face : br.more[k - 1].face, mz = k == 0 ? br.muzzle : br.more[k - 1].muzzle;
+                double L = std::hypot(mz.x - face.x, mz.y - face.y);
+                if (ci >= 0 && L > 1) {
+                    V2 u{(mz.x - face.x) / L, (mz.y - face.y) / L};
+                    const auto& bb = D.bodies[ci].barrel;
+                    double bore = bb.muzzle() ? bb.bore : br.cart.bulletDia;
+                    double powder = A.S->design.breech.cart.caseLen;   // (the ball sits on the powder)
+                    double in = depth * std::max(0.0, L - powder - bore), rod = L + 90;
+                    V2 t = {mz.x - u.x * in, mz.y - u.y * in}, e = {t.x + u.x * rod, t.y + u.y * rod};
+                    float zc = bodyZ(ci);
+                    setSurface(0.75f, 0.4f);
+                    drawCyl(W3(curMM(cid, t), zc), W3(curMM(cid, e), zc), (float)(bore * 0.42 / 2) * U, Color{150, 152, 158, 255});
+                    drawCyl(W3(curMM(cid, t), zc), W3(curMM(cid, {t.x + u.x * 8, t.y + u.y * 8}), zc), (float)(bore * 0.86 / 2) * U, Color{170, 160, 140, 255});   // its tip
+                }
+            }
+        }
+        setSpecular(0.3f);
     }
     for (auto& s : A.shells) drawCartridgeAt(Vector3Subtract(s.p, Vector3Scale(s.dir, s.len / 2)), s.dir, true);
     // loose rounds: on the bench, in the hand, or sitting in the open action

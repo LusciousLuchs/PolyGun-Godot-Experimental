@@ -4,7 +4,7 @@
 #include "app/app.hpp"
 #include "shotsound.hpp"
 
-struct Sfx { Sound bang{}, clack{}, click{}, tick{}; bool ok = false; bool recorded = false; };  // tick: interface
+struct Sfx { Sound bang{}, clack{}, click{}, tick{}, cap{}; bool ok = false; bool recorded = false; };  // tick: interface
 void uiTick();  // the soft interface click
 extern Sfx SFX;
 

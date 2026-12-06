@@ -3,7 +3,7 @@
 #include "app/app.hpp"
 
 V2 measureSnap(V2 w);  // the Measure tool's snapping
-BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cart);  // the Barrel tool's part
+BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cart, int kind = 0);  // the Barrel tool's part (kind: App::barrelKind)
 void rotateBody(int i, V2 centre, double deg);
 bool partRingsInput(bool overUI);   // the selected part's rotation rings (Select tool): true while they have the mouse
 void partRingsDraw();

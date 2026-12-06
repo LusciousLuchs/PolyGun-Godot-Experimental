@@ -1,6 +1,7 @@
 #include "solver_internal.hpp"
 #include "carve.hpp"
 #include "heat.hpp"
+#include "muzzle.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -258,7 +259,7 @@ static void cylinderStep(Sim& S) {
     } else if (d < stroke * 0.3) S.cylArmed = true;
 }
 bool anyChambered(Sim& S) { return chamberedCount(S) > 0; }
-static bool leavesCase(const Sim& S) { return S.design.breech.cart.kind != "caseless"; }  // caseless rounds burn away
+static bool leavesCase(const Sim& S) { return !S.design.breech.cart.burnsAway(); }  // caseless, paper and muzzle loads burn away
 static void fireChamber(Sim& S) {  // the chamber that's swapped in goes off
     if (S.barrelC > heat::FAILS) {   // too hot: the primer cooks soft, the powder burns wrong: this one may not go
         S.heatRng ^= S.heatRng << 13; S.heatRng ^= S.heatRng >> 17; S.heatRng ^= S.heatRng << 5;
@@ -269,9 +270,11 @@ static void fireChamber(Sim& S) {  // the chamber that's swapped in goes off
         }
     }
     S.barrelC += S.barrelPer;
+    S.shotPower = 1;
     S.fireT = S.t;
     if (!S.chambers.empty()) S.chambers[S.cur].shotT = S.t;
     S.chambered = false; S.spent = leavesCase(S); S.shots++; S.recoilPeak = 0; S.recoilImpulse = 0;
+    if (muzzle::isMuzzle(S, S.cur)) muzzle::shot(S);   // what was down the bore: its own push and what it throws
     S.events.push_back({Ev::Bang, S.t});
     // designed lugs too small for the push: they shear, and nothing holds the bolt any more
     for (auto& J : S.joints)
@@ -279,6 +282,23 @@ static void fireChamber(Sim& S) {  // the chamber that's swapped in goes off
             J.broken = true;
             if (S.malf == Malf::None) { S.malf = Malf::LugsSheared; S.malfCount[(int)Malf::LugsSheared]++; S.events.push_back({Ev::Malfunction, S.t}); }
         }
+}
+// The hammer or striker comes down on the chamber that's swapped in: a cartridge's primer, or a percussion cap on its
+// nipple (no cap: a click; a cap and nothing to light, or a cap that fails: just the cap's pop). True if it fired.
+static bool strike(Sim& S) {
+    if (muzzle::needsCap(S, S.cur)) {
+        int ci = muzzle::capIndex(S, S.cur);
+        if (ci < 0 || ci >= (int)S.capped.size() || !S.capped[ci]) { S.events.push_back({Ev::Click, S.t}); return false; }
+        S.capped[ci] = 0;
+        if (!S.chambered || muzzle::capFails(S)) {
+            if (S.chambered) { S.malfCount[(int)Malf::LightStrike]++; S.events.push_back({Ev::Malfunction, S.t}); }
+            S.events.push_back({Ev::Cap, S.t});
+            return false;
+        }
+    }
+    if (S.chambered) { fireChamber(S); return true; }
+    S.events.push_back({Ev::Click, S.t});
+    return false;
 }
 static constexpr int MAX_SPAWNED = 200;  // magazines and loose rounds added during a test
 static void reshapeRolled(Body& b);
@@ -681,6 +701,7 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
         if (!R.pieces.empty()) placePieces(R);
         s.chambered = false; s.searHeld = true; s.searUp = true;
     }
+    muzzle::setup(s);   // muzzle-loaded chambers and percussion caps (nothing for other guns)
     return std::move(S);
 }
 
@@ -1268,7 +1289,7 @@ static void gasForces(Sim& S) {
         useChamber(S, 0);
         if (!hasMuz || !CH) continue;
         double Lb = std::hypot(muz.x - face.x, muz.y - face.y) / 1000, x0 = c.caseLen / 1000, Lt = std::max(0.01, Lb - x0);
-        double v = std::max(30.0, c.velocity * std::sqrt(std::max(0.1, S.powerScale)));
+        double v = std::max(30.0, c.velocity * std::sqrt(std::max(0.1, S.powerScale * S.shotPower)));
         double m = c.bulletMass / 1000 * std::max(1, c.projectiles), dia = c.bulletDia / 1000, Ab = 3.14159265358979 * dia * dia / 4;
         if (c.shot()) { m = c.pelletMass() / 1000 * std::max(1, c.projectiles); dia = c.baseDia * 0.92 / 1000; Ab = 3.14159265358979 * dia * dia / 4; }
         if (Ab <= 0 || m <= 0) continue;
@@ -1389,7 +1410,7 @@ void substep(Sim& S) {
         double tau = 0.004, mGun = 0;
         for (auto& b : S.bodies) if (!b.isRound && !b.isMag && b.m > 0 && !b.root) mGun += b.m;
         mGun = std::max(mGun, 0.3) + 0.5;  // plus the hand and wrist that go with it
-        double a = S.limp * S.design.breech.impulse * S.powerScale / mGun / tau * std::exp(-(S.t - S.fireT) / tau);
+        double a = S.limp * S.design.breech.impulse * S.powerScale * S.shotPower / mGun / tau * std::exp(-(S.t - S.fireT) / tau);
         acc.x += std::cos(S.CH->a) * a; acc.y += std::sin(S.CH->a) * a;
     }
     for (auto& b : S.bodies) {  // gravity (and the shooter's motion) acts on every moving part
@@ -1450,7 +1471,7 @@ void substep(Sim& S) {
         if (!(S.t >= t0 && S.t < t0 + dur)) continue;
         useChamber(S, k);
         if (!S.BR || !S.hasFace) continue;
-        double F = br.impulse * S.powerScale / dur, cx = std::cos(S.CH->a), cy = std::sin(S.CH->a);
+        double F = br.impulse * S.powerScale * S.shotPower / dur, cx = std::cos(S.CH->a), cy = std::sin(S.CH->a);
         V2 p = wpt(*S.BR, S.faceB);
         Body& b = *S.BR;
         double rx = p.x - b.x, ry = p.y - b.y;
@@ -1772,6 +1793,11 @@ void substep(Sim& S) {
                 useChamber(S, k);
                 if (!S.BR || !S.hasFace) continue;
                 V2 primer = wpt(*S.BR, S.faceB);
+                if (muzzle::needsCap(S, k)) {   // a percussion cap: the hammer has to come down on its nipple
+                    const std::string& cid = k == 0 ? S.design.breech.chamber : S.design.breech.more[k - 1].chamber;
+                    V2 n = designToWorld(S, cid, muzzle::nippleAt(S.design, k));
+                    primer = {n.x / 1000, n.y / 1000};
+                }
                 double dk = std::hypot(tip.x - primer.x, tip.y - primer.y);
                 if (br.cart.kind == "rimfire") {  // the priming is in the rim: only a blow on its edge (above or below the bore) fires it
                     double rr = std::max(0.5, br.cart.rimDia / 2 - 0.6) / 1000, ux = -std::sin(S.CH->a), uy = std::cos(S.CH->a);
@@ -1790,8 +1816,7 @@ void substep(Sim& S) {
             if (d > 0.004) S.primed = true;
             if (S.primed && d < 0.0012 && std::hypot(vx, vy) > br.igniteSpeed && S.t > S.fireT + dur * 2) {
                 S.primed = false;
-                if (S.chambered && inBattery(S)) fireChamber(S);
-                else if (inBattery(S)) S.events.push_back({Ev::Click, S.t});
+                if (inBattery(S)) strike(S);
             }
             useChamber(S, 0);
         } else if (br.openBolt) {
@@ -1836,14 +1861,13 @@ void substep(Sim& S) {
             if (S.searUp && !S.searHeld && gap >= at) { S.searHeld = true; S.boltFree = false; }
         } else {
             // The built-in hammer or striker: no parts, but the action must open far enough to cock it again.
-            if (br.cockAt <= 0 || gap >= br.cockAt) S.cocked = true;
+            if (!S.handCocked && (br.cockAt <= 0 || gap >= br.cockAt)) S.cocked = true;   // (a muzzle loader's is cocked by the thumb)
             auto ignite = [&]() {  // the hammer reaches the primer
                 S.igniteAt = -1;
                 int n = chamberCount(S);
                 if (n == 1) {
                     if (!inBattery(S)) return;
-                    if (S.chambered) fireChamber(S);
-                    else S.events.push_back({Ev::Click, S.t});
+                    strike(S);
                     return;
                 }
                 // several chambers: the next loaded one in turn, or every loaded one at once (a volley)
@@ -1853,7 +1877,11 @@ void substep(Sim& S) {
                     useChamber(S, k);
                     if (!S.BR || !S.hasFace || !inBattery(S)) continue;
                     closed = true;
-                    if (S.chambered) { fireChamber(S); fired = true; S.nextChamber = (k + 1) % n; }
+                    bool capped = muzzle::needsCap(S, k) && muzzle::capIndex(S, k) < (int)S.capped.size() && S.capped[muzzle::capIndex(S, k)];
+                    if (S.chambered || capped) {   // (a cap on an empty bore still goes off)
+                        if (strike(S)) { fired = true; S.nextChamber = (k + 1) % n; }
+                        else if (capped) fired = br.fireOrder != "together";   // (the pull went to that one)
+                    }
                 }
                 useChamber(S, 0);
                 if (closed && !fired) S.events.push_back({Ev::Click, S.t});
@@ -1879,7 +1907,7 @@ void substep(Sim& S) {
                     if (fresh && burst) S.burstLeft = std::max(1, br.burst);
                     if (S.cocked || br.doubleAction) {
                         if (fresh && hasCylinder(S) && br.cylinder.indexBy.empty()) cylinderIndex(S);   // double action: the pull turns the cylinder first
-                        S.cocked = br.cockAt <= 0;  // it falls; older designs are cocked again at once
+                        S.cocked = !S.handCocked && br.cockAt <= 0;  // it falls; older designs are cocked again at once
                         S.deadPull = false;
                         if (burst) S.burstLeft--;
                         S.igniteAt = S.t + br.lockTime / 1000;
@@ -2147,6 +2175,7 @@ int run(Sim& S, double dt, int maxSteps, double budgetMs) {
         if (S.cheatForce && i % 20 == 0) bruteForceTick(S);
         if (budgetMs > 0 && (i & 7) == 7 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > budgetMs) break;
     }
+    muzzle::tick(S, done * H);   // loading by hand, step by step
     if (S.barrelC > heat::AMBIENT) {   // the barrel cools toward the room
         if (S.barrelC > heat::RUINED) S.barrelRuined = true;   // (the steel loses its temper: it stays ruined)
         S.barrelC -= (S.barrelC - heat::AMBIENT) * std::min(1.0, S.barrelCool * done * H);

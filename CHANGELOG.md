@@ -8,6 +8,17 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.2-alpha
+
+Muzzle loaders, percussion caps and paper cartridges:
+
+- **Four kinds of barrel.** When you pick the Barrel tool, a strip beside it offers *Rifled*, *Smooth bore*, *Bored through* (a plain tube with a hole, no chamber) and *Musket* (loaded from the muzzle).
+- **Any bore you like.** A musket barrel isn't tied to a round from a list. Pick a common calibre (.31 to .75) or type your own, then choose the powder, the projectile (round ball, Minié or conical bullet), patched or bare, and the ball's size. Soft lead lets a slightly oversized ball go down, but it's slower to ram. Too big won't start. A loose ball rattles and loses speed and accuracy. The panel shows how it fits and the speed and energy you'll get.
+- **Percussion caps** in the standard sizes (#10, #11, #12, musket). The nipple takes one size; drag its dot to place it. Caps sometimes fail.
+- **Loading by hand, step by step.** On the bench or the range, R loads it: powder, ball, ram, cap. Each step takes time, and you can watch the ramrod. B cocks the hammer. The bench's *Muzzle loading* card lets you do each step yourself.
+- **Mistakes do what they would.** A ball with no powder under it just pops the cap. Two charges can burst the barrel. A ball not rammed home can bulge it. Powder poured on top of a ball does nothing until you pull the ball.
+- **Paper cartridges** for breechloaders: a new round type that burns away and is fired by a cap.
+
 ## 0.10.1-alpha
 
 Designer clean-up, part 1:

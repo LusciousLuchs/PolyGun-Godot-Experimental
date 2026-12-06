@@ -27,6 +27,9 @@ struct Cartridge {
     //   rimfire     the priming is in the rim: the firing pin has to hit the rim's edge, not the middle
     //   shotshell   a hull (plastic or paper) on a brass head, crimped shut, holding shot or a slug; no bullet shows
     //   caseless    the propellant is the round's body and burns away: nothing is left to extract
+    //   paper       (0.10.2) powder and bullet wrapped in paper: burns away like caseless, and a percussion cap on a nipple
+    //               fires it (put on as the breech closes, as a pellet primer would)
+    //   muzzle      (0.10.2) a muzzle-loader's load (powder and ball down the bore): made by the barrel, never picked
     std::string kind = "centerfire";
     int projectiles = 1;                // bullets, balls or pellets fired at once
     double shotDia = 0;                 // shotshells: pellet size, mm. 0 = a slug (bulletMass)
@@ -36,6 +39,8 @@ struct Cartridge {
     double pelletMass() const { double r = shotDia / 20.0; return 4.18879 * r * r * r * 11.34; }  // g, a lead ball
     double payloadMass() const { return (shot() ? pelletMass() : bulletMass) * (projectiles < 1 ? 1 : projectiles); }  // g, all of it
     double headDia() const { return rimDia > baseDia ? rimDia : baseDia; }
+    bool burnsAway() const { return kind == "caseless" || kind == "paper" || kind == "muzzle"; }   // nothing left to extract
+    bool capFired() const { return kind == "paper" || kind == "muzzle"; }                           // a percussion cap fires it
     double impulse() const { return payloadMass() / 1000.0 * velocity * 1.35; }  // N*s, payload plus a share for the gas
     double energy() const { return 0.5 * payloadMass() / 1000.0 * velocity * velocity; }  // J
 };
@@ -106,6 +111,18 @@ struct BarrelDef {
     double twist = 254;           // rifling: mm of barrel per turn (254 = 1 in 10")
     int grooves = 6;
     int muzzleEnd = 1;            // which end is the muzzle, along the part's axis: +1 or -1
+    // (0.10.2) Loaded from the muzzle: a breech plug closes its back end and no chamber is cut. Powder, then a ball (or
+    // a paper cartridge holding both) go down the bore and are rammed home; a percussion cap on the nipple fires it.
+    // The bore is any size: the load is worked out from it (core/muzzle.cpp), not picked from a list of cartridges.
+    // "" = an ordinary barrel, chambered for `cart` (older blueprints).
+    std::string kind;
+    double bore = 13.72;          // muzzle: across the lands, mm (.54)
+    double powder = 0;            // muzzle: grains of black powder a load (0 = the usual for this bore and length)
+    double ball = 0;              // muzzle: the ball's diameter, mm (0 = the usual fit for the projectile and patch)
+    std::string shot = "ball";    // muzzle: ball (round), minie (hollow base, expands), conical (solid)
+    bool patch = true;            // muzzle: a greased cloth patch round a round ball
+    bool paper = false;           // muzzle: loaded from paper cartridges (powder and ball wrapped together: quicker)
+    bool muzzle() const { return on && kind == "muzzle"; }
 };
 struct P3d { double x, y, z; };
 // A part made as a free 3D mesh (the 3D vertices tool): its corners anywhere in 3D (design mm: x forward, y down, z depth
@@ -440,6 +457,11 @@ struct BreechDef {
     double feedHelp = 1.0;
     std::vector<GasPortDef> gas;         // gas ports (none in older blueprints)
     CylinderDef cylinder;                // a revolving cylinder (off in older blueprints)
+    // (0.10.2) percussion caps (muzzle loaders and paper cartridges): the nipple's size ("" = by the bore: #10, #11, #12,
+    // or the musket cap) and where it sits (design mm; not set: over the breech face)
+    std::string nipple;
+    V2 nippleAt;
+    bool nippleSet = false;
     bool fullAuto() const { return fireMode == "auto" || (autoFire && fireMode != "burst"); }
 };
 void applyCartridge(BreechDef& b);      // copy round size and impulse from the cartridge

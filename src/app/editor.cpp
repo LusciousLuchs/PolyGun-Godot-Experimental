@@ -243,6 +243,11 @@ bool pointGet(int kind, int i, int v, V2& p) {
     if (kind == 5) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].face : br.face; return true; }
     if (kind == 6) { p = i >= 0 && i < (int)br.more.size() ? br.more[i].muzzle : br.muzzle; return true; }
     if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) { p = D.bodies[i].roundPath[v]; return true; }
+    if (kind == 19) {   // (0.10.2) the nipple, placed by hand
+        if (!br.nippleSet) return false;
+        p = br.nippleAt;
+        return true;
+    }
     if (kind == 17 || kind == 18) {   // (0.9.41) the rear and front sights
         if (!D.sights.on) return false;
         p = kind == 17 ? D.sights.rear : D.sights.front;
@@ -275,6 +280,7 @@ void pointSet(int kind, int i, int v, V2 p) {
     else if (kind == 8 && i >= 0 && i < (int)D.bodies.size() && v >= 0 && v < (int)D.bodies[i].roundPath.size()) D.bodies[i].roundPath[v] = p;
     else if (kind == 17 && D.sights.on) D.sights.rear = p;
     else if (kind == 18 && D.sights.on) D.sights.front = p;
+    else if (kind == 19 && br.nippleSet) br.nippleAt = p;
     else if ((kind == 14 || kind == 15) && br.on && br.hasFace) {   // dragged along the bore: how far open, in mm
         V2 d = boreBack(br);
         double gap = std::max(0.5, (p.x - br.face.x) * d.x + (p.y - br.face.y) * d.y);
@@ -289,7 +295,7 @@ int gPK = -1, gPI = -1, gPV = -1;   // the point the arrows are on (while draggi
 bool pointArrowsShown() {
     if (!(A.mode == Mode::Build && (A.tool == Tool::Select || A.tool == Tool::Faces) && !A.rotateMode && A.dragKind == 0 && !A.faceDragging && !A.posing && CFG.editArrows)) return false;
     int k = A.armedKind;
-    if (!((k >= 1 && k <= 6) || k == 8 || k == 14 || k == 15 || k == 17 || k == 18)) return false;
+    if (!((k >= 1 && k <= 6) || k == 8 || k == 14 || k == 15 || k == 17 || k == 18 || k == 19)) return false;
     if (k == 2 && A.armedI >= 0 && A.armedI < (int)A.design.joints.size() && A.armedV == 0 && A.design.joints[A.armedI].type == "magwell") return false;   // (the seat moves the magazine: drag it)
     V2 p;
     return pointGet(k, A.armedI, A.armedV, p);
@@ -404,8 +410,11 @@ V2 measureSnap(V2 w) {
     return best;
 }
 // A barrel from the breech end (rear) to the muzzle: thick over the chamber, slimmer beyond it; turned round.
-BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cart) {
+BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cartIn, int kind) {
     BodyDef b;
+    Cartridge cart = cartIn;
+    const double mlBore = 13.72;   // a musket barrel starts at .54; its panel sets any bore
+    if (kind == 3) { cart.baseDia = cart.rimDia = cart.shoulderDia = mlBore + 4; cart.bulletDia = mlBore; cart.caseLen = 40; }   // (a thick breech end, like a musket's flats)
     double dx = muzzle.x - rear.x, dy = muzzle.y - rear.y, L = std::hypot(dx, dy);
     double ang = std::atan2(dy, dx) * 180 / 3.14159265358979;
     bool level = std::fabs(ang) < 3 || std::fabs(std::fabs(ang) - 180) < 3;
@@ -418,6 +427,8 @@ BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cart) {
     b.layer = "ABC"; b.fixed = true; b.color = "#3f4654"; b.round = true; b.roundAxis = level ? 0 : 2; b.thick = 2 * rc;
     b.barrel.on = true; b.barrel.cart = cart;
     b.barrel.rifled = cart.kind != "shotshell";   // shot goes down a smooth bore; bullets, a rifled one
+    if (kind == 1) b.barrel.rifled = false;
+    if (kind == 3) { b.barrel.kind = "muzzle"; b.barrel.bore = mlBore; b.barrel.rifled = false; b.barrel.cart = cartIn; }
     fixShape(b);
     carve::RoundAxis ax = carve::roundAxis(b);
     b.barrel.muzzleEnd = dx * ax.dir.x + dy * ax.dir.y >= 0 ? 1 : -1;
@@ -1133,13 +1144,30 @@ void buildInput(bool overUI) {
         if (A.tool == Tool::Barrel) {
             if (std::hypot(w.x - a.x, w.y - a.y) >= 10) {
                 const Cartridge& cart = A.design.breech.on ? A.design.breech.cart : cartridgePresets()[0];
-                BodyDef br = makeBarrel(a, w, cart);
+                BodyDef br = makeBarrel(a, w, cart, A.barrelKind);
                 br.id = uid(); br.name = barrelCount(A.design) ? "Barrel " + std::to_string(barrelCount(A.design) + 1) : "Barrel";
+                if (A.barrelKind == 2) {   // bored through: a plain tube with a hole end to end, not a barrel (nothing fires from it)
+                    V2 r0, m0;
+                    barrelEnds(br, r0, m0);
+                    double L = std::hypot(m0.x - r0.x, m0.y - r0.y);
+                    br.barrel = BarrelDef();
+                    br.name = "Tube " + std::to_string(A.design.bodies.size() + 1);
+                    CarveDef cv; cv.shape = "circle"; cv.at = r0; cv.atZ = 0; cv.dx = (m0.x - r0.x) / L; cv.dy = (m0.y - r0.y) / L; cv.dz = 0;
+                    cv.w = cv.h = std::max(0.5, std::round(cart.bulletDia * 2) / 2); cv.depth = L; cv.name = "Bore";
+                    br.carves.push_back(cv);
+                    A.design.bodies.push_back(br);
+                    A.sel = {1, (int)A.design.bodies.size() - 1, -1};
+                    commit();
+                    toast("A tube bored right through: no chamber, nothing fires from it. Sleeves, shrouds, a pepperbox's blank.");
+                    A.tool = Tool::Select;
+                    return;
+                }
                 A.design.bodies.push_back(br);
                 A.sel = {1, (int)A.design.bodies.size() - 1, -1};
                 syncBarrels(A.design);
                 commit();
-                toast(A.design.breech.breech.empty() ? "Barrel drawn. In Firing, pick the part that closes its breech (a bolt, a slide, a standing breech)."
+                if (A.barrelKind == 3) toast("Musket barrel drawn: loaded from the muzzle (R on the test bench: powder, ball, ram, cap). Bore, ball and powder are in its panel.");
+                else toast(A.design.breech.breech.empty() ? "Barrel drawn. In Firing, pick the part that closes its breech (a bolt, a slide, a standing breech)."
                                                     : "Barrel drawn, chambered for " + cart.name + ". Change it in its panel.");
             } else toast("Drag from the breech end to the muzzle.");
             A.tool = Tool::Select;
@@ -1292,7 +1320,7 @@ void buildInput(bool overUI) {
                 else if (h.kind == 4) A.design.joints[h.i].pb = p;
                 else if (h.kind == 5) { if (h.i >= 0 && h.i < (int)br.more.size()) br.more[h.i].face = p; else br.face = p; }
                 else if (h.kind == 6) { if (h.i >= 0 && h.i < (int)br.more.size()) br.more[h.i].muzzle = p; else br.muzzle = p; }
-                else if (h.kind == 14 || h.kind == 15 || h.kind == 17 || h.kind == 18) pointSet(h.kind, h.i, h.v, p);
+                else if (h.kind == 14 || h.kind == 15 || h.kind == 17 || h.kind == 18 || h.kind == 19) pointSet(h.kind, h.i, h.v, p);
                 if (h.kind != 0 && h.kind != 7) A.dragMoved = true;   // (kind 8: a magazine's round path point)
             }
         } else {

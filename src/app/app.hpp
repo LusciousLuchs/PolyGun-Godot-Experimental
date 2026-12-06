@@ -57,6 +57,7 @@ struct App {
     std::unique_ptr<sim::Sim> S;
     bool running = false;
     int blockKind = 0;                   // the Block tool: 0 a plain block, 1 rounded corners, 2 a wedge, 3 with a slot through it
+    int barrelKind = 0;                  // the Barrel tool (0.10.2): 0 rifled, 1 smooth bore, 2 bored through (a plain tube), 3 musket (loaded from the muzzle)
     bool circleTube = false;             // the Circle tool, lengthwise: a tube (a hole down its middle)
     bool circleLong = true;              // the Circle tool: a long round part lengthwise (a rod), or a round plate across the gun
     Tool tool = Tool::Select;            // (0.9.32: Move is where the designer starts; Push/pull is picked to reshape)

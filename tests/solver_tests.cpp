@@ -26,6 +26,7 @@
 #include "fitting.hpp"
 #include "hand.hpp"
 #include "kits.hpp"
+#include "muzzle.hpp"
 #include "netradio.hpp"
 #include "json.hpp"
 #include <algorithm>
@@ -4517,6 +4518,155 @@ static void roundOverCut() {
         CHECK(slivers(one) == 0, "no slivers left along the rounded edge");
     }
 }
+
+// (0.10.2) Muzzle loaders: a stock and a barrel loaded from the muzzle (or several), built-in hammer cocked by the thumb
+static Design muzzleGun(double bore, double len, int barrels = 1, bool rifled = false) {
+    Design d;
+    d.name = "Test musket";
+    BodyDef st; st.id = "stock"; st.name = "Stock"; st.pts = {{-320, -6}, {10, -6}, {10, 24}, {-320, 70}}; st.fixed = true; st.thick = 34; st.material = "wood";
+    fixShape(st); d.bodies.push_back(st);
+    for (int i = 0; i < barrels; i++) {
+        double y0 = -20 - i * (bore + 9), rc = bore / 2 + 4;
+        BodyDef b; b.id = i ? "barrel" + std::to_string(i + 1) : "barrel"; b.name = b.id;
+        b.pts = {{0, y0 - rc}, {len, y0 - rc}, {len, y0 + rc}, {0, y0 + rc}};
+        b.round = true; b.roundAxis = 0; b.thick = 2 * rc; b.fixed = true;
+        b.barrel.on = true; b.barrel.kind = "muzzle"; b.barrel.bore = bore; b.barrel.rifled = rifled;
+        fixShape(b); d.bodies.push_back(b);
+    }
+    syncBarrels(d);
+    d.breech.ignition = "button"; d.breech.hammer = "hammer"; d.breech.fireMode = "semi";
+    if (barrels > 1) d.breech.fireOrder = "turn";
+    return d;
+}
+static void muzzleLoaders() {
+    std::printf("Muzzle loaders, percussion caps, paper cartridges\n");
+    {   // the loads come out about right, from the bore, the powder and the barrel's length alone
+        auto speed = [](double bore, double len, const char* shot, bool patch, double gr) {
+            Design d = muzzleGun(bore, len); BodyDef& b = d.bodies[1];
+            b.barrel.shot = shot; b.barrel.patch = patch; b.barrel.powder = gr; b.barrel.rifled = true;
+            return muzzle::velocity(b.barrel, gr, muzzle::ballMass(b.barrel), muzzle::boreLength(b)) * muzzle::fitOf(b.barrel).loss;
+        };
+        double v50 = speed(12.70, 711 + 13, "ball", true, 70), v58 = speed(14.73, 1016 + 14, "minie", false, 60), v36 = speed(9.14, 190 + 9, "ball", false, 25);
+        std::printf("  .50 patched ball 70 gr, 28\": %.0f m/s;  .58 Minie 60 gr, 40\": %.0f m/s;  .36 ball 25 gr, 7.5\": %.0f m/s\n", v50, v58, v36);
+        CHECK(v50 > 470 && v50 < 620, ".50 round ball from a long rifle: about 1700-1900 ft/s");
+        CHECK(v58 > 250 && v58 < 350, ".58 Minie ball: about 950 ft/s");
+        CHECK(v36 > 230 && v36 < 380, ".36 revolver-sized ball from a short barrel");
+        Design d = muzzleGun(13.72, 900); BodyDef& b = d.bodies[1];
+        CHECK(std::fabs(muzzle::ballMass(b.barrel) - 4.18879 * std::pow(muzzle::ballDia(b.barrel) / 20, 3) * 11.34) < 1e-6, "a round ball weighs its lead sphere");
+        CHECK(d.breech.cart.kind == "muzzle" && d.breech.breech == "barrel" && d.breech.cart.velocity > 300, "the barrel makes its own load (no cartridge picked)");
+    }
+    {   // soft lead: a slightly big ball still goes (rams harder); much too big won't start
+        Design d = muzzleGun(17.53, 1000); BarrelDef& B = d.bodies[1].barrel;   // .69 smooth bore
+        B.patch = false; B.ball = B.bore + 0.3;
+        muzzle::Fit f = muzzle::fitOf(B);
+        CHECK(f.goes && f.rams > 1.5, "0.3 mm over the bore: it goes, ramming takes longer");
+        B.ball = B.bore + 1.0;
+        CHECK(!muzzle::fitOf(B).goes, "a millimetre over: it won't start down the bore");
+        B.ball = B.bore - 1.0;
+        muzzle::Fit lo = muzzle::fitOf(B);
+        CHECK(lo.goes && lo.loss < 0.6 && lo.spread > 0.01, "a millimetre under: gas blows past, slower and wider");
+        B.ball = 0; B.patch = true;
+        CHECK(muzzle::fitOf(B).goes && muzzle::fitOf(B).loss > 0.99, "the usual patched ball fits");
+    }
+    {   // the bench: starts loaded, capped and cocked; the thumb cocks it; no cap, no shot
+        Design d = muzzleGun(13.72, 900);
+        auto S = sim::build(d); sim::run(*S, 0.003);
+        CHECK(S->handCocked && S->cocked && S->chambered, "starts loaded and cocked");
+        CHECK(pullAndHold(*S, 0.2) == 1, "the trigger fires it");
+        double mv, mg; int nb;
+        CHECK(muzzle::lastShot(*S, 0, mv, mg, nb) && nb == 1 && mv > 300, "one ball out at its speed");
+        CHECK(!S->spent, "nothing left to extract");
+        CHECK(!S->cocked && pullAndHold(*S, 0.2) == 0, "the hammer stays down: a pull does nothing");
+        muzzle::cock(*S);
+        size_t ev = S->events.size();
+        CHECK(pullAndHold(*S, 0.2) == 0, "cocked but no cap and nothing in it: no shot");
+        bool click = false; for (size_t i = ev; i < S->events.size(); i++) if (S->events[i].kind == sim::Ev::Click) click = true;
+        CHECK(click, "the hammer clicks on a bare nipple");
+        // R: powder, ball, ram, cap, cock, taking their time
+        CHECK(muzzle::reload(*S) == 1, "reloading queues one load");
+        sim::run(*S, 5.0);
+        CHECK(!S->chambered || !S->capped[0] || !S->cocked, "not ready after 5 s");
+        sim::run(*S, 10.0);
+        std::printf("  loaded by hand: %s\n", muzzle::state(*S, 0).c_str());
+        CHECK(S->chambered && S->capped[0] && S->cocked && !muzzle::busy(*S), "after 15 s: loaded, rammed, capped, cocked");
+        CHECK(pullAndHold(*S, 0.2) == 1, "and it fires");
+    }
+    {   // mistakes: the ball down first, powder on top
+        Design d = muzzleGun(13.72, 900); d.breech.loaded = false;
+        auto S = sim::build(d); sim::run(*S, 0.003);
+        CHECK(!S->chambered, "starts empty when the design says so");
+        muzzle::queue(*S, muzzle::Ball, 0); muzzle::queue(*S, muzzle::Ram, 0); muzzle::queue(*S, muzzle::Powder, 0, 60);
+        muzzle::queue(*S, muzzle::Cap, 0); muzzle::queue(*S, muzzle::Cock, 0);
+        sim::run(*S, 15);
+        CHECK(pullAndHold(*S, 0.2) == 1, "powder poured on top of a dry ball goes bang");
+        double mv, mg; int nb;
+        muzzle::lastShot(*S, 0, mv, mg, nb);
+        CHECK(nb == 0 && S->charge[0].balls == 1 && S->charge[0].grains == 0, "but the ball stays stuck down the bore");
+        muzzle::queue(*S, muzzle::Cap, 0); muzzle::queue(*S, muzzle::Cock, 0); sim::run(*S, 3);
+        size_t ev = S->events.size();
+        CHECK(pullAndHold(*S, 0.2) == 0, "capped again: no powder under the ball, no shot");
+        bool pop = false; for (size_t i = ev; i < S->events.size(); i++) if (S->events[i].kind == sim::Ev::Cap) pop = true;
+        CHECK(pop, "just the cap's pop");
+        CHECK(muzzle::reload(*S) == 1 && S->loading.front().kind == muzzle::PullBall, "reloading pulls the stuck ball first");
+        sim::run(*S, 30);
+        CHECK(S->chambered && S->charge[0].balls == 1 && S->charge[0].rammed && S->charge[0].grains > 0, "then loads it properly");
+    }
+    {   // too much powder bursts the barrel; a ball left short of the powder can bulge it
+        Design d = muzzleGun(13.72, 900); d.breech.loaded = false;
+        auto S = sim::build(d); sim::run(*S, 0.003);
+        double use = muzzle::usualGrains(S->design.bodies[1].barrel, muzzle::boreLength(S->design.bodies[1]));
+        muzzle::queue(*S, muzzle::Powder, 0, use * 3.5); muzzle::queue(*S, muzzle::Ball, 0); muzzle::queue(*S, muzzle::Ram, 0);
+        muzzle::queue(*S, muzzle::Cap, 0); muzzle::queue(*S, muzzle::Cock, 0);
+        sim::run(*S, 20);
+        CHECK(pullAndHold(*S, 0.2) == 1 && S->barrelRuined, "three and a half charges: the barrel bursts");
+        Design e = muzzleGun(13.72, 900); e.breech.loaded = false;
+        auto T = sim::build(e); sim::run(*T, 0.003);
+        muzzle::queue(*T, muzzle::Powder, 0); muzzle::queue(*T, muzzle::Ball, 0); muzzle::queue(*T, muzzle::Ball, 0); muzzle::queue(*T, muzzle::Ram, 0);
+        muzzle::queue(*T, muzzle::Cap, 0); muzzle::queue(*T, muzzle::Cock, 0);
+        sim::run(*T, 20);
+        pullAndHold(*T, 0.2);
+        double v2, m2; int n2; muzzle::lastShot(*T, 0, v2, m2, n2);
+        CHECK(n2 == 2 && v2 < T->design.breech.cart.velocity * 0.85, "two balls go out together, slower");
+    }
+    {   // two barrels: each its own load and cap, fired in turn
+        Design d = muzzleGun(15.75, 760, 2);
+        CHECK(d.breech.more.size() == 1 && d.breech.more[0].breech == "barrel2" && d.breech.more[0].cart.kind == "muzzle", "the second barrel has its own plug and load");
+        auto S = sim::build(d); sim::run(*S, 0.003);
+        CHECK(pullAndHold(*S, 0.2) == 1, "first barrel");
+        muzzle::cock(*S);
+        CHECK(pullAndHold(*S, 0.2) == 1, "second barrel");
+        CHECK(muzzle::reload(*S) == 2, "both barrels to load");
+    }
+    {   // the reliability test loads it, caps and cocks it every time
+        Design d = muzzleGun(13.72, 900);
+        sim::ReliabilityOptions o; o.rounds = 20;
+        auto R = sim::runReliability(d, o);
+        std::printf("  reliability: %d of %d fired, %d misfires%s%s\n", R.fired, o.rounds, R.jams, R.note.empty() ? "" : ": ", R.note.c_str());
+        CHECK(R.fired == 20 && R.jams <= 2, "a muzzle loader passes the reliability test");
+    }
+    {   // saved and loaded; an older barrel stays a cartridge barrel
+        Design d = muzzleGun(14.73, 1000);
+        d.bodies[1].barrel.shot = "minie"; d.bodies[1].barrel.powder = 60; d.bodies[1].barrel.paper = true; d.breech.nipple = "musket";
+        Design e;
+        CHECK(designFromJson(designToJson(d), e), "loads back");
+        const BarrelDef& B = e.bodies[1].barrel;
+        CHECK(B.muzzle() && std::fabs(B.bore - 14.73) < 1e-9 && B.shot == "minie" && B.powder == 60 && B.paper && e.breech.nipple == "musket", "kept: bore, projectile, powder, paper, cap size");
+        Design old = loadPreset("boltaction");
+        Design o2;
+        designFromJson(designToJson(old), o2);
+        bool anyML = false; for (auto& b : o2.bodies) if (b.barrel.muzzle()) anyML = true;
+        CHECK(!anyML && o2.breech.nipple.empty(), "older guns stay as they were");
+    }
+    {   // a paper cartridge in a breech-loader: it burns away (nothing to extract) and a cap fires it
+        Design d = loadPreset("longrecoil");
+        d.breech.ignition = "button"; d.breech.cockAt = 20;
+        for (auto& c : cartridgePresets()) if (c.kind == "paper") d.breech.cart = c;
+        CHECK(d.breech.cart.kind == "paper" && d.breech.cart.capFired() && d.breech.cart.burnsAway(), "the paper cartridge is in the list");
+        auto S = sim::build(d); sim::run(*S, 0.05);
+        CHECK(S->capped.size() >= 1 && S->capped[0], "capped as it's chambered");
+        CHECK(pullAndHold(*S, 0.3) == 1 && !S->spent, "fires and leaves no case");
+    }
+}
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
@@ -4559,10 +4709,12 @@ int main() {
         else if (o == "autoanim") autoAnimTest();
         else if (o == "animversions") animVersionsTest();
         else if (o == "hand") handSkinTest();
+        else if (o == "muzzle") muzzleLoaders();
         std::printf(failures ? "\n%d check(s) failed\n" : "\nAll checks passed\n", failures);
         return failures ? 1 : 0;
     }
     shotSounds();
+    muzzleLoaders();
     handSkinTest();
     fittingAttachments();
     attachmentsData();

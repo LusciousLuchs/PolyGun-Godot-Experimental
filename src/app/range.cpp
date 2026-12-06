@@ -8,6 +8,7 @@
 #include "app/range.hpp"
 #include "app/energy.hpp"
 #include "heat.hpp"
+#include "muzzle.hpp"
 #include "app/ao.hpp"
 #include "app/radio.hpp"
 #include "app/doors.hpp"
@@ -288,13 +289,23 @@ void fireBullets(int chamber) {
     double cd = cart.shot() ? 0.47 : 0.30;
     double k = 0.5 * 1.2 * cd * 3.14159 * dia * dia / 4 / std::max(1e-4, mass);
     float spread = n > 1 ? 0.025f : 0.0008f;   // pellets open into a pattern; a bullet goes nearly where it's pointed
-    double velK = 1;
+    double velK = 1, v0 = cart.velocity;
+    bool ml = false;   // (0.10.2) a muzzle load: whatever was down the bore (no ball, two balls, a double charge)
+    if (A.S) {
+        double mv, mg; int nb;
+        if (muzzle::lastShot(*A.S, chamber, mv, mg, nb)) {
+            ml = true; n = nb; v0 = mv; mass = mg / 1000.0;
+            const BarrelDef* bd = ci >= 0 ? &A.design.bodies[ci].barrel : nullptr;
+            if (bd) { dia = muzzle::ballDia(*bd) / 1000.0; spread = (float)muzzle::fitOf(*bd).spread; }
+            k = 0.5 * 1.2 * (bd && bd->shot != "ball" ? 0.30 : 0.47) * 3.14159 * dia * dia / 4 / std::max(1e-4, mass);
+        }
+    }
     if (A.S) {   // heat (0.9.24): a hot barrel throws its shots wider; a ruined one wide and slow
         if (A.S->barrelC > heat::HOT) spread += (float)((A.S->barrelC - heat::HOT) / 400 * 0.017);
         if (A.S->barrelRuined) { spread += 0.05f; velK = 0.7; }
     }
     // the barrel's rifling: a bullet spun too slowly (or not at all) tumbles, goes wide and slows; shot spreads more if spun
-    if (ci >= 0 && A.design.bodies[ci].barrel.on) {
+    if (ci >= 0 && A.design.bodies[ci].barrel.on && !ml) {   // (a muzzle load's fit already gave its spread)
         const BarrelDef& bd = A.design.bodies[ci].barrel;
         if (cart.shot()) { if (bd.rifled) spread *= 1.6f; }
         else if (!(cart.kind == "shotshell" && !bd.rifled)) {
@@ -315,11 +326,11 @@ void fireBullets(int chamber) {
     }
     for (int i = 0; i < n; i++) {
         V3 d = gmap::norm(dir + side * rnd(spread) + upv * rnd(spread));
-        R.bullets.push_back({m, d * (cart.velocity * velK), k, 0, 0, mass, -1, 0, dia});
+        R.bullets.push_back({m, d * (v0 * velK), k, 0, 0, mass, -1, 0, dia});
         if (std::getenv("GUNSMITH_RANGEDBG")) std::printf("bullet from %.2f %.2f %.2f dir %.3f %.3f %.3f v %.0f\n", m.x, m.y, m.z, d.x, d.y, d.z, cart.velocity);
     }
     // recoil: the cartridge's push against the gun's weight, felt less in the shoulder than in one hand
-    double v = cart.impulse() / std::max(0.3, R.mass);
+    double v = cart.impulse() * (A.S ? A.S->shotPower : 1.0) / std::max(0.3, R.mass);
     double feel = (R.twoHands ? 0.9 : 1.7) * (R.rested ? 0.6 : 1.0) * (R.deployed ? 0.15 : 1.0)   // (rested on a bipod: the ground takes some)
                 * (R.pl.stance == gmap::Stance::Prone ? 0.7 : R.pl.stance == gmap::Stance::Crouch ? 0.85 : 1.0);   // (down low: steadier)
     R.kickVel += v * feel * 0.045 * R.recoilK * R.riseK;   // (a brake: less kick; a compensator: less climb)
@@ -866,6 +877,13 @@ void reload() {
     }
     if (R.reserve <= 0) { toast("Out of ammunition: find an ammo box."); return; }
     auto& S = *A.S;
+    if (muzzle::anyMuzzle(S)) {   // (0.10.2) loaded from the muzzle, step by step: a load from the reserve for each empty bore
+        if (muzzle::busy(S)) return;
+        int loads = muzzle::reload(S);
+        if (loads < 0) toast("It's loaded, capped and cocked.");
+        else R.reserve = std::max(0, R.reserve - loads);
+        return;
+    }
     S.design.anims = A.design.anims;
     bool empty = sim::seatedMag(S) && sim::seatedMag(S)->rounds == 0 && !S.chambered;
     if (sim::playAnim(S, empty ? "reload_empty" : "reload") || (empty && sim::playAnim(S, "reload"))) return;
@@ -1669,9 +1687,10 @@ void rangeUpdate(float dt, bool modal) {
                 k.spin = 30 + rnd(15.f);
                 k.len = c.caseLen / 1000; k.dia = c.headDia() / 1000;
                 k.col = c.kind == "shotshell" ? GetColor(c.hullColor) : Color{214, 170, 76, 255};
-                if (c.kind != "caseless") R.cases.push_back(k);
+                if (!c.burnsAway()) R.cases.push_back(k);
             }
             if (e.kind == sim::Ev::Click && SFX.ok && A.sound) PlaySound(SFX.click);
+            if (e.kind == sim::Ev::Cap && SFX.ok && A.sound) PlaySound(SFX.cap);
             if (e.kind == sim::Ev::Index && SFX.ok && A.sound) { SetSoundPitch(SFX.click, 1.7f); PlaySound(SFX.click); SetSoundPitch(SFX.click, 1.f); }   // (a cylinder turning)
             if (e.kind == sim::Ev::Malfunction && S.malf != sim::Malf::None && SFX.ok && A.sound) PlaySound(SFX.click);
         }
@@ -2411,6 +2430,13 @@ void rangeHud() {
         Color rc = R.reserve == 0 ? Color{255, 120, 100, 240} : R.reserve < R.reserveMax / 5 ? Color{255, 200, 90, 230} : Color{200, 204, 212, 200};
         viewText(rs.c_str(), W - viewTextWidth(rs.c_str(), 15) - 36, H - 96, 15, rc);
         if (R.reserve == 0) mag = "no spare ammunition: find an ammo box";
+    }
+    std::string mlWords;
+    if (muzzle::anyMuzzle(S)) {   // (0.10.2) a muzzle loader: what's down the bore, or the step being done
+        mlWords = muzzle::busy(S) ? muzzle::doing(S) : muzzle::state(S, 0);
+        if (S.handCocked && !muzzle::busy(S)) mlWords += S.cocked ? ", cocked" : ", hammer down (B cocks)";
+        if (!muzzle::busy(S) && !S.chambered) mlWords += ": R to load";
+        mag = mlWords.c_str();
     }
     viewText(mag, W - viewTextWidth(mag, 12) - 36, H - 32, 12, Color{200, 204, 212, 200});
     if (S.barrelC > 120 || S.barrelRuined) {   // heat (0.9.24): the barrel's temperature once it's warm

@@ -60,7 +60,7 @@ void cartridgeDesigner() {
                 }
         }
     }
-    drawProf(caseProfile(c), c.kind == "caseless" ? IM_COL32(122, 98, 70, 255) : IM_COL32(217, 164, 65, 255));
+    drawProf(caseProfile(c), c.kind == "paper" ? IM_COL32(226, 214, 186, 255) : c.kind == "caseless" ? IM_COL32(122, 98, 70, 255) : IM_COL32(217, 164, 65, 255));
     if (c.nose == "hollow") {  // show the cavity
         auto sh = bulletShape(c);
         if (sh.size() >= 3) {
@@ -117,7 +117,8 @@ void cartridgeDesigner() {
         prop("Kind", "Centrefire: the primer is in the middle of the head.\n"
                      "Rimfire: the priming is in the rim. A drawn firing pin has to strike the rim's edge, not the middle.\n"
                      "Shotshell: a plastic hull on a brass head, crimped shut, holding shot or a slug.\n"
-                     "Caseless: the round is a block of propellant that burns away. Nothing is left to extract.");
+                     "Caseless: the round is a block of propellant that burns away. Nothing is left to extract.\n"
+                     "Paper: powder and bullet wrapped in paper; it burns away too, and a percussion cap fires it.");
         if (ImGui::Combo("##kind", &ki, cartKinds())) {
             std::string was = c.kind;
             c.kind = cartKindId(ki);
@@ -125,12 +126,12 @@ void cartridgeDesigner() {
                 for (auto& p : cartridgePresets()) if (p.kind == "shotshell") { std::string n = c.name; c = p; c.name = n; break; }
             }
             if (c.kind == "rimfire") c.rimmed = true;
-            if (c.kind == "caseless") { c.rimDia = c.baseDia; c.rimThick = 0; c.rimmed = false; }
+            if (c.kind == "caseless" || c.kind == "paper") { c.rimDia = c.baseDia; c.rimThick = 0; c.rimmed = false; }
             if (was == "shotshell" && c.kind != "shotshell") { c.shotDia = 0; c.oal = std::max(c.oal, c.caseLen + c.bulletDia); c.projectiles = 1; }
         }
     }
-    bool shell = c.kind == "shotshell", caseless = c.kind == "caseless";
-    ImGui::PushFont(gFontBold, 15.0f); ImGui::TextUnformatted(shell ? "Shell" : caseless ? "Propellant block" : "Case"); ImGui::PopFont();
+    bool shell = c.kind == "shotshell", caseless = c.burnsAway();
+    ImGui::PushFont(gFontBold, 15.0f); ImGui::TextUnformatted(shell ? "Shell" : c.kind == "paper" ? "Paper tube" : caseless ? "Propellant block" : "Case"); ImGui::PopFont();
     pNumU(shell ? "Length (crimped)" : caseless ? "Length" : "Case length", c.caseLen, 0.1, Q::Length, dec);
     if (!caseless) {
         pNumU("Rim", c.rimDia, 0.05, Q::Length, dec);

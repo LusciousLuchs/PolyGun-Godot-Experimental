@@ -125,6 +125,7 @@ void initSfx() {
     SFX.clack = synth(0.09f, 55.f, 0.8f, 0.7f, 1800);
     SFX.click = synth(0.05f, 90.f, 0.9f, 0.5f, 2600);
     SFX.tick = synth(0.03f, 160.f, 0.5f, 0.25f, 1200);
+    SFX.cap = synth(0.12f, 45.f, 0.75f, 1.1f, 0);   // a percussion cap going off on its own: a sharp pop
     SFX.ok = true;
     loadRecordings();
     radioInit();
