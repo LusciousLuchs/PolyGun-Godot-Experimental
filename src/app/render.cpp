@@ -1394,7 +1394,7 @@ static void drawSceneImpl(bool gunOnly) {
     // (0.9.7, the owner's: no studs and no gun holder on the bench) Test mode stands in the test-firing bunker, the gun
     // clamped in its vise; the designer has the workbench (or a plain floor); Pose has its own floor
     static bool bunkerLit = false;
-    bool bunker = !A.showcase && !A.posing && !gunOnly && A.mode == Mode::Test && A.screen == Screen::Workshop;
+    bool bunker = !A.showcase && !A.posing && !gunOnly && A.mode == Mode::Test && A.screen == Screen::Workshop && !A.wiggle;
     if (!gunOnly) {
         if (bunker) { drawTestBunker(D, py); bunkerLit = true; }
         else if (bunkerLit) { testBunkerLightsOff(); bunkerLit = false; }

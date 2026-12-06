@@ -12,6 +12,7 @@ struct PoseReport {
     double buttOff = 0;                     // mm from the pocket
 };
 
+void poseAnimBody();              // (0.10.0) hands the animation maker your body: the character's shoulders and arms, or the mannequin's
 void enterPose();
 void leavePose();
 void poseView();                 // aim the camera at the mannequin and the gun

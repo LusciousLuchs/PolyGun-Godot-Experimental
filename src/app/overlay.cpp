@@ -103,6 +103,23 @@ void drawOverlay() {
         A.handles.push_back({s, k, -1, -1});
         label(s, k == 14 ? TextFormat("Holds open here (%.1f mm)", sim::holdPoint(br)) : TextFormat("Sear holds here (%.1f mm)", sim::searPoint(br)), c);
     }
+    if (D.sights.on) {   // (0.9.41) the sight line: rear sight to front sight, at its place across the gun, and on back toward the eye
+        const auto& sg = D.sights;
+        float z = (float)(sg.z * U);
+        Vector2 r = toScreen(W3(sg.rear, z)), f = toScreen(W3(sg.front, z));
+        Color c{110, 230, 140, 255};
+        DrawLineEx(r, f, 2, Color{c.r, c.g, c.b, 200});
+        V2 back = sightPointAtX(sg, sg.rear.x - std::max(40.0, std::fabs(sg.front.x - sg.rear.x) * 0.35));
+        Vector2 b = toScreen(W3(back, z));
+        for (int q = 0; q < 10; q += 2) {   // dashed on back toward the eye
+            Vector2 a{r.x + (b.x - r.x) * q / 10.f, r.y + (b.y - r.y) * q / 10.f}, e{r.x + (b.x - r.x) * (q + 1) / 10.f, r.y + (b.y - r.y) * (q + 1) / 10.f};
+            DrawLineEx(a, e, 1.5f, Color{c.r, c.g, c.b, 140});
+        }
+        DrawCircleV(r, 5, c); DrawCircleV(f, 5, c);
+        A.handles.push_back({r, 17, -1, -1}); A.handles.push_back({f, 18, -1, -1});
+        label(r, sg.z != 0 ? TextFormat("Rear sight (%s %s)", fmtQ(Q::Length, std::fabs(sg.z)).c_str(), sg.z < 0 ? "left" : "right") : "Rear sight", c);
+        label(f, "Front sight", c);
+    }
     if (br.on) for (size_t k = 0; k < br.more.size(); k++) {  // further chambers: numbered from 2
         auto& c = br.more[k];
         std::string n = std::to_string(k + 2);

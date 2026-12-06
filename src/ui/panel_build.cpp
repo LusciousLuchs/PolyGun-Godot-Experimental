@@ -2606,6 +2606,51 @@ static void firingTab() {
         else pNumU("Recoil impulse", br.impulse, 0.1, Q::Impulse);
         if (CFG.stats != StatsDetail::Minimal) { pNum("Pressure time", br.dur, 0.1, "%.2f ms", "How long the chamber pressure pushes on the breech."); br.dur = std::max(0.05, br.dur); }
     }
+    if (section("Sights", false)) {
+        // (0.9.41, the owner's: "a sight line setting with an offset, so guns can have offset sights (the Bren, the Chauchat)")
+        auto& sg = D.sights;
+        bool on = sg.on;
+        if (ImGui::Checkbox("Aim along a sight line", &on)) {
+            if (on) autoSights(D); else sg.on = false;
+            A.nextLabel = on ? "Sights" : "No sights";
+            editedAny = true;
+        }
+        if (tipHover()) ImGui::SetTooltip("The line you aim along, from the rear sight to the front sight's tip. Aiming puts your eye on it,\n"
+                                          "and the gun is sighted in so the bullets meet it. Drag its two green dots in the view.\n"
+                                          "Off: you look just over the top of the gun, as before.");
+        if (sg.on) {
+            muted("Drag the green dots in the side view onto your sights, or type them here.");
+            double v[4] = {sg.rear.x, sg.rear.y, sg.front.x, sg.front.y};
+            if (pNumU("Rear sight along", v[0], 0.5, Q::Length, -1, "How far along the gun the rear sight is.", -1e9)) sg.rear.x = v[0];
+            if (pNumU("Rear sight height", v[1], 0.25, Q::Length, -1, "The rear sight's notch or aperture (y is down: smaller is higher).", -1e9)) sg.rear.y = v[1];
+            if (pNumU("Front sight along", v[2], 0.5, Q::Length, -1, "How far along the gun the front sight is.", -1e9)) sg.front.x = v[2];
+            if (pNumU("Front sight height", v[3], 0.25, Q::Length, -1, "The front post's tip (y is down: smaller is higher).", -1e9)) sg.front.y = v[3];
+            double z = sg.z;
+            if (pNumU("Off to the side", z, 0.5, Q::Length, -1, "Sights set off the gun's middle, across it: minus is the left side, plus the right.\n"
+                                                              "A Bren's or a Chauchat's sights sit off to the left of the magazine on top.", -1e9)) sg.z = z;
+            float w3 = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3;
+            double half = 0;   // (half the gun's width at the rear sight, to put them just off its side)
+            for (auto& b : D.bodies) {
+                if (b.magazine) continue;
+                double x0 = 1e9, x1 = -1e9;
+                for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+                if (sg.rear.x >= x0 && sg.rear.x <= x1) half = std::max(half, std::fabs(b.z) + b.thick / 2);
+            }
+            if (ImGui::Button("Left side", {w3, 0})) { sg.z = -std::round(half + 12); editedAny = true; }
+            if (tipHover()) ImGui::SetTooltip("Off to the left, clear of the gun's side (as a Bren's).");
+            ImGui::SameLine(); if (ImGui::Button("Middle", {w3, 0})) { sg.z = 0; editedAny = true; }
+            ImGui::SameLine(); if (ImGui::Button("Right side", {w3, 0})) { sg.z = std::round(half + 12); editedAny = true; }
+            double zm = sg.zeroM;
+            prop("Sighted in at", "The distance the bullets cross the sight line (and for offset sights, come in to it).\n0: 25 m for a gun held in one hand, 100 m in two.");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::DragScalar("##zero", ImGuiDataType_Double, &zm, 1.0f, nullptr, nullptr, zm > 0 ? "%.0f m" : "Usual")) sg.zeroM = std::clamp(zm, 0.0, 1500.0);
+            if (ImGui::IsItemDeactivatedAfterEdit()) editedAny = true;
+            pCheck("Your eye on the line when aiming", sg.eyeOn, "Aiming (in Pose and on the range) puts your eye on this line; only how far back it is stays\n"
+                                                                 "as you posed it. Off: the eye stays where you posed it.");
+            if (ImGui::Button("Lay it along the top of the gun", {-1, 0})) { double keepZ = sg.z; autoSights(D); sg.z = keepZ; editedAny = true; }
+            if (std::fabs(sg.front.x - sg.rear.x) < 5) warn("The front sight should be in front of the rear sight.");
+        }
+    }
     if (section("Feeding", true)) {
         const char* modes[] = {"magazine", "internal", "single"};
         int fm = 0;
@@ -3028,6 +3073,31 @@ void fileButtons() {
         ImGui::TextDisabled("Your parts");
         if (names.empty()) muted("None yet. Select a part and press Save to my parts in its panel.");
         for (auto& n : names) if (ImGui::Selectable(n.c_str())) { if (insertLibraryPart(n)) toast("Added " + n + ". It's selected: drag it into place."); else toast("Couldn't read " + n + "."); }
+        ImGui::Separator();
+        // (0.10.0, the owner's backlog: ready-made mechanisms to drop in and reshape)
+        ImGui::TextDisabled("Ready-made mechanisms");
+        static const char* MK[][3] = {{"toggle", "A toggle lock", "Two links on three pins and a bolt sliding back on a track, a spring pushing it home.\nPush the bolt back and the knee folds up (a Luger's or a Borchardt's)."},
+                                      {"lever", "A lever", "A bar turning on a pin in the frame, a spring bringing it back (a trigger, a sear, a catch)."},
+                                      {"cam", "A cam slot", "A slide on a track with a slanted slot: as it goes back, the follower riding in the slot\nclimbs its own upright slot in the frame (a lifter, a bolt unlocking)."}};
+        for (auto& m : MK) {
+            if (ImGui::Selectable(m[1])) {
+                auto& D = A.design;
+                V2 at{0, 0};
+                if (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)D.bodies.size()) at = centroidOf(D.bodies[A.sel.idx]);
+                else if (!D.bodies.empty()) {
+                    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+                    for (auto& b : D.bodies) for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+                    at = {(x0 + x1) / 2, (y0 + y1) / 2};
+                }
+                at = {std::round(at.x), std::round(at.y)};
+                auto ids = addMechanism(D, m[0], at);
+                if (!ids.empty()) { A.sel = {1, D.bodyIndex(ids.front()), -1}; A.selVs.clear(); }
+                A.nextLabel = std::string("Added ") + m[1];
+                commit();
+                toast(std::string(m[1]) + " added. Move or reshape its parts; Wiggle on the top bar shows how it moves. Its parts pass through others until you give them Solid layers.");
+            }
+            if (tipHover()) ImGui::SetTooltip("%s", m[2]);
+        }
         ImGui::Separator();
         if (ImGui::Selectable("Paste (Ctrl+V)")) pasteClipboard();
         if (ImGui::Selectable("Open the parts folder")) { std::string p = std::filesystem::absolute(PARTS_DIR).string(); openFolder(p); }

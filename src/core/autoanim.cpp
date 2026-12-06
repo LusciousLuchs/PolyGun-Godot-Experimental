@@ -16,6 +16,10 @@ static std::string fmtText(const char* fmt, ...) {
     return buf;
 }
 
+static AnimBody gAnimBody;
+const AnimBody& animBody() { return gAnimBody; }
+void setAnimBody(const AnimBody& b) { gAnimBody = b; }
+
 namespace {
 // ---------------------------------------------------------------- the gun as solid slabs (outline x thickness)
 struct Slab { const BodyDef* b; double x0, y0, x1, y1, z0, z1; };
@@ -93,6 +97,124 @@ void openFingers(const Design& d, HandHold& h, int side, double k = 0.25) {
     for (int dg = 0; dg < DIGIT_COUNT; dg++) { for (int s = 0; s < 3; s++) h.digits[dg].bend[s] *= k; clampDigit(dg, h.digits[dg]); }
     (void)d;
 }
+// ---------------------------------------------------------------- your arms, head and body (0.10.0, the owner's: "check
+// that the weapon's things don't collide with the hands or player character"). A plain stand-in, in millimetres: the body
+// stands where the aiming hold puts it (its frame from the aiming eye), the arms reach for the hands with two bones from
+// the shoulders (as Pose does), the head a ball behind the eye, the chest a thick upright capsule. Worked in the "world"
+// of the hold: x forward, y up, z the gun's right, mm; the gun's own points are (x, -y, z) there, moved by an
+// animation's gun keys about the firing hand.
+HV vadd(HV a, HV b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+HV vsub(HV a, HV b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+HV vmul(HV a, double k) { return {a.x * k, a.y * k, a.z * k}; }
+double vdot(HV a, HV b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+HV vcross(HV a, HV b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+double vlen(HV a) { return std::sqrt(vdot(a, a)); }
+HV vnorm(HV a) { double l = vlen(a); return l > 1e-12 ? vmul(a, 1 / l) : HV{1, 0, 0}; }
+HV rotAbout(HV v, HV k, double ang) {   // Rodrigues, k a unit axis
+    double c = std::cos(ang), s = std::sin(ang);
+    return vadd(vadd(vmul(v, c), vmul(vcross(k, v), s)), vmul(k, vdot(k, v) * (1 - c)));
+}
+HV rx(HV p, double a) { double c = std::cos(a), s = std::sin(a); return {p.x, p.y * c - p.z * s, p.y * s + p.z * c}; }
+HV ry(HV p, double a) { double c = std::cos(a), s = std::sin(a); return {p.x * c + p.z * s, p.y, -p.x * s + p.z * c}; }
+HV rz(HV p, double a) { double c = std::cos(a), s = std::sin(a); return {p.x * c - p.y * s, p.x * s + p.y * c, p.z}; }
+const double DEG = 3.14159265358979 / 180;
+struct GunMove { bool on = false; double g[6] = {0, 0, 0, 0, 0, 0}; HV pv; };
+GunMove gunMoveOf(const Design& d, const double g[6]) {
+    GunMove m;
+    for (int q = 0; q < 6; q++) { m.g[q] = g[q]; if (std::fabs(g[q]) > 1e-9) m.on = true; }
+    const HandHold& f = d.pose.firing;
+    int fi = f.on ? d.bodyIndex(f.part) : -1;
+    m.pv = f.on ? HV{f.at.x, -f.at.y, fi >= 0 ? d.bodies[fi].z : 0} : HV{0, 0, 0};
+    return m;
+}
+// gun design mm -> the hold's world (the gun moved by the key), and back
+HV toWorld(const GunMove& m, HV p) {
+    HV w{p.x, -p.y, p.z};
+    if (!m.on) return w;
+    w = vsub(w, m.pv);
+    w = ry(rz(rx(w, m.g[5] * DEG), m.g[3] * DEG), -m.g[4] * DEG);
+    return vadd(vadd(w, m.pv), HV{m.g[0], m.g[1], m.g[2]});
+}
+HV toGun(const GunMove& m, HV w) {
+    if (m.on) {
+        w = vsub(vsub(w, HV{m.g[0], m.g[1], m.g[2]}), m.pv);
+        w = rx(rz(ry(w, m.g[4] * DEG), -m.g[3] * DEG), -m.g[5] * DEG);
+        w = vadd(w, m.pv);
+    }
+    return {w.x, -w.y, w.z};
+}
+struct BodyFr { HV o, f, u, r; HV at(double a, double b, double c) const { return vadd(o, vadd(vmul(f, a), vadd(vmul(u, b), vmul(r, c)))); } };
+BodyFr bodyFr(const Design& d) {
+    BodyHold h = holdOf(d, HOLD_AIM);
+    double y = h.yaw * DEG;
+    return {{h.eye.x, -h.eye.y, h.eyeZ}, {std::cos(y), 0, std::sin(y)}, {0, 1, 0}, {-std::sin(y), 0, std::cos(y)}};
+}
+// a limb or part of the body as a capsule (in the gun's design mm), and what it is
+struct Cap { HV a, b; double r; int what; };   // what: 0/1 firing/support upper arm, 2/3 forearms, 4 head, 5 chest
+// the arm from the shoulder to the wrist: two bones, the elbow out and down (Pose's reach)
+void armOf(const BodyFr& F, int k, HV wrist, double elbowDeg, HV& S, HV& E) {
+    const AnimBody& B = animBody();
+    const double* s = B.shoulder[k];
+    S = F.at(s[0], s[1], s[2]);
+    double L1 = B.upper[k], L2 = B.fore[k];
+    HV dd = vsub(wrist, S);
+    double dist = vlen(dd);
+    if (dist < 1e-6) { E = S; return; }
+    if (dist > L1 + L2 - 1e-3) { double push = std::min(dist - (L1 + L2) + 1e-3, 70.0); S = vadd(S, vmul(dd, push / dist)); dd = vsub(wrist, S); dist = vlen(dd); }
+    HV dir = vmul(dd, 1 / dist);
+    dist = std::min(dist, L1 + L2 - 1e-3);
+    double a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist), hh = std::sqrt(std::max(0.0, L1 * L1 - a * a));
+    HV pole = vadd(vmul(F.u, -1), vadd(vmul(F.r, k == 0 ? 0.7 : -0.7), vmul(F.f, -0.3)));
+    HV p = vsub(pole, vmul(dir, vdot(pole, dir)));
+    if (vlen(p) < 1e-6) p = {0, -1, 0};
+    p = vnorm(p);
+    if (elbowDeg != 0) { double sg = vdot(vcross(dir, p), F.u) >= 0 ? 1 : -1; p = rotAbout(p, dir, sg * elbowDeg * DEG); }
+    E = vadd(vadd(S, vmul(dir, a)), vmul(p, hh));
+}
+// the wrist of a hand (in the hold's world): on the gun where its hold puts it, or off it (placed, or hanging at the side)
+HV wristOf(const Design& d, const BodyFr& F, const GunMove& m, const HandHold& h, int k) {
+    if (h.on) {
+        HandFrame f = handFrame(d, h, k == 0 ? 1 : -1);
+        if (f.on) return toWorld(m, handToGun(f, handWrist()));
+    }
+    if (h.free) return F.at(h.pos[0], h.pos[1], h.pos[2]);
+    const double* s = animBody().shoulder[k];
+    return F.at(s[0] + 30, s[1] - 555, s[2] + (k == 0 ? 22 : -22));
+}
+std::vector<Cap> bodyCaps(const Design& d, const AnimHands& H) {
+    std::vector<Cap> out;
+    BodyFr F = bodyFr(d);
+    GunMove m = gunMoveOf(d, H.gun);
+    for (int k = 0; k < 2; k++) {
+        const HandHold& h = k == 0 ? H.firing : H.support;
+        HV w = wristOf(d, F, m, h, k), S, E;
+        armOf(F, k, w, h.elbow, S, E);
+        out.push_back({toGun(m, S), toGun(m, E), 44, k});
+        out.push_back({toGun(m, E), toGun(m, w), 36, 2 + k});
+    }
+    out.push_back({toGun(m, F.at(-85, 20, -32)), toGun(m, F.at(-85, 20, -32)), 82, 4});   // the head, behind the eye
+    out.push_back({toGun(m, F.at(-200, -250, -32)), toGun(m, F.at(-200, -560, -32)), 115, 5});   // the chest
+    return out;
+}
+// points along a capsule to test, each with its radius
+template <class Fn> void capPoints(const Cap& c, Fn fn) {
+    double L = vlen(vsub(c.b, c.a));
+    int n = std::max(1, (int)std::ceil(L / 25));
+    for (int i = 0; i <= n; i++) {
+        double t = (double)i / n;
+        if (c.what <= 3 && t > 0.92) continue;   // (an arm's last bit is the wrist, inside the hand: the hand's own bones count it)
+        fn(vadd(c.a, vmul(vsub(c.b, c.a), t)), c.r * 0.75);
+    }
+}
+// bits of the arms inside the gun as it stands (not counting what the hold already has)
+int armClips(const Shape& S, const Design& d, const AnimHands& H) {
+    int n = 0;
+    for (auto& c : bodyCaps(d, H)) {
+        if (c.what > 3) continue;   // (the head and chest against a stock or a grip are the pose's business)
+        capPoints(c, [&](HV p, double r) { if (inGun(S, p, r)) n++; });
+    }
+    return n;
+}
 HandHold& handOf(AnimKey& k, int hand) { return hand == 0 ? k.firing : k.support; }
 bool& gripOf(AnimKey& k, int hand) { return hand == 0 ? k.gripF : k.gripS; }
 void sortKeys(Animation& a) { std::stable_sort(a.keys.begin(), a.keys.end(), [](const AnimKey& x, const AnimKey& y) { return x.t < y.t; }); }
@@ -107,6 +229,9 @@ AnimKey keyAt(const Design& d, const Animation& a, double t) {   // a key that c
 int scanClips(const Shape& S, const Design& d, const Animation& a, double dt, double* worstT = nullptr, int* worstHand = nullptr, bool worstFree = false) {
     if (a.keys.empty()) return 0;
     int base[2] = {clipsOf(S, d, d.pose.firing, 1), clipsOf(S, d, d.pose.support, -1)};
+    // (0.10.0) the arms too, beyond what they have in the hold (a forearm under a fore-end is the hold's own)
+    AnimHands rest; rest.firing = d.pose.firing; rest.support = d.pose.support;
+    int armBase = armClips(S, d, rest);
     int total = 0, worst = 0;
     double end = animLength(a);
     bool counted[2] = {false, false};
@@ -120,6 +245,13 @@ int scanClips(const Shape& S, const Design& d, const Animation& a, double dt, do
             if (grip) counted[k] = true;
             total += c;
             if (c > worst && !(worstFree && grip)) { worst = c; if (worstT) *worstT = t; if (worstHand) *worstHand = k; }
+        }
+        int ac = std::max(0, armClips(S, d, H) - armBase);
+        if (ac > 0) {
+            total += ac;
+            // (the arm of the hand that's off the gun or not holding, as the one to lift)
+            int k = (!H.gripS && H.support.on) ? 1 : (!H.gripF && H.firing.on) ? 0 : -1;
+            if (k >= 0 && ac > worst) { worst = ac; if (worstT) *worstT = t; if (worstHand) *worstHand = k; }
         }
     }
     return total;
@@ -140,6 +272,143 @@ void route(const Shape& S, const Design& d, Animation& a) {
         h.dz += 30;
         openFingers(d, h, wh == 0 ? 1 : -1, 0.5);
     }
+}
+// ---------------------------------------------------------------- the gun as it moves (0.10.0)
+// The animation played through the physics, and at moments of it where each moving part has got to (not rounds, cases or
+// magazines), and which part each hand has hold of. A point of the hands, arms, head or body that a moving part has
+// come into (inside it where it is then, not where it's drawn) is a clash: a slide coming back into the web of the
+// hand, a bolt handle into the face, a charging handle through the support arm.
+struct PartAt { const BodyDef* b; double x, y, a, x0, y0; int root; };
+struct Moment { double t = 0; std::vector<PartAt> parts; int grip[2] = {-1, -1}; };
+std::vector<Moment> record(const Design& d0, const Animation& a, const std::string& slot, bool emptyMag) {
+    std::vector<Moment> out;
+    Design d = d0;
+    d.anims[slot] = a;
+    auto S = sim::build(d);
+    if (!S) return out;
+    sim::run(*S, 0.3);
+    if (emptyMag) {
+        if (sim::Body* m = sim::seatedMag(*S)) m->rounds = 0;
+        S->chambered = false;
+    }
+    sim::playAnim(*S, slot, true);
+    auto rootOf = [&](const sim::Body* b) { const sim::Body* r = b->root ? b->root : b; return (int)(r - &S->bodies[0]); };
+    double next = 0;
+    for (int i = 0; i < 1500 && sim::animPlaying(*S); i++) {
+        sim::run(*S, 0.01);
+        if (S->animT < next) continue;
+        next = S->animT + 0.04;
+        Moment m; m.t = S->animT;
+        std::vector<const BodyDef*> seen;
+        for (auto& b : S->bodies) {
+            if (b.gone || b.fixed || b.isRound || b.isCase || b.isMag || !b.d || b.d->magazine) continue;
+            if (std::hypot(b.x - b.x0, b.y - b.y0) < 0.0005 && std::fabs(b.a) < 0.01) continue;   // (hasn't moved: as drawn)
+            if (std::find(seen.begin(), seen.end(), b.d) != seen.end()) continue;   // (a carved part's slabs move together)
+            seen.push_back(b.d);
+            m.parts.push_back({b.d, b.x, b.y, b.a, b.x0, b.y0, rootOf(&b)});
+        }
+        for (int k = 0; k < 2; k++) { const auto& h = S->animHand[k]; if (h.on && h.b) m.grip[k] = rootOf(h.b); }
+        out.push_back(m);
+    }
+    return out;
+}
+bool inPart(const BodyDef& b, HV p, double r) {
+    if (b.pts.size() < 3 || p.z < b.z - b.thick / 2 - r || p.z > b.z + b.thick / 2 + r) return false;
+    if (sim::inPoly(p.x, p.y, b.pts)) return true;
+    const auto& P = b.pts;
+    for (size_t i = 0; i < P.size(); i++) if (segDist(p.x, p.y, P[i], P[(i + 1) % P.size()]) < r) return true;
+    return false;
+}
+// a point (gun mm) inside a part where it has moved to, but not where it's drawn
+bool movedInto(const PartAt& q, HV p, double r) {
+    double lx = p.x / 1000 - q.x, ly = p.y / 1000 - q.y, c = std::cos(-q.a), s = std::sin(-q.a);
+    HV back{(c * lx - s * ly + q.x0) * 1000, (s * lx + c * ly + q.y0) * 1000, p.z};
+    return inPart(*q.b, back, r) && !inPart(*q.b, p, r);
+}
+struct Clash { int n = 0; double t = -1; int who = -1; V2 from{0, 0}; HV at; };   // who: 0/1 that hand or arm, 2 head or body
+Clash bodyClashes(const Design& d, const Animation& a, const std::vector<Moment>& rec, const Shape& S) {
+    Clash C;
+    int worst = 0;
+    // the head and body against the gun as it stands, beyond the hold's own (a stock against the cheek)
+    AnimHands rest; rest.firing = d.pose.firing; rest.support = d.pose.support;
+    int restHead = 0;
+    for (auto& c : bodyCaps(d, rest)) if (c.what >= 4) capPoints(c, [&](HV p, double r) { if (inGun(S, p, r * 0.8)) restHead++; });
+    for (auto& m : rec) {
+        AnimHands H = animAt(d, a, m.t);
+        int cnt[3] = {0, 0, 0};
+        V2 from[3]; HV at[3];
+        auto test = [&](int who, int skipRoot, HV p, double r) {
+            for (auto& q : m.parts) {
+                if (q.root == skipRoot) continue;
+                if (movedInto(q, p, r)) { cnt[who]++; from[who] = {q.x * 1000, q.y * 1000}; at[who] = p; return; }
+            }
+        };
+        for (int k = 0; k < 2; k++) {   // the hands' bones
+            const HandHold& h = k == 0 ? H.firing : H.support;
+            if (!h.on) continue;
+            HandFrame f = handFrame(d, h, k == 0 ? 1 : -1);
+            if (!f.on) continue;
+            DigitPose dg[DIGIT_COUNT];
+            digitsOf(h, whichOf(k == 0 ? 1 : -1), dg);
+            for (auto& b : handBones(dg)) {
+                double r = std::min(b.radius, 10.0) * 0.7;
+                for (double t : {0.3, 0.65, 1.0}) test(k, m.grip[k], handToGun(f, {b.a.x + (b.b.x - b.a.x) * t, b.a.y + (b.b.y - b.a.y) * t, b.a.z + (b.b.z - b.a.z) * t}), r);
+            }
+        }
+        int head = 0;
+        for (auto& c : bodyCaps(d, H)) {
+            if (c.what <= 3) { int k = c.what % 2; capPoints(c, [&](HV p, double r) { test(k, m.grip[k], p, r); }); }
+            else capPoints(c, [&](HV p, double r) { test(2, -1, p, r); if (inGun(S, p, r * 0.8)) head++; });
+        }
+        if (head > restHead) { cnt[2] += head - restHead; }
+        for (int w = 0; w < 3; w++) {
+            C.n += cnt[w];
+            if (cnt[w] > worst) { worst = cnt[w]; C.t = m.t; C.who = w; C.from = from[w]; C.at = at[w]; }
+        }
+    }
+    return C;
+}
+// Clashes found are moved out of the way, a step at a time, the whole animation checked again after each:
+// a hand that isn't holding the action (the firing hand on the grip) shifts away from what came into it; a hand that
+// is holding it is lifted off the gun's side where the clash is; the head or body: the gun is held further forward.
+void clearBody(const Design& d, Animation& a, const std::string& slot, bool emptyMag, AutoAnimReport& R) {
+    if (a.keys.empty()) return;
+    Shape S = shapeOf(d);
+    double pushed = 0;
+    std::vector<Moment> rec = record(d, a, slot, emptyMag);
+    Clash C = bodyClashes(d, a, rec, S);
+    for (int pass = 0; pass < 6 && C.n > 0; pass++) {
+        if (C.who == 2) {
+            if (pushed >= 90) break;
+            for (auto& k : a.keys) k.gun[0] += 15;
+            pushed += 15;
+        } else {
+            int k = C.who;
+            AnimHands H = animAt(d, a, C.t);
+            bool grip = k == 0 ? H.gripF : H.gripS;
+            if (grip) {   // lifted off the side at that moment
+                int at = -1;
+                for (size_t i = 0; i < a.keys.size(); i++) if (std::fabs(a.keys[i].t - C.t) < 0.05) at = (int)i;
+                if (at < 0) { a.keys.push_back(keyAt(d, a, C.t)); sortKeys(a); for (size_t i = 0; i < a.keys.size(); i++) if (std::fabs(a.keys[i].t - C.t) < 1e-9) at = (int)i; }
+                if (at < 0) break;
+                handOf(a.keys[at], k).dz += 10;
+            } else {      // the resting hand shifts away from it, all through
+                double dx = C.at.x - C.from.x, dy = C.at.y - C.from.y, l = std::hypot(dx, dy);
+                if (l < 1e-6) { dx = 0; dy = 1; l = 1; }
+                bool moved = false;
+                for (auto& key : a.keys) {
+                    HandHold& h = handOf(key, k);
+                    if (!h.on || h.free) continue;
+                    h.at.x += dx / l * 4; h.at.y += dy / l * 4; moved = true;
+                }
+                if (!moved) break;
+            }
+        }
+        rec = record(d, a, slot, emptyMag);
+        C = bodyClashes(d, a, rec, S);
+    }
+    R.bodyChecked = true;
+    R.bodyHits = C.n;
 }
 // play an animation on the gun and see how far the action opens, and whether it ends home
 struct Played { double opened = 0, end = 0; bool home = false, magIn = false, chambered = false; };
@@ -290,6 +559,7 @@ Animation workAction(const Design& d, AutoAnimReport& R, const std::string& slot
         if (score > bestScore) { bestScore = score; best = a; bestP = p; R.clipsAfter = c; }
         if (works && c == 0) break;
     }
+    clearBody(d, best, slot, false, R);
     R.opened = bestP.opened;
     R.ok = bestP.opened >= ref.opened * 0.9 - 0.5 && bestP.home;
     if (R.ok && ref.opened < 1) R.note = "Made. (This action hardly opens by hand: the plain way doesn't open it either.)";
@@ -304,12 +574,10 @@ const BodyDef* clipMagOf(const Design& d) {
     for (auto& b : d.bodies) if (b.magazine && b.clip == "stripper") return &b;
     return nullptr;
 }
-Animation clipReload(const Design& d, const BodyDef& mag, AutoAnimReport& R, bool empty) {
-    AutoAnimReport w;
-    Animation a = workAction(d, w, empty ? "reload_empty" : "reload");
-    if (a.keys.empty()) { R.note = w.note; return {}; }
+// the clip's trip, put into a work-the-action animation at the moment it's furthest open (false: why not, in `why`)
+bool insertClipTrip(const Design& d, const BodyDef& mag, Animation& a, std::string& why) {
     int worker = grippingHand(a), hand = d.pose.support.on ? 1 : 0, side = hand == 0 ? 1 : -1;
-    if (worker < 0) { R.note = "Nothing takes hold of the action to open it."; return {}; }
+    if (worker < 0) { why = "Nothing takes hold of the action to open it."; return false; }
     // the moment it's furthest open: the working hand furthest from where it took hold
     V2 g0 = handOf(a.keys.front(), worker).at;
     int kb = 0; double far = -1;
@@ -321,7 +589,7 @@ Animation clipReload(const Design& d, const BodyDef& mag, AutoAnimReport& R, boo
     bool grips = worker == 0 ? a.keys[kb].gripF : a.keys[kb].gripS;
     bool sameHand = worker == hand;
     bool letGoAfter = kb + 1 < (int)a.keys.size() && !(worker == 0 ? a.keys[kb + 1].gripF : a.keys[kb + 1].gripS) && kb + 2 >= (int)a.keys.size();
-    if (sameHand && letGoAfter) { R.note = "The same hand opens the action and would load the clip, and its spring closes it when let go: R still loads a clip without the animation."; return {}; }
+    if (sameHand && letGoAfter) { why = "The same hand opens the action and would load the clip, and its spring closes it when let go: R still loads a clip without the animation."; return false; }
     // where the clip goes: over the top of the magazine
     double x0 = 1e9, x1 = -1e9, y0 = 1e9;
     for (auto& p : mag.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); }
@@ -361,6 +629,14 @@ Animation clipReload(const Design& d, const BodyDef& mag, AutoAnimReport& R, boo
     for (int i = kb + 1; i < (int)a.keys.size(); i++) a.keys[i].t += shift;
     for (auto& k : add) a.keys.push_back(k);
     sortKeys(a);
+    return true;
+}
+Animation clipReload(const Design& d, const BodyDef& mag, AutoAnimReport& R, bool empty) {
+    AutoAnimReport w;
+    Animation a = workAction(d, w, empty ? "reload_empty" : "reload");
+    if (a.keys.empty()) { R.note = w.note; return {}; }
+    std::string why;
+    if (!insertClipTrip(d, mag, a, why)) { R.note = why; return {}; }
     Shape S = shapeOf(d);
     // tried with the magazine empty and nothing chambered: rounds should go in and one should end up in the chamber
     Design dd = d; dd.anims[empty ? "reload_empty" : "reload"] = a;
@@ -377,11 +653,114 @@ Animation clipReload(const Design& d, const BodyDef& mag, AutoAnimReport& R, boo
         ch = Sp->chambered;
         in += ch ? 1 : 0;
     }
+    clearBody(d, a, empty ? "reload_empty" : "reload", true, R);
     R.clipsAfter = scanClips(S, d, a, 0.02);
     R.ok = in > 0 && ch;
     if (R.ok) R.note = fmtText("Made: the action's opened, a clip of %d stripped in, and it closes on the top round.", std::max(1, mag.clipSize));
     else if (in > 0) R.note = "Made: a clip goes in, but no round was chambered after: check it feeds when worked by hand.";
     else R.note = "Made, but no rounds went in: the action may not open far enough for the clip.";
+    return a;
+}
+// (0.10.0, the owner's: "the animation maker needs to be able to make reload animations") a gun with no magazine to
+// change: a built-in magazine (a tube, an internal box) or none at all. The action is worked open and held there, the
+// other hand fetches rounds from the belt and pushes them in where they go (the built-in magazine's end nearest the
+// breech, else the open chamber), a trip a round (five at most: the last tops it up), and the action is closed.
+const BodyDef* builtInMagOf(const Design& d) {
+    for (auto& b : d.bodies) if (b.magazine && b.magFixed) return &b;
+    return nullptr;
+}
+Animation handReload(const Design& d, AutoAnimReport& R, bool empty) {
+    const std::string slot = empty ? "reload_empty" : "reload";
+    AutoAnimReport w;
+    Animation a = workAction(d, w, slot);
+    if (a.keys.empty()) { R.note = w.note; return {}; }
+    int worker = grippingHand(a), hand = d.pose.support.on ? 1 : 0, side = hand == 0 ? 1 : -1;
+    if (worker < 0) { R.note = "Nothing takes hold of the action to open it."; return {}; }
+    V2 g0 = handOf(a.keys.front(), worker).at;
+    int kb = 0; double far = -1;
+    for (int i = 0; i < (int)a.keys.size(); i++) {
+        V2 p = handOf(a.keys[i], worker).at;
+        double dd = std::hypot(p.x - g0.x, p.y - g0.y);
+        if (dd > far + 1e-6) { far = dd; kb = i; }
+    }
+    bool grips = worker == 0 ? a.keys[kb].gripF : a.keys[kb].gripS;
+    bool sameHand = worker == hand;
+    bool letGoAfter = kb + 1 < (int)a.keys.size() && !(worker == 0 ? a.keys[kb + 1].gripF : a.keys[kb + 1].gripS) && kb + 2 >= (int)a.keys.size();
+    if (sameHand && letGoAfter) { R.note = "The same hand opens the action and would load it, and its spring closes it when let go: R still loads it without the animation."; return {}; }
+    // where the rounds go in
+    const BodyDef* mag = builtInMagOf(d);
+    const auto& br = d.breech;
+    V2 spot{0, 0};
+    std::string onPart;
+    if (mag) {   // the built-in magazine's point nearest the breech face
+        double best = 1e18;
+        for (auto& p : outlineOf(*mag)) { double dd = std::hypot(p.x - br.face.x, p.y - br.face.y); if (dd < best) { best = dd; spot = p; } }
+        onPart = mag->id;
+    } else {     // the open chamber: just ahead of the face, on the bore
+        double ux = br.hasMuzzle ? br.muzzle.x - br.face.x : 1, uy = br.hasMuzzle ? br.muzzle.y - br.face.y : 0, ul = std::hypot(ux, uy);
+        if (ul < 1e-9) { ux = 1; uy = 0; ul = 1; }
+        double back = std::max(8.0, br.roundLen * 0.5);
+        spot = {br.face.x + ux / ul * back * 0.2, br.face.y + uy / ul * back * 0.2};
+        int ci = d.bodyIndex(br.chamber);
+        onPart = ci >= 0 ? br.chamber : (d.bodies.empty() ? "" : d.bodies.front().id);
+    }
+    double gunTop = spot.y;
+    for (auto& b : d.bodies) if (!b.magazine) for (auto& p : b.pts) if (std::fabs(p.x - spot.x) < 25) gunTop = std::min(gunTop, p.y);
+    HandHold base = hand == 0 ? d.pose.firing : d.pose.support;
+    HandHold over = base;
+    over.on = true; over.free = false; over.part = onPart; over.angle = 0; over.under = false; over.dz = 0; over.twist = 0; over.elbow = 0;
+    over.at = {spot.x, std::min(spot.y, gunTop) - 18};
+    openFingers(d, over, side, 0.35);
+    HandHold above = over; above.at.y -= 30; above.dz = 15;
+    HandHold pushed = over; pushed.at = spot;
+    HandHold belt = base; belt.on = false; belt.free = true; belt.pos[0] = 80; belt.pos[1] = -560; belt.pos[2] = side * 170;
+    int cap = mag ? std::max(1, mag->magCap) : 1, trips = std::min(cap, 5);
+    double tb = a.keys[kb].t, t = tb;
+    AnimKey hold = a.keys[kb];
+    std::vector<AnimKey> add;
+    auto mk = [&](double dt, const HandHold& h, const char* ev) {
+        AnimKey k = hold; t += dt; k.t = t; handOf(k, hand) = h; if (ev) k.event = ev;
+        if (sameHand) (worker == 0 ? k.gripF : k.gripS) = false;
+        else (worker == 0 ? k.gripF : k.gripS) = grips;
+        add.push_back(k);
+    };
+    for (int q = 0; q < trips; q++) {
+        bool last = q == trips - 1;
+        mk(q == 0 ? 0.35 : 0.3, belt, nullptr);      // a round from the belt
+        mk(0.35, above, nullptr);                     // brought over where it goes
+        mk(0.15, over, nullptr);
+        mk(0.12, pushed, last && cap > trips ? "loadfill" : "loadround");   // pushed in
+        mk(0.12, above, nullptr);
+    }
+    if (sameHand) { AnimKey k = hold; t += 0.25; k.t = t; add.push_back(k); }
+    else { AnimKey k = hold; t += 0.3; k.t = t; handOf(k, hand) = base; add.push_back(k); }
+    double shift = t - tb + 0.05;
+    for (int i = kb + 1; i < (int)a.keys.size(); i++) a.keys[i].t += shift;
+    for (auto& k : add) a.keys.push_back(k);
+    sortKeys(a);
+    Shape S = shapeOf(d);
+    route(S, d, a);
+    // tried emptied: rounds should go in and one should end up in the chamber
+    Design dd = d; dd.anims[slot] = a;
+    int in = 0; bool ch = false;
+    if (auto Sp = sim::build(dd)) {
+        sim::run(*Sp, 0.3);
+        for (auto& b : Sp->bodies) if (b.builtInMag) b.rounds = 0;
+        Sp->chambered = false;
+        sim::playAnim(*Sp, slot, true);
+        for (int i = 0; i < 2000 && sim::animPlaying(*Sp); i++) sim::run(*Sp, 0.01);
+        sim::run(*Sp, 0.6);
+        for (auto& b : Sp->bodies) if (b.builtInMag && !b.gone) in += b.rounds;
+        ch = Sp->chambered;
+        in += ch ? 1 : 0;
+    }
+    clearBody(d, a, slot, true, R);
+    R.clipsAfter = scanClips(S, d, a, 0.02);
+    R.ok = in > 0 && ch;
+    if (R.ok) R.note = mag ? fmtText("Made: the action's opened, rounds pushed into the magazine (%d trips), and it closes on one.", trips)
+                           : "Made: the action's opened, a round put in the chamber, and it's closed.";
+    else if (in > 0) R.note = "Made: rounds go in, but none was chambered after: check it feeds when worked by hand.";
+    else R.note = "Made, but no round went in: the action may not open far enough.";
     return a;
 }
 // reloading: the hand goes to the magazine's base, it's dropped, the hand fetches one from the belt and pushes it home
@@ -420,6 +799,7 @@ Animation reload(const Design& d, AutoAnimReport& R, bool empty) {
             sortKeys(a);
         }
     }
+    clearBody(d, a, empty ? "reload_empty" : "reload", true, R);
     Played p = play(d, a, empty ? "reload_empty" : "reload", true);
     R.clipsAfter = scanClips(S, d, a, 0.02);
     R.ok = p.magIn && (!empty || p.chambered);
@@ -430,6 +810,19 @@ Animation reload(const Design& d, AutoAnimReport& R, bool empty) {
 }
 }  // namespace
 
+Animation quickClipReload(const Design& d, sim::Sim& S) {
+    const BodyDef* mag = clipMagOf(d);
+    if (!mag) return {};
+    Animation a = sim::autoWorkAction(S);
+    if (a.keys.empty()) return {};
+    std::string why;
+    if (!insertClipTrip(d, *mag, a, why)) return {};
+    return a;
+}
+bool hasWell(const Design& d) {
+    for (auto& j : d.joints) if (j.type == "magwell" && d.bodyIndex(j.a) >= 0) return true;
+    return false;
+}
 bool canAutoAnimate(const std::string& slotIn) {
     std::string slot = animBase(slotIn);
     return slot == "work_action" || slot == "reload" || slot == "reload_empty" || slot == "inspect" || slot == "clear_jam";
@@ -449,10 +842,12 @@ Animation autoAnimate(const Design& d, const std::string& slotIn, AutoAnimReport
             if (R.ok) R.note = "Made: the action is worked twice, to clear what's stuck.";
         }
     } else if ((slot == "reload" || slot == "reload_empty") && clipMagOf(d)) a = clipReload(d, *clipMagOf(d), R, slot == "reload_empty");
+    else if ((slot == "reload" || slot == "reload_empty") && !hasWell(d)) a = handReload(d, R, slot == "reload_empty");
     else if (slot == "reload") a = reload(d, R, false);
     else if (slot == "reload_empty") a = reload(d, R, true);
     else if (slot == "inspect") {
         a = defaultInspect(d);
+        clearBody(d, a, "inspect", false, R);
         Shape S = shapeOf(d);
         R.clipsAfter = scanClips(S, d, a, 0.02);
         R.ok = true;

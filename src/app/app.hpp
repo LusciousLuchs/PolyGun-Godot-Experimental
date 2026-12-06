@@ -44,6 +44,7 @@ struct App {
     bool saveDue = false; double lastSave = 0;
     bool quit = false;
     bool showcase = false;               // the menu backdrop: just the gun, no editor helpers
+    bool wiggle = false;                 // (0.10.0) the bench in the designer's room: drag the parts to see how they move (no bunker)
     float viewX = 0;                     // left edge of the 3D view (the menu shifts it right)
     bool modalAtFrameStart = false;      // a menu was open when this frame began (its Escape shouldn't reach the bench)
     Design design;

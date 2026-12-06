@@ -567,7 +567,7 @@ static int clipShown() {
     }
     return -1;
 }
-static void drawHeldClip(const HandGeo& g, int left) {
+static void drawHeldClip(const HandGeo& g, int left, double slide = -1) {
     if (!g.on || left < 0) return;
     HV th{0, 0, 0}, ix{0, 0, 0};
     int got = 0;
@@ -610,6 +610,9 @@ static void drawHeldClip(const HandGeo& g, int left) {
     Color lead{184, 115, 70, 255};
     for (int i = 0; i < std::min(left, n); i++) {   // the rounds left: under the thumb at the top (pushed down, the bottom one goes in first)
         float at = 1.5f + step * (i + 0.5f);
+        // (0.10.0, the owner's: "the bullets just teleport into the gun") while stripping, every round is pushed down the
+        // clip and the bottom one slides off its end into the magazine below
+        if (slide >= 0) { at += step * (float)slide; if (i == std::min(left, n) - 1) at += (float)slide * (len - at + 18); }
         Vector3 h = Vector3Add(top, Vector3Scale(down, at * U));
         Vector3 cs = Vector3Add(h, Vector3Scale(fwd, (float)c.caseLen * U));
         Vector3 tip = Vector3Add(h, Vector3Scale(fwd, (float)std::max(c.caseLen + 1, c.oal) * U));
@@ -737,7 +740,7 @@ void drawPoseBody() {
         if (g.on) {
             drawHandSkin(g, SKIN, A.poseHand == side ? A.poseDigit : -1, side, a.e);
         } else drawSphereLit(a.w, 45 * U, SKIN);
-        if (side == 1) drawHeldClip(g, clipShown());
+        if (side == 1) drawHeldClip(g, clipShown(), A.S && sim::animPlaying(*A.S) ? sim::clipSlide(*A.S) : -1);
     }
     if (CF.ok && modelled) { Color red = STRAIN; drawCharModel(*CF.n, bodyM, bodyStrain ? &red : nullptr); }   // a modelled character, its arms reaching
     else if (CF.ok && CF.n->look.on) { Color red = STRAIN; drawCharacterBody(*CF.n, bodyM, bodyStrain ? &red : nullptr); }   // the one-piece body, arms reaching
@@ -774,7 +777,7 @@ void drawFirstPersonArms(Vector3 eye, Vector3 fwd, Vector3 up) {
         limb(SH.sleeve, a.s, a.e, shirt);
         limb(SH.fore, a.e, a.w, skin);
         if (!g.on) { drawSphereLit(a.w, 45 * U, skin); continue; }
-        if (side == 1) drawHeldClip(g, clipShown());
+        if (side == 1) drawHeldClip(g, clipShown(), A.S && sim::animPlaying(*A.S) ? sim::clipSlide(*A.S) : -1);
         drawHandSkin(g, skin, -1, side, a.e);
     }
     gFP = false;
@@ -1422,4 +1425,13 @@ void poseBodyDragTest(float px) {
     bodyDragTo(GetScreenToWorldRayEx({sc.x + px, sc.y}, A.cam, A.vw, A.vh));
     BodyHold& h = editable(); h.set = true;
     std::printf("BODYDRAG: eye %.0f,%.0f,%.0f -> %.0f,%.0f,%.0f\n", gEyeStart.eye.x, gEyeStart.eye.y, gEyeStart.eyeZ, h.eye.x, h.eye.y, h.eyeZ);
+}
+
+// (0.10.0) the animation maker checks its animations against your body: the shoulders and arm lengths Pose uses
+#include "autoanim.hpp"
+void poseAnimBody() {
+    poseApplyRig();
+    AnimBody b;
+    for (int k = 0; k < 2; k++) { for (int q = 0; q < 3; q++) b.shoulder[k][q] = gShoulder[k][q]; b.upper[k] = gUpperArm[k]; b.fore[k] = gForearm[k]; }
+    setAnimBody(b);
 }

@@ -324,6 +324,7 @@ void quickReload(Sim& S);                                  // drop the old magaz
 bool playAnim(Sim& S, const std::string& slot, bool exact = false);   // a slot with versions ("reload~2"...) plays one of them at random (exact: just that one)
 bool animPlaying(const Sim& S);
 int clipInHand(const Sim& S);                              // rounds on a stripper clip the animation holds (-1: none)
+double clipSlide(const Sim& S);   // (0.10.0) while a clip is stripped: how far the next round has gone off it into the magazine (0..1), else -1
 AnimHands animHandsNow(const Sim& S);                      // where the hands are now (the pose's hold when none plays)
 bool magLoadPoint(const Sim& S, const Body& M, V2& w);     // where to hold a round to push it into this magazine (m)
 int fillMagazines(Sim& S);

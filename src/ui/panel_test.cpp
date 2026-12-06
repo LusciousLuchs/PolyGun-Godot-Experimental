@@ -225,22 +225,46 @@ static void handControls(const char* title, HandHold& h, const char* which, cons
 // "Make it for me": the animation worked out from the gun (core autoanim.cpp) on a thread, as it plays it through the
 // physics to check it, which takes a few seconds on a busy gun
 namespace {
-struct AutoJob { Animation a; AutoAnimReport r; };
+struct AutoJob { std::vector<std::string> slots; std::vector<Animation> a; std::vector<AutoAnimReport> r; };
 std::future<AutoJob> gAutoJob;
 std::string gAutoSlot, gAutoNote;
 bool gAutoOk = false;
+std::map<std::string, std::string> gAutoNotes;   // (0.10.0) what each slot's maker said, for the list of them
+std::string clashNote(const AutoAnimReport& r) {
+    std::string n;
+    if (r.clipsBefore > 0 || r.clipsAfter > 0)
+        n += r.clipsAfter == 0 ? " The hands stay clear of the gun." : TextFormat(" The hands touch the gun in %d small spot%s: check them.", r.clipsAfter, r.clipsAfter == 1 ? "" : "s");
+    if (r.bodyHits > 0) n += TextFormat(" Moving parts still meet your arms or body in %d spot%s.", r.bodyHits, r.bodyHits == 1 ? "" : "s");
+    else if (r.bodyChecked) n += " Nothing moving hits your arms, head or body.";
+    return n;
+}
 void autoAnimTick() {
     if (!gAutoJob.valid() || gAutoJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     AutoJob j = gAutoJob.get();
-    gAutoNote = j.r.note; gAutoOk = j.r.ok;
-    if (!j.a.keys.empty()) {
-        A.design.anims[gAutoSlot] = j.a;
-        A.animSlot = gAutoSlot; A.animT = 0; A.animPreview = false;
-        commit();
-        if (j.r.clipsBefore > 0 || j.r.clipsAfter > 0)
-            gAutoNote += j.r.clipsAfter == 0 ? " The hands stay clear of the gun." : TextFormat(" The hands touch the gun in %d small spot%s: check them.", j.r.clipsAfter, j.r.clipsAfter == 1 ? "" : "s");
+    int made = 0, good = 0;
+    for (size_t i = 0; i < j.slots.size(); i++) {
+        std::string note = j.r[i].note;
+        if (!j.a[i].keys.empty()) { A.design.anims[j.slots[i]] = j.a[i]; made++; if (j.r[i].ok) good++; note += clashNote(j.r[i]); }
+        gAutoNotes[j.slots[i]] = note;
     }
-    toast(gAutoNote);
+    if (made) { A.nextLabel = made > 1 ? "Animations made for you" : "Animation made for you"; commit(); }
+    if (j.slots.size() == 1) {
+        gAutoNote = gAutoNotes[j.slots[0]]; gAutoOk = j.r[0].ok;
+        if (!j.a[0].keys.empty()) { A.animSlot = gAutoSlot; A.animT = 0; A.animPreview = false; }
+        toast(gAutoNote);
+    } else {
+        gAutoNote.clear();
+        toast(TextFormat("Made %d of %d animations (%d checked working in the physics). Each one's note is in the list.", made, (int)j.slots.size(), good));
+    }
+}
+void startAuto(const std::vector<std::string>& slots) {
+    poseAnimBody();   // (your character's shoulders and arms, or the mannequin's)
+    Design copy = A.design;
+    gAutoJob = std::async(std::launch::async, [copy, slots] {
+        AutoJob j;
+        for (auto& s : slots) { AutoAnimReport r; Animation a = autoAnimate(copy, s, &r); j.slots.push_back(s); j.a.push_back(a); j.r.push_back(r); }
+        return j;
+    });
 }
 }  // namespace
 // Recorded animations: keys on a timeline where both hands are; the hands go smoothly through them
@@ -253,7 +277,42 @@ static void animSection() {
     if (pCheck("Edit an animation", A.animEdit, "On: the hands you drag are the animation's, at the moment on its timeline.\n"
                                                "Off: they're the hold's again.")) { A.animPreview = false; if (!A.animEdit) A.animT = 0; }
     tutAnchor("anim:edit");
-    if (!A.animEdit) { muted("Reload, inspect, clear a jam, or work a control, with hands you place. Not animated, it just happens."); return; }
+    autoAnimTick();
+    {   // (0.10.0, the owner's: "the animation maker needs to make reloads, inspecting and bolt racking too") every one the
+        // game can work out, in one place, without opening the editor
+        bool busy = gAutoJob.valid();
+        static const char* SL[] = {"work_action", "reload", "reload_empty", "inspect", "clear_jam"};
+        ImGui::SeparatorText("Made for you");
+        float w = ImGui::GetContentRegionAvail().x;
+        for (const char* s : SL) {
+            ImGui::PushID(s);
+            bool has = D.anims.count(s) && !D.anims[s].keys.empty();
+            ImGui::BeginDisabled(busy || (A.S && sim::animPlaying(*A.S)));
+            if (ImGui::Button(has ? ICON_FA_ROTATE "##re" : ICON_FA_WAND_MAGIC_SPARKLES "##mk", {ImGui::GetFrameHeight() * 1.4f, 0})) { gAutoSlot = s; gAutoNote.clear(); startAuto({s}); }
+            ImGui::EndDisabled();
+            if (tipHover()) ImGui::SetTooltip(has ? "Make it again (replaces its keys; Undo brings them back)" : "Make it for me");
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(animSlotName(D, s).c_str());
+            ImGui::SameLine(w * 0.62f);
+            ImGui::TextDisabled("%s", has ? "made" : "plain");
+            auto it = gAutoNotes.find(s);
+            if (it != gAutoNotes.end() && tipHover()) ImGui::SetTooltip("%s", it->second.c_str());
+            ImGui::PopID();
+        }
+        ImGui::BeginDisabled(busy || (A.S && sim::animPlaying(*A.S)));
+        if (accentButton(busy ? "Working them out..." : ICON_FA_WAND_MAGIC_SPARKLES "  Make the missing ones", false, {-1, 0})) {
+            std::vector<std::string> miss;
+            for (const char* s : SL) if (!D.anims.count(s) || D.anims[s].keys.empty()) miss.push_back(s);
+            if (miss.empty()) toast("Every one is made already: the arrows next to them make one again.");
+            else startAuto(miss);
+        }
+        ImGui::EndDisabled();
+        if (tipHover()) ImGui::SetTooltip("Works out working the action, reloading (a fresh magazine, a stripper clip, or rounds one by\n"
+                                          "one), inspecting and clearing a jam from the gun: hands kept out of the gun, your arms, head and\n"
+                                          "body clear of what moves, each played through the physics to check it does the job.");
+    }
+    if (!A.animEdit) { muted("Or record your own: reload, inspect, clear a jam, or work a control, with hands you place."); return; }
     auto slots = animSlots(D);
     if (std::find(slots.begin(), slots.end(), animBase(A.animSlot)) == slots.end()) A.animSlot = slots.front();
     prop("Animation");
@@ -293,16 +352,13 @@ static void animSection() {
         int made = 0; for (auto& v : vers) if (D.anims.count(v) && !D.anims[v].keys.empty()) made++;
         if (made > 1) muted(TextFormat("%d versions: the game picks one at random each time.", made));
     }
-    autoAnimTick();
     if (canAutoAnimate(A.animSlot)) {   // the animation worked out for you, the hands kept out of the gun, checked in the physics
         bool busy = gAutoJob.valid();
         bool has = D.anims.count(A.animSlot) && !D.anims[A.animSlot].keys.empty();
         ImGui::BeginDisabled(busy || (A.S && sim::animPlaying(*A.S)));
         if (accentButton(busy ? "Working it out..." : has ? ICON_FA_WAND_MAGIC_SPARKLES "  Make it for me (replaces these keys)" : ICON_FA_WAND_MAGIC_SPARKLES "  Make it for me", false, {-1, 0})) {
             gAutoSlot = A.animSlot; gAutoNote.clear();
-            Design copy = D;
-            std::string slot = A.animSlot;
-            gAutoJob = std::async(std::launch::async, [copy, slot] { AutoJob j; j.a = autoAnimate(copy, slot, &j.r); return j; });
+            startAuto({A.animSlot});
         }
         ImGui::EndDisabled();
         if (tipHover()) ImGui::SetTooltip("Works this animation out from the gun: where the hand takes hold, the fingers curled round\n"
@@ -406,14 +462,15 @@ static void animSection() {
             if (kk.firing.on && kk.gripF) holds("Firing hand holds", "hf", kk.firing);
             if (kk.support.on && kk.gripS) holds("Support hand holds", "hs", kk.support);
         }
-        static const char* EVS[] = {"", "dropmag", "freshmag", "clipin", "strip", "clipout"};
+        static const char* EVS[] = {"", "dropmag", "freshmag", "clipin", "strip", "clipout", "loadround", "loadfill"};
         int ev = 0;
-        for (int e = 1; e < 6; e++) if (kk.event == EVS[e]) ev = e;
+        for (int e = 1; e < 8; e++) if (kk.event == EVS[e]) ev = e;
         prop("Magazine", "What happens as the hands reach this key.\nDrop it: the magazine is let go and falls out (or slides out sideways).\n"
              "Fresh one in: a full magazine goes into the well.\nClip in hand: a stripper clip of rounds appears in the support hand.\n"
              "Strip the rounds in: they go into the magazine one by one, until the next key\n(push the support hand's thumb down over that time).\n"
-             "Throw the clip away: the empty clip goes.");
-        if (ImGui::Combo("##aev", &ev, "Nothing\0Drop it\0Fresh one in\0Clip in hand\0Strip the rounds in\0Throw the clip away\0")) { kk.event = EVS[ev]; edit = true; }
+             "Throw the clip away: the empty clip goes.\nLoad a round: one round pushed in by hand (a built-in magazine with room, else the open chamber).\n"
+             "Fill it up: the built-in magazine topped up.");
+        if (ImGui::Combo("##aev", &ev, "Nothing\0Drop it\0Fresh one in\0Clip in hand\0Strip the rounds in\0Throw the clip away\0Load a round\0Fill it up\0")) { kk.event = EVS[ev]; edit = true; }
         if (ev >= 3 && ev <= 5) {
             int left = clipAt(D, an, kk.t + 1e-6);
             ImGui::TextDisabled(left >= 0 ? "Clip of %d (Rounds per clip, on the magazine): %d left here" : "Clip of %d: none in the hand here", clipSizeOf(D), left);

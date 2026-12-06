@@ -4,6 +4,7 @@
 // Each shot fires the cartridge's bullet (or pellets) from the muzzle along the bore, flying with gravity and air drag,
 // and leaves a mark where it lands. Recoil kicks the view by the cartridge's push against the gun's weight, a heavy gun
 // swings more slowly, and one held in one hand kicks more than one in the shoulder.
+#include "autoanim.hpp"
 #include "app/range.hpp"
 #include "app/energy.hpp"
 #include "heat.hpp"
@@ -140,6 +141,7 @@ struct Range {
     int reserve = 0, reserveMax = 0, roundsIn = -1;
     RenderTexture2D pip{}; bool pipOk = false;   // a scope's magnified picture
     double zero = 0;                     // the bore tipped up so bullets meet the line of sight at the zero distance (rad)
+    double zeroYaw = 0;                  // (0.9.41) and turned toward an offset sight line, so they meet it there too (rad)
 };
 Range R;
 // career mode: a range demonstration for a customer: rounds fired and paper hit, reported when it ends
@@ -189,7 +191,7 @@ void placeGun(V3 eye, V3 f, V3 r, V3 u) {
     if (!br.on || !br.hasMuzzle || bl < 1) { bx = 1; by = 0; bl = 1; }
     bx /= bl; by /= bl;
     // turned with the lag and the kick
-    double yawOff = R.lagYaw + R.kickYaw, pitchOff = R.lagPitch + R.kickPitch + R.zero;
+    double yawOff = R.lagYaw + R.kickYaw + R.zeroYaw, pitchOff = R.lagPitch + R.kickPitch + R.zero;
     V3 fw = gmap::norm(f + r * std::tan(yawOff) + u * std::tan(pitchOff));
     V3 rt = gmap::norm(gmap::cross(fw, u));
     V3 up = gmap::cross(rt, fw);
@@ -868,6 +870,10 @@ void reload() {
     bool empty = sim::seatedMag(S) && sim::seatedMag(S)->rounds == 0 && !S.chambered;
     if (sim::playAnim(S, empty ? "reload_empty" : "reload") || (empty && sim::playAnim(S, "reload"))) return;
     if (sim::clipMagazine(S)) {   // stripper clips: a clip's worth through the open action (opened first if it's shut)
+        // (0.10.0) with no reload of your own, one made on the spot: the action worked open, a clip from your belt
+        // stripped in round by round, the clip thrown away, the action closed (the rounds paid as they go in)
+        Animation q = quickClipReload(A.design, S);
+        if (!q.keys.empty()) { S.design.anims["auto:clip"] = q; if (sim::playAnim(S, "auto:clip")) return; }
         if (sim::stripClip(S, R.reserve) > 0) return;
         R.stripWhenOpen = true;
         workAction();
@@ -913,6 +919,12 @@ static void armGun() {
         R.boreZ = ci >= 0 ? A.design.bodies[ci].z : 0;
         const BodyHold& aimH = A.design.pose.hold[HOLD_AIM];
         if (aimH.set) { R.sightY = aimH.eye.y; R.boreZ = aimH.eyeZ; }   // posed: the eye exactly where the player put it
+        const double chamberZ = ci >= 0 ? A.design.bodies[ci].z : 0;
+        const auto& sg = A.design.sights;
+        if (sg.on && sg.eyeOn) {   // (0.9.41) sights drawn: the eye on their line (holdOf puts the aim eye there), offset across too
+            BodyHold e = holdOf(A.design, HOLD_AIM);
+            R.sightY = e.eye.y; R.boreZ = e.eyeZ;
+        }
         R.recoilK = R.riseK = R.loudK = R.flashK = R.swayK = 1; R.hearM = 50;
         bool gripped = false, stocked = false;
         for (auto& it : A.fitItems) {
@@ -976,7 +988,11 @@ static void armGun() {
             break;
         }
         double h = std::max(0.0, (br.face.y - R.sightY) / 1000.0), zd = R.twoHands ? 100.0 : 25.0, v = std::max(50.0, br.cart.velocity);
+        if (sg.on && sg.zeroM > 0) zd = sg.zeroM;
         R.zero = std::atan(h / zd) + 0.5 * 9.81 * (zd / v) * (zd / v) / zd;
+        // an offset sight line: the bore turned in toward it so the bullets cross it at the zero distance (a Bren's sights
+        // are off to the left: its bore is aimed a touch left). Only with sights drawn: older guns shoot as they did.
+        R.zeroYaw = sg.on && !R.optic ? -std::atan(((chamberZ - R.boreZ) / 1000.0) / zd) : 0;
         if (std::getenv("GUNSMITH_RANGEDBG")) std::printf("arm: face.y %.1f sightY %.1f posedAim %d twoHands %d zero %.4f\n", br.face.y, R.sightY, (int)A.design.pose.hold[HOLD_AIM].set, (int)R.twoHands, R.zero);
     }
 }

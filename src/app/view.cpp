@@ -221,7 +221,7 @@ void updateCamera() {
         A.cam.fovy = 40;
         A.cam.position = Vector3Add(A.target, Vector3Scale(dir, A.dist));
     }
-    if (A.mode == Mode::Test && A.screen == Screen::Workshop && !A.posing && !A.showcase) bunkerClampCamera(A.cam);   // (inside the test bunker)
+    if (A.mode == Mode::Test && A.screen == Screen::Workshop && !A.posing && !A.showcase && !A.wiggle) bunkerClampCamera(A.cam);   // (inside the test bunker)
 }
 void setOrtho(bool on) {  // keep what you see the same size either way
     float k = 2 * std::tan(20 * DEG2RAD);

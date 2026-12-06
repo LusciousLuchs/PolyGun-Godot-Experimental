@@ -34,6 +34,7 @@ Design kitDesign(const std::string& key) {
 
 void translateDesign(Design& d, double dx, double dy) {
     auto mv = [&](V2& p) { p.x += dx; p.y += dy; };
+    mv(d.sights.rear); mv(d.sights.front);
     for (auto& b : d.bodies) {
         for (auto& p : b.pts) mv(p);
         for (auto& p : b.roundPath) mv(p);

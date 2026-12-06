@@ -393,7 +393,16 @@ void toolbar() {
         if (accentButton("Designer", b, {0, sz})) setMode(Mode::Build);
         tutAnchor("mode:designer");
         ImGui::SameLine(0, 2);
-        if (accentButton("Test bench", !b, {0, sz})) setMode(Mode::Test);
+        // (0.10.0, the owner's: "try it while building: a wiggle mode") the parts come alive where you're building, no bunker
+        if (accentButton(ICON_FA_HAND " Wiggle", !b && A.wiggle, {0, sz})) {
+            if (b) { setMode(Mode::Test); A.wiggle = true; toast("Wiggle: drag any part to see how it moves as its joints allow. Designer goes back to building."); }
+            else if (A.wiggle) setMode(Mode::Build);
+            else { A.wiggle = true; }
+        }
+        if (tipHover()) ImGui::SetTooltip("Try the moving parts where you're building: drag any part and it moves as its pins, slots and\n"
+                                          "springs allow (the physics of the test bench, without the bunker). Designer goes back to building.");
+        ImGui::SameLine(0, 2);
+        if (accentButton("Test bench", !b && !A.wiggle, {0, sz})) { if (b) setMode(Mode::Test); A.wiggle = false; }
         tutAnchor("mode:test");
         gap(18);
     } else {

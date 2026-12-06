@@ -257,8 +257,44 @@ double defaultHandAngle(const std::string& which, const std::string& style) {
 std::string heldWith(const Design& d) {
     return !d.pose.firing.on ? "" : d.pose.support.on ? "two hands" : "one hand";
 }
+V2 sightPointAtX(const SightDef& s, double x) {
+    double dx = s.front.x - s.rear.x;
+    if (std::fabs(dx) < 1) return {x, s.rear.y};
+    return {x, s.rear.y + (s.front.y - s.rear.y) * (x - s.rear.x) / dx};
+}
+void autoSights(Design& d) {
+    // the top of the gun over a stretch of x (not magazines, not see-through parts)
+    auto topAt = [&](double xa, double xb) {
+        double t = 1e9;
+        for (auto& b : d.bodies) {
+            if (b.magazine || b.opacity < 0.5) continue;
+            for (auto& p : outlineOf(b)) if (p.x >= xa && p.x <= xb) t = std::min(t, p.y);
+        }
+        return t;
+    };
+    double x0 = 1e9, x1 = -1e9;
+    for (auto& b : d.bodies) if (!b.magazine) for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+    if (x0 > x1) { x0 = 0; x1 = 200; }
+    const auto& br = d.breech;
+    double xr = br.on && br.hasFace ? br.face.x : x0 + (x1 - x0) * 0.3;
+    double xf = br.on && br.hasMuzzle ? br.muzzle.x - 8 : x1 - 8;
+    if (xf - xr < 20) { xr = x0 + (x1 - x0) * 0.3; xf = x1 - 8; }
+    double tr = topAt(xr - 15, xr + 15), tf = topAt(xf - 15, xf + 8);
+    if (tr > 1e8) tr = topAt(x0, x1);
+    if (tf > 1e8) tf = tr;
+    if (tr > 1e8) tr = tf = 0;
+    d.sights.on = true;
+    d.sights.rear = {std::round(xr), std::round(tr - 4)};
+    d.sights.front = {std::round(xf), std::round(tf - 4)};
+}
+// the aiming eye on the sight line (only its distance back is the hold's)
+static void eyeOnSights(const Design& d, BodyHold& o) {
+    if (!d.sights.on || !d.sights.eyeOn) return;
+    o.eye = sightPointAtX(d.sights, o.eye.x);
+    o.eyeZ = d.sights.z;
+}
 BodyHold holdOf(const Design& d, int h) {
-    if (d.pose.hold[h].set) return d.pose.hold[h];
+    if (d.pose.hold[h].set) { BodyHold o = d.pose.hold[h]; if (h == HOLD_AIM) eyeOnSights(d, o); return o; }
     // the top of the gun (about where sights would be) and its rear
     double top = 1e9, x0 = 1e9, x1 = -1e9;
     for (auto& b : d.bodies) {
@@ -282,6 +318,7 @@ BodyHold holdOf(const Design& d, int h) {
         o.eye = {P.butt.on ? P.butt.at.x + 90 : P.firing.on ? P.firing.at.x - 440 : x0 - 450, sight};
         if (P.butt.on) o.yaw = 20;   // a shouldered gun: the body stands bladed, the support shoulder forward
         if (h == HOLD_LOW) o.tilt = 35;
+        if (h == HOLD_AIM) eyeOnSights(d, o);
     }
     return o;
 }
@@ -1043,6 +1080,63 @@ double mpEdgeDist(const std::vector<V2>& p, V2 q) {
 }
 }
 
+std::vector<std::string> addMechanism(Design& d, const std::string& kind, V2 at) {
+    std::vector<std::string> made;
+    auto uid = [&](const std::string& base) {
+        for (int n = 1;; n++) { std::string id = base + std::to_string(n); if (d.bodyIndex(id) < 0) return id; }
+    };
+    std::string frame = "world";
+    for (int i = (int)d.bodies.size() - 1; i >= 0; i--) if (d.bodies[i].fixed && mpInPoly(outlineOf(d.bodies[i]), at)) { frame = d.bodies[i].id; break; }
+    if (frame == "world") for (auto& b : d.bodies) if (b.fixed) { frame = b.id; break; }
+    auto part = [&](const std::string& name, std::vector<V2> pts, const char* color, double thick = 6) {
+        BodyDef b;
+        b.id = uid("mech"); b.name = name; b.pts = pts; b.color = color; b.thick = thick; b.layer = "none";
+        b.rad.assign(pts.size(), 0.0); b.bulge.assign(pts.size(), 0.0);
+        d.bodies.push_back(b); made.push_back(b.id);
+        return b.id;
+    };
+    auto bar = [&](V2 a, V2 b, double w) {   // a bar from a to b, w wide, its ends past the pins by half its width
+        double dx = b.x - a.x, dy = b.y - a.y, l = std::hypot(dx, dy);
+        if (l < 1e-9) { dx = 1; dy = 0; l = 1; }
+        double ux = dx / l, uy = dy / l, nx = -uy * w / 2, ny = ux * w / 2, e = w / 2;
+        V2 a2{a.x - ux * e, a.y - uy * e}, b2{b.x + ux * e, b.y + uy * e};
+        return std::vector<V2>{{a2.x + nx, a2.y + ny}, {b2.x + nx, b2.y + ny}, {b2.x - nx, b2.y - ny}, {a2.x - nx, a2.y - ny}};
+    };
+    auto box = [&](V2 c, double w, double h) { return std::vector<V2>{{c.x - w / 2, c.y - h / 2}, {c.x + w / 2, c.y - h / 2}, {c.x + w / 2, c.y + h / 2}, {c.x - w / 2, c.y + h / 2}}; };
+    auto pin = [&](const std::string& a, const std::string& b, V2 p) { JointDef j; j.type = "pin"; j.a = a; j.b = b; j.p = p; d.joints.push_back(j); };
+    auto track = [&](const std::string& rider, const std::string& holder, V2 p, V2 to) { JointDef j; j.type = "track"; j.a = rider; j.b = holder; j.p = p; j.path = {p, to}; d.joints.push_back(j); };
+    auto spring = [&](const std::string& a, const std::string& b, V2 pa, V2 pb, double rest, double k) {
+        JointDef j; j.type = "spring"; j.a = a; j.b = b; j.pa = pa; j.pb = pb; j.rest = rest; j.k = k; j.kind = "coil"; j.coilDia = 5; j.wire = 0.7; j.turns = 6;
+        d.joints.push_back(j);
+    };
+    if (kind == "toggle") {
+        V2 p0{at.x - 35, at.y}, p1{at.x, at.y - 3}, p2{at.x + 35, at.y};
+        std::string l1 = part("Toggle link (rear)", bar(p0, p1, 9), "#6b7280");
+        std::string l2 = part("Toggle link (front)", bar(p1, p2, 9), "#7b8594");
+        V2 bc{p2.x + 16, p2.y};
+        std::string bolt = part("Toggle bolt", box(bc, 32, 16), "#4b5563", 10);
+        pin(l1, frame, p0); pin(l1, l2, p1); pin(l2, bolt, p2);
+        track(bolt, frame, bc, {bc.x - 30, bc.y});
+        // a coil from under the bolt's back to the frame behind the rear pin, a little squeezed: it pushes the bolt home
+        V2 sa{bc.x - 16, bc.y + 6}, sb{p0.x - 10, bc.y + 6};
+        spring(bolt, frame, sa, sb, std::fabs(sa.x - sb.x) + 8, 0.6);
+    } else if (kind == "lever") {
+        std::string lv = part("Lever", bar({at.x - 35, at.y}, {at.x + 35, at.y}, 8), "#6b7280");
+        pin(lv, frame, at);
+        spring(lv, frame, {at.x - 28, at.y + 4}, {at.x - 28, at.y + 20}, 20, 0.4);
+    } else if (kind == "cam") {
+        V2 sc = at;   // the slide, with a slot running back and up; the follower rides in it and in an upright slot in the frame
+        std::string sl = part("Cam slide", box(sc, 56, 14), "#4b5563", 10);
+        V2 fp{sc.x + 14, sc.y - 2};
+        std::string fo = part("Cam follower", box({fp.x, fp.y - 10}, 10, 20), "#7b8594", 8);
+        track(sl, frame, sc, {sc.x - 30, sc.y});
+        track(fo, sl, fp, {fp.x + 30, fp.y - 12});   // (the slot in the slide: as it goes back, the follower climbs it)
+        track(fo, frame, fp, {fp.x, fp.y - 12});     // (straight up in the frame)
+        spring(sl, frame, {sc.x - 28, sc.y}, {sc.x - 46, sc.y}, 22, 0.5);
+    }
+    return made;
+}
+
 std::vector<MechProblem> mechanismProblems(const Design& d) {
     std::vector<MechProblem> out;
     if (d.energy.on) return out;   // (an energy weapon's parts are all held still)
@@ -1246,6 +1340,13 @@ std::string designToJson(const Design& d, bool pretty) {
         };
         put("side", d.refSide); put("top", d.refTop);
         if (!rs.empty()) o["refs"] = rs;
+    }
+    if (d.sights.on) {
+        json s = {{"rear", {d.sights.rear.x, d.sights.rear.y}}, {"front", {d.sights.front.x, d.sights.front.y}}};
+        if (d.sights.z != 0) s["z"] = d.sights.z;
+        if (d.sights.zeroM > 0) s["zero"] = d.sights.zeroM;
+        if (!d.sights.eyeOn) s["eye"] = false;
+        o["sights"] = s;
     }
     o["friction"] = d.friction;
     o["bodies"] = json::array();
@@ -1603,6 +1704,14 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             r.opacity = j.value("opacity", 0.55); r.front = j.value("front", false); r.flip = j.value("flip", false); r.shown = !j.value("hidden", false);
         };
         get("side", d.refSide); get("top", d.refTop);
+    }
+    d.sights = SightDef{};
+    if (o.contains("sights") && o["sights"].is_object()) {
+        const json& s = o["sights"];
+        auto v2 = [&](const char* k, V2& p) { if (s.contains(k) && s[k].is_array() && s[k].size() >= 2) p = {s[k][0].get<double>(), s[k][1].get<double>()}; };
+        d.sights.on = true;
+        v2("rear", d.sights.rear); v2("front", d.sights.front);
+        d.sights.z = s.value("z", 0.0); d.sights.zeroM = s.value("zero", 0.0); d.sights.eyeOn = s.value("eye", true);
     }
     d.friction = opt<double>(o, "friction", 0.12);
     int n = 0;

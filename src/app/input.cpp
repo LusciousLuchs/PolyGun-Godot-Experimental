@@ -1,4 +1,5 @@
 // Gunsmith3D - Camera controls, routing viewport input, keyboard shortcuts.
+#include "autoanim.hpp"
 #include "app/faces.hpp"
 #include "app/pieces.hpp"
 #include "app/pose.hpp"
@@ -214,6 +215,14 @@ void handleKeys() {
             bool empty = !A.S->chambered && (!m || m->rounds == 0);
             A.S->design.anims = A.design.anims;
             if ((empty && sim::playAnim(*A.S, "reload_empty")) || sim::playAnim(*A.S, "reload")) { A.running = true; toast("Reloading (your animation)."); }
+            else if (A.S && sim::clipMagazine(*A.S) && [&] {   // (0.10.0) a stripper-clip reload made on the spot
+                         Animation q = quickClipReload(A.design, *A.S);
+                         if (q.keys.empty()) return false;
+                         A.S->design.anims["auto:clip"] = q;
+                         if (!sim::playAnim(*A.S, "auto:clip")) return false;
+                         A.running = true; toast("Loading a stripper clip.");
+                         return true;
+                     }()) {}
             else if (clipLoadBench(true)) {}
             else if (sim::magwell(*A.S)) { sim::quickReload(*A.S); toast("Reloaded."); }
             else if (int n = sim::fillMagazines(*A.S)) toast(n == 1 ? "One round in." : TextFormat("%d rounds in.", n));

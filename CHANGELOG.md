@@ -8,6 +8,17 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.0-alpha (Alpha 10)
+
+- **Sights.** Firing tab > *Sights*: a sight line from the rear sight to the front sight, with green dots to drag in the side view. It can sit off to the side of the gun, like a Bren's or a Chauchat's. Aiming puts your eye on it, in Pose and on the range, and the gun is sighted in so its bullets meet the line (100 m for two-handed guns, 25 m for one-handed, or a distance you set).
+- **Animations made for you, all of them.** Pose > Animations has a *Made for you* list: working the action, reloading (empty or not), inspecting and clearing a jam, each made with one click, or *Make the missing ones*. Guns with a built-in magazine, or none at all, now get a reload too: the action is opened, rounds are pushed in by hand, and it's closed again.
+- **They keep clear of you.** The made animations now check your arms, head and body as well as your hands: against the gun, and against its moving parts as they move (a slide coming back into your hand, a bolt into your face). Clashes are moved out of the way, and the note says if any are left.
+- **Stripper clips load properly.** R on a clip-fed gun plays a reload of its own (open the action, a clip from your belt, strip the rounds in, throw the clip away, close), even if you haven't made one. You can see each round slide off the clip into the magazine.
+- **Hold-open fixed.** Racking the action while it's held open now lets it go forward; you don't need K.
+- **Wiggle** on the top bar: drag any part in the designer's room to see how it moves on its pins, slots and springs, without the bunker.
+- **Ready-made mechanisms** in Parts: a toggle lock, a lever and a cam slot, ready to move and reshape.
+- New animation steps to place yourself: *Load a round* and *Fill it up*.
+
 ## 0.9.40-alpha
 
 - **Fixed: a magazine made in the Magazine tab didn't count.** *Make ... a magazine* left the magazine without a magazine well, so Firing said there was no magazine and the gun couldn't feed from it. New magazines now get a well straight away.

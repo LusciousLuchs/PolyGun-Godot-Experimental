@@ -17,7 +17,25 @@ struct AutoAnimReport {
     int clipsAfter = 0;       // ...and in the one made here
     double opened = 0;        // mm the action opened when played (working the action)
     double needed = 0;        // ...and what the plain way opens it
+    bool bodyChecked = false; // (0.10.0) the arms, head and body were checked against the gun as it moves
+    int bodyHits = 0;         // ...spots where a moving part still meets them (0 = clear)
 };
+
+// (0.10.0) the body the animations are checked against: the shoulders (forward, up, right of the aiming eye, mm) and the
+// arms' lengths, [0] the firing (right) arm, [1] the support arm. The mannequin's unless the app sets the player's own.
+struct AnimBody {
+    double shoulder[2][3] = {{-140, -215, 153}, {-140, -215, -217}};
+    double upper[2] = {320, 320}, fore[2] = {290, 290};
+};
+const AnimBody& animBody();
+void setAnimBody(const AnimBody& b);
+
+namespace sim { struct Sim; }
+// (0.10.0, the owner's: "stripper clips need a reload animation of their own; the bullets just teleport into the gun")
+// a quick stripper-clip reload for a gun that has none of its own: the action worked open the plain way (as it is in this
+// sim now), the support hand brings a clip from the belt, strips it in and throws it away, and the action is closed.
+// Not dressed or checked (it's made the moment R is pressed); empty when the gun can't be loaded so.
+Animation quickClipReload(const Design& d, sim::Sim& S);
 
 bool canAutoAnimate(const std::string& slot);   // work_action, reload, reload_empty, inspect, clear_jam
 Animation autoAnimate(const Design& d, const std::string& slot, AutoAnimReport* rep = nullptr);

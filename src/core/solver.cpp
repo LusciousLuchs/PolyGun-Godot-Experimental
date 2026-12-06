@@ -1506,9 +1506,24 @@ void substep(Sim& S) {
         double gap = breechGap(S), at = holdPoint(br);
         bool empty = M && M->rounds == 0;   // (the follower is up)
         const Body* root = S.BR->root ? S.BR->root : S.BR;
-        bool handBack = S.hand.on && S.hand.b && (S.hand.b == S.BR || S.hand.b->root == root || S.hand.b == root);
+        auto onAction = [&](const Sim::Hand& h) { return h.on && h.b && (h.b == S.BR || h.b->root == root || h.b == root); };
+        // (0.10.0, the owner's: "racking the bolt on a hold open should let it go forward without needing K") the mouse's hand
+        // or an animation's (working the action, a reload) pulling the breech back past the catch lifts it off
+        bool handBack = onAction(S.hand) || onAction(S.animHand[0]) || onAction(S.animHand[1]);
+        // ...or pulling it back while it sits on the catch (a catch at the very end of its travel can't be passed by 0.5 mm)
+        bool pulling = false;
+        {
+            double ux = br.hasMuzzle ? br.muzzle.x - br.face.x : 1, uy = br.hasMuzzle ? br.muzzle.y - br.face.y : 0, ul = std::hypot(ux, uy);
+            if (ul < 1e-9) { ux = 1; uy = 0; ul = 1; }
+            double ca = std::cos(S.CH->a), sa = std::sin(S.CH->a), nx = -(ux * ca - uy * sa) / ul, ny = -(ux * sa + uy * ca) / ul;
+            for (const Sim::Hand* h : {&S.hand, &S.animHand[0], &S.animHand[1]}) {
+                if (!onAction(*h)) continue;
+                V2 g = wpt(*h->b, h->l);
+                if ((h->t.x - g.x) * nx + (h->t.y - g.y) * ny > 0.002) pulling = true;
+            }
+        }
         if (S.held) {
-            bool let = S.slideRelease || (br.holdReleaseMag && M && M->rounds > 0) || (handBack && gap > at + 0.5);   // (a hand pulling it back lifts it off the catch)
+            bool let = S.slideRelease || (br.holdReleaseMag && M && M->rounds > 0) || (handBack && gap > at + 0.5) || (pulling && gap >= at - 0.3);   // (a hand pulling it back lifts it off the catch)
             if (let) { S.held = false; S.holdArmed = false; }
         } else if (S.holdArmed && empty && gap >= at) S.held = true;
         if (!S.holdArmed && gap < at - 2) S.holdArmed = true;   // (past the catch on its way home: it can catch next time)
@@ -1900,6 +1915,12 @@ bool playAnim(Sim& S, const std::string& slotIn, bool exact) {
 }
 bool animPlaying(const Sim& S) { return S.animT >= 0; }
 int clipInHand(const Sim& S) { return S.animT >= 0 ? S.clipLeft : -1; }
+double clipSlide(const Sim& S) {   // (0.10.0) the next round's way off the clip into the magazine while stripping (0..1), else -1
+    if (S.animT < 0 || S.clipLeft <= 0 || S.stripTotal <= 0 || S.stripDone >= S.stripTotal) return -1;
+    double span = std::max(1e-6, S.stripTo - S.stripFrom);
+    double u = (S.animT - S.stripFrom) / span * S.stripTotal - S.stripDone;
+    return u < 0 ? -1 : std::clamp(u, 0.0, 1.0);
+}
 // the magazine a clip strips into: the seated one, else any built-in one
 static Body* stripTarget(Sim& S) {
     if (Body* m = seatedMag(S)) return m;
@@ -1987,6 +2008,16 @@ static void animTick(Sim& S) {
             if (S.animKeysDone + 1 < a.keys.size()) t1 = std::max(t0 + 0.02, a.keys[S.animKeysDone + 1].t);
             S.stripFrom = t0; S.stripTo = t1; S.stripTotal = S.clipLeft; S.stripDone = 0;
         } else if (ev == "clipout" && S.clipLeft >= 0) { S.clipLeft = -1; S.stripTotal = S.stripDone = 0; S.events.push_back({Ev::ClipOut, S.t}); }
+        else if (ev == "loadround" || ev == "loadfill") {   // (0.10.0) a round pushed in by hand: into a built-in magazine
+            // with room (loadfill: topped up), else straight into the open chamber
+            Body* m = nullptr;
+            for (auto& b : S.bodies) if (!b.gone && b.builtInMag && b.d && b.rounds < b.d->magCap) { m = &b; break; }
+            if (m) {
+                int n = ev == "loadfill" ? m->d->magCap - m->rounds : 1;
+                m->rounds += n; m->idle = 0;
+                for (int q = 0; q < n; q++) S.events.push_back({Ev::MagLoaded, S.t});
+            } else handLoad(S);
+        }
         S.animKeysDone++;
     }
     stripTo(S, S.animT);

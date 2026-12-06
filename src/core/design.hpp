@@ -492,7 +492,9 @@ struct AnimKey {
     bool gripF = false, gripS = false;   // from here, the hand holds its part and moves it
     std::string event;                   // "" | "dropmag" (the magazine is let go) | "freshmag" (a new one goes in) |
                                          // "clipin" (a stripper clip of rounds in the support hand) | "strip" (its rounds
-                                         // pushed into the magazine one by one until the next key) | "clipout" (the clip goes)
+                                         // pushed into the magazine one by one until the next key) | "clipout" (the clip goes) |
+                                         // "loadround" (a round pushed in by hand: a built-in magazine with room, else the
+                                         // open chamber) | "loadfill" (the built-in magazine topped up)
     double turn = -1;                    // a gripped part that turns (a bolt): how far it's turned from closed, degrees
                                          // (-1: the hand doesn't turn it)
     // the gun moved from the hold (brought up to look at it, tipped to see the port): forward, up, toward the gun's
@@ -628,6 +630,21 @@ struct NpcGunDef {
 // the receiver round them). Layers are only for editing: the bench, the physics and the range always use every part.
 struct EdLayer;
 void magazineLayer(struct Design& d);   // a gun with a magazine keeps it in a layer of its own, "Magazine" (made when needed; parts in Main are moved there)
+// The sights (0.9.41, the owner's: "a sight line setting with an offset, so guns can have offset sights, like the Bren
+// or the Chauchat"): the line you aim along, from the rear sight to the front sight's tip, drawn in the side view and
+// set across the gun by `z` (a Bren's sights sit off to the left of its top magazine). Aiming puts the eye on this line
+// (the pose's aim hold and the range), and the range sights the gun in so the bullets meet the line at `zeroM`.
+// Off: as before (the eye just over the top of the gun, or where the pose put it).
+struct SightDef {
+    bool on = false;
+    V2 rear, front;          // design mm: the rear notch or aperture, and the tip of the front post
+    double z = 0;            // across the gun, mm (+ the gun's right side, - its left)
+    double zeroM = 0;        // sighted in at this distance, m (0: 25 m one hand, 100 m two hands)
+    bool eyeOn = true;       // the aiming eye kept on the line (only its distance back is posed)
+};
+// The point on the sight line (extended either way) at this x
+V2 sightPointAtX(const SightDef& s, double x);
+void autoSights(struct Design& d);   // a sight line laid along the top of the gun, from over the breech to the muzzle
 // A reference picture (0.8.62, the owner's: modelling real guns): a photo or drawing of the real gun laid behind the
 // designer's side view (or under its top view), scaled to the gun's real size, to trace over. Looks only, for editing.
 struct RefPicture {
@@ -653,6 +670,7 @@ struct Design {
     NpcGunDef npcGun;                    // made for NPCs only (off in older blueprints)
     std::vector<EdLayer> layers;         // editor layers (none in older blueprints: everything in Main)
     RefPicture refSide, refTop;          // reference pictures to trace (off in older blueprints)
+    SightDef sights;                     // the sight line (off in older blueprints)
     bool fcgRequired = false;            // built-in fire control needs a part marked as the fire control group (new guns
                                          // since 0.8.39; older blueprints fire as they always did)
     AttachDef attach;                    // this is an attachment, not a gun (the attachment designer)
@@ -802,6 +820,13 @@ void weldParts(Design& d, const std::string& a, const std::string& b);
 // alone: loose moving parts, parts held twice (pinned at two spots, pinned and sliding in the same part), pins outside
 // their parts, track riders off their slot, a frame part riding a moving part's track, moving parts drawn into each
 // other. Plain words; part/joint name what to select (-1: none)
+// (0.10.0, the owner's backlog: "mechanism helpers: ready-made toggles, levers, cams to drop in and reshape") a working
+// mechanism of plain parts and ordinary joints put in at `at` (design mm), held by the frame part there (else the
+// first fixed part, else the ground): "toggle" (two links on three pins and a bolt that slides back, a spring pushing it
+// home: the knee folds up as the bolt goes back), "lever" (a bar on a pin with a return spring), "cam" (a slide whose
+// slanted slot lifts a follower as it goes back). The new parts pass through others (Solid: none) until given layers.
+// Returns the new parts' ids.
+std::vector<std::string> addMechanism(Design& d, const std::string& kind, V2 at);
 struct MechProblem { std::string text; int part = -1, joint = -1; bool serious = false; };
 std::vector<MechProblem> mechanismProblems(const Design& d);
 // Every part a joint holds (a pin: a, b and its further parts; "world" left out)
