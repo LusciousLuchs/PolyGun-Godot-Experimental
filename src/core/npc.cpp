@@ -3,6 +3,7 @@
 #include <tuple>
 #include <map>
 #include "npc.hpp"
+#include "design.hpp"
 #include "json.hpp"
 
 #include <algorithm>
@@ -439,6 +440,7 @@ bool npcFromJson(const std::string& text, NpcDef& out, std::string* err) {
         b.width = std::clamp(num(jb, "width", 1), 0.05, 10.0); b.depth = std::clamp(num(jb, "depth", 1), 0.05, 10.0);
         b.bulge = std::clamp(num(jb, "bulge", 0), -0.9, 3.0);
         b.texture = str(jb, "texture", ""); b.texScale = std::clamp(num(jb, "texScale", 150), 1.0, 5000.0);
+        if (!ownFinishColour(b.texture).empty() && (b.color == "#ffffff" || b.color == "#FFFFFF")) b.color = ownFinishColour(b.texture);
         b.fwd = num(jb, "fwd", 0);
         b.gen = jb.contains("gen") && jb["gen"].is_boolean() && jb["gen"].get<bool>();
         b.body = jb.contains("body") && jb["body"].is_boolean() && jb["body"].get<bool>();

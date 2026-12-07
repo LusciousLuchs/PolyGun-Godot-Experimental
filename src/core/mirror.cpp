@@ -18,7 +18,7 @@ void copyLook(const BodyDef& from, BodyDef& to) {
     to.depthOff = from.depthOff; to.depthZn = from.depthZn; to.depthZf = from.depthZf; to.depthRef = from.depthRef;
     to.mesh = from.mesh; to.meshRef = from.meshRef; to.meshRefZ = from.meshRefZ; to.meshRefThick = from.meshRefThick;
     to.z = from.z; to.thick = from.thick; to.tiltX = from.tiltX; to.tiltY = from.tiltY;
-    to.color = from.color; to.texture = from.texture; to.texScale = from.texScale; to.bump = from.bump; to.smooth = from.smooth; to.shade = from.shade; to.wear = from.wear;
+    to.color = from.color; to.texture = from.texture; to.texScale = from.texScale; to.texAngle = from.texAngle; to.bump = from.bump; to.smooth = from.smooth; to.shade = from.shade; to.wear = from.wear;
     to.round = from.round; to.roundSides = from.roundSides; to.roundTurn = from.roundTurn; to.roundSweep = from.roundSweep;
     to.roundAxis = from.roundAxis; to.mass = from.mass;
     to.glows = from.glows; to.glowColor = from.glowColor; to.glowLight = from.glowLight;   // (a mirrored sight dot glows too)
@@ -38,7 +38,7 @@ bool sameLook(const BodyDef& a, const BodyDef& b) {
     for (size_t i = 0; i < a.depthOff.size(); i++)
         if (!sameV(a.depthOff[i], b.depthOff[i]) || !near(a.depthZn[i], b.depthZn[i]) || !near(a.depthZf[i], b.depthZf[i])) return false;
     return near(a.z, b.z) && near(a.thick, b.thick) && near(a.tiltX, b.tiltX) && near(a.tiltY, b.tiltY) && a.color == b.color && near(a.wear, b.wear) &&
-           a.texture == b.texture && near(a.texScale, b.texScale) && near(a.bump, b.bump) && near(a.smooth, b.smooth) && a.round == b.round &&
+           a.texture == b.texture && near(a.texScale, b.texScale) && near(a.texAngle, b.texAngle) && near(a.bump, b.bump) && near(a.smooth, b.smooth) && a.round == b.round &&
            a.roundSides == b.roundSides && near(a.roundTurn, b.roundTurn) && near(a.roundSweep, b.roundSweep) &&
            a.roundAxis == b.roundAxis && near(a.mass, b.mass);
 }

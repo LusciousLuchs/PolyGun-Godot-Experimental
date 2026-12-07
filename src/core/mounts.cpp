@@ -85,7 +85,7 @@ BodyDef makeRail(V2 a, V2 b, int face, double z) {
 
 void regenRail(BodyDef& r) {
     BodyDef n = makeRail(r.rail.a, r.rail.b, r.rail.face, r.z);
-    n.id = r.id; n.name = r.name; n.color = r.color; n.texture = r.texture; n.texScale = r.texScale;
+    n.id = r.id; n.name = r.name; n.color = r.color; n.texture = r.texture; n.texScale = r.texScale; n.texAngle = r.texAngle;
     n.fixed = r.fixed; n.weld = r.weld; n.layer = r.layer; n.mounts = r.mounts; n.rail.base = r.rail.base;
     n.marks = r.marks;
     r = n;

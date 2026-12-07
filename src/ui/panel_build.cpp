@@ -4111,20 +4111,36 @@ static void lookTab() {
             editedAny = true;
             for (auto& bt : builtinTextures()) if (bt.file == b.texture && bt.file != wasTex) {
                 b.texScale = bt.scale;
-                bool own = bt.file == "builtin:stained_wood" || bt.file == "builtin:black_polymer" || bt.file == "builtin:blued_steel";
-                if (own) { b.color = "#ffffff"; toast("The part's colour is set to white so the finish shows true. Pick a colour to tint it."); }
+                bool own = bt.file == "builtin:black_polymer";
+                std::string oc = ownFinishColour(bt.file);   // (0.10.15: tinted like the others; picked, the part takes its usual colour)
+                if (!oc.empty()) b.color = oc;
+                else if (own) { b.color = "#ffffff"; toast("The part's colour is set to white so the finish shows true. Pick a colour to tint it."); }
                 else if (b.color == "#ffffff") b.color = mt.color;   // (a grey grain on a white part: the material's own colour)
             }
         }
         if (!b.texture.empty()) {
             pNumU("Picture size", b.texScale, 5, Q::Length, -1, "How big one copy of the picture is before it repeats.");
             b.texScale = std::clamp(b.texScale, 1.0, 5000.0);
+            {   // (0.10.15, the owner's: "can you make it so I can rotate textures?")
+                prop("Picture angle", "Turns the picture on the part: the grain or pattern along the part, across it, or at any angle.");
+                float ang = (float)b.texAngle;
+                float bw = ImGui::GetFrameHeight() * 1.6f;
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 2 * (bw + ImGui::GetStyle().ItemSpacing.x));
+                if (ImGui::SliderFloat("##texang", &ang, -180, 180, "%.0f\xC2\xB0")) { b.texAngle = std::round(ang); editedAny = true; }
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) { b.texAngle = 0; editedAny = true; }
+                ImGui::SameLine();
+                if (ImGui::Button("0##ta0", {bw, 0})) { b.texAngle = 0; editedAny = true; }
+                if (tipHover()) ImGui::SetTooltip("Back as it was");
+                ImGui::SameLine();
+                if (ImGui::Button("90##ta90", {bw, 0})) { b.texAngle = std::remainder(b.texAngle + 90, 360.0); editedAny = true; }
+                if (tipHover()) ImGui::SetTooltip("A quarter turn");
+            }
             float r = (float)(b.bump * 100);
             prop("Relief", "How deep the finish's grain, stippling or machining looks: the light catches its ridges and hollows.\n0: flat, like a printed picture. Looks only.");
             ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderFloat("##bump", &r, 0, 100, r < 0.5f ? "Flat" : "%.0f%%")) { b.bump = std::clamp(r / 100.0, 0.0, 1.0); editedAny = true; }
             if (piece.size() > 1 && ImGui::Button("The whole piece this finish", {-1, 0})) {
-                for (int k : piece) { auto& q = D.bodies[k]; q.texture = b.texture; q.texScale = b.texScale; q.bump = b.bump; }
+                for (int k : piece) { auto& q = D.bodies[k]; q.texture = b.texture; q.texScale = b.texScale; q.texAngle = b.texAngle; q.bump = b.bump; }
                 editedAny = true;
             }
         }

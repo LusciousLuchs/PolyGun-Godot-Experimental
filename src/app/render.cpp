@@ -302,12 +302,14 @@ static void partFinish(Mesh& mesh, const BodyDef& d) {   // smooth shading, its 
     if (!d.texture.empty() || d.wear > 0) {  // lay the picture on every face from the side it faces (box mapping), in mm
         Mesh& m = mesh;
         double sc = (d.texture.empty() ? 60.0 : std::max(1.0, d.texScale)) * U;   // (rust and grime alone: a 60 mm tile)
+        double ta = d.texAngle * 3.14159265358979 / 180, tc = std::cos(ta), ts = std::sin(ta);   // (0.10.15: the picture turned)
         for (int v = 0; v < m.vertexCount; v++) {
             float x = m.vertices[v * 3], y = m.vertices[v * 3 + 1], z = m.vertices[v * 3 + 2];
             float nx = std::fabs(m.normals[v * 3]), ny = std::fabs(m.normals[v * 3 + 1]), nz = std::fabs(m.normals[v * 3 + 2]);
             float a, c;
             if (nz >= nx && nz >= ny) { a = x; c = -y; } else if (ny >= nx) { a = x; c = z; } else { a = z; c = -y; }
-            m.texcoords[v * 2] = (float)(a / sc); m.texcoords[v * 2 + 1] = (float)(c / sc);
+            double ra = a * tc - c * ts, rc = a * ts + c * tc;
+            m.texcoords[v * 2] = (float)(ra / sc); m.texcoords[v * 2 + 1] = (float)(rc / sc);
         }
         UpdateMeshBuffer(m, 1, m.texcoords, m.vertexCount * 2 * sizeof(float), 0);
     }
@@ -459,7 +461,7 @@ static void partKeys(const BodyDef& d, std::string& base, std::vector<std::strin
     auto& D = A.design;
     std::ostringstream k;
     k.precision(10);
-    k << (d.round ? 'R' : 'F') << (d.round ? 0.0 : d.thick) << 's' << d.smooth << 'n' << d.roundSides << 't' << d.roundTurn << 'w' << d.roundSweep << 'a' << d.roundAxis << 'A' << d.roundAxisDeg << 'T' << d.texture << ' ' << d.texScale << 'X' << d.tiltX << 'Y' << d.tiltY << 'S' << d.shade << 'W' << (d.wear > 0);
+    k << (d.round ? 'R' : 'F') << (d.round ? 0.0 : d.thick) << 's' << d.smooth << 'n' << d.roundSides << 't' << d.roundTurn << 'w' << d.roundSweep << 'a' << d.roundAxis << 'A' << d.roundAxisDeg << 'T' << d.texture << ' ' << d.texScale << 'r' << d.texAngle << 'X' << d.tiltX << 'Y' << d.tiltY << 'S' << d.shade << 'W' << (d.wear > 0);
     for (auto& p : d.pts) k << ',' << p.x << ' ' << p.y;
     for (double r : d.rad) k << 'r' << r;
     for (double b : d.bulge) k << 'b' << b;

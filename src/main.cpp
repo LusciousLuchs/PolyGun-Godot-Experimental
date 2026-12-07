@@ -315,6 +315,7 @@ int main(int argc, char** argv) {
                 b.material = m; b.color = materialOf(m).color; if (!t.empty()) { b.texture = "builtin:" + t; b.texScale = 100; for (auto& bt : builtinTextures()) if (bt.file == b.texture) b.texScale = bt.scale; } }
             p = q + 1; }
     }
+    if (const char* e = std::getenv("GUNSMITH_TEXANGLE")) for (auto& b : A.design.bodies) b.texAngle = std::atof(e);   // (screenshots) every picture turned
     if (std::getenv("GUNSMITH_NOPARALLAX")) CFG.parallax = false;   // (screenshots) finishes without parallax depth
     if (const char* e = std::getenv("GUNSMITH_ROUNDEDGES")) for (auto& b : A.design.bodies) if (!b.round) b.smooth = std::atof(e);   // (screenshots) rounded edges on every flat part
     if (solidArg) A.xray = false;

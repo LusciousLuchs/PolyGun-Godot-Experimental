@@ -166,7 +166,9 @@ bool finishTiles(std::string& file, unsigned int tint, const char* prefer) {
             if (t.file.empty()) dl->AddRectFilled(p0, p1, tint, 4 * sc);
             else {
                 Texture2D tex = userTexture(t.file);
-                bool own = t.file == "builtin:stained_wood" || t.file == "builtin:black_polymer" || t.file == "builtin:blued_steel";   // (coloured pictures: shown as they are)
+                bool own = t.file == "builtin:black_polymer";   // (a coloured picture: shown as it is; 0.10.15: the wood and blued steel are tinted now)
+                std::string oc = ownFinishColour(t.file);   // (and shown in their own colour, which picking them gives the part)
+                if (!oc.empty() && tint == IM_COL32(255, 255, 255, 255)) { Color c = hexColor(oc); tint = IM_COL32(c.r, c.g, c.b, 255); }
                 dl->AddImageRounded(ImTextureID(tex.id), p0, p1, {0, 0}, {1, 1}, own ? IM_COL32_WHITE : tint, 4 * sc);
             }
             dl->AddRect(p0, p1, on ? accent : hov ? IM_COL32(255, 255, 255, 200) : IM_COL32(0, 0, 0, 120), 4 * sc, 0, on ? 3 * sc : 1.5f * sc);

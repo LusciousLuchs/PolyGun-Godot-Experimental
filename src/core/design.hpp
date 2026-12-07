@@ -182,6 +182,7 @@ struct BodyDef {
     std::string color = "#8e9ab4";
     std::string texture;                 // a picture from user/textures on its surface ("" = plain colour); the colour tints it
     double texScale = 40;                // mm before the picture repeats
+    double texAngle = 0;                 // (0.10.15) the picture turned on the part, degrees (JSON texAngle only when set)
     double bump = 0.5;                   // (0.10.9) how deep the finish picture's relief looks, 0 flat..1 (looks only; JSON `bump` only when not 0.5)
     double wear = 0;                     // rust and grime 0 (clean) .. 1 (the worst): rust pits and scratches on metal, scratches,
                                          // pits and cracks on wood and plastics; rusty metal also grips (friction). JSON "wear"
@@ -917,6 +918,9 @@ void syncBarrels(Design& d);
 // (0.10.14, the owner's: "smoothbore musket, rifled musket, smoothbore bored through and rifled bored through") the Barrel
 // tool's kinds. Bored through: open at the back and chambered for a cartridge, loaded from the breech. Musket: closed by a
 // breech plug, loaded from the muzzle (core/muzzle.cpp).
+// (0.10.15) The owner's two coloured finish pictures (stained wood, blued steel) are grey now, tinted by the part's
+// colour like the others: the colour that gives their original look ("" for any other picture)
+std::string ownFinishColour(const std::string& texture);
 enum BarrelKind { BK_RIFLED = 0, BK_SMOOTH = 1, BK_MUSKET = 2, BK_RIFLED_MUSKET = 3 };
 const char* barrelKindName(int k);
 int barrelKindOf(const BarrelDef& b);

@@ -568,6 +568,11 @@ static void barrelOutline(BodyDef& b, V2 rear, V2 muzzle, const Cartridge& cart)
     b.rad.assign(b.pts.size(), 0.0); b.bulge.assign(b.pts.size(), 0.0);
     b.thick = 2 * rc;
 }
+std::string ownFinishColour(const std::string& t) {
+    if (t == "builtin:stained_wood") return "#e14805";   // (tools/make_tintable.py: the originals' average, over the grey's)
+    if (t == "builtin:blued_steel") return "#4b4f58";
+    return "";
+}
 BodyDef makeBarrelPart(V2 rear, V2 muzzle, const Cartridge& cartIn, int kind) {
     BodyDef b;
     double dx = muzzle.x - rear.x, dy = muzzle.y - rear.y;
@@ -1625,6 +1630,7 @@ std::string designToJson(const Design& d, bool pretty) {
             else if (b.mirrorZ != 0) jb["mirrorZ"] = b.mirrorZ;
         }
         if (!b.texture.empty()) { jb["texture"] = b.texture; jb["texScale"] = b.texScale; }
+        if (b.texAngle != 0) jb["texAngle"] = b.texAngle;
         if (std::fabs(b.bump - 0.5) > 1e-9) jb["bump"] = b.bump;
         if (b.round) {
             jb["round"] = true;
@@ -2002,6 +2008,11 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         b.round = opt<bool>(jb, "round", false);
         b.texture = opt<std::string>(jb, "texture", "");
         b.texScale = std::clamp(opt<double>(jb, "texScale", 40.0), 1.0, 5000.0);
+        b.texAngle = std::remainder(opt<double>(jb, "texAngle", 0.0), 360.0);
+        {   // (0.10.15) a white part with one of the owner's pictures was shown in the picture's own colours: keep that look
+            std::string oc = ownFinishColour(b.texture);
+            if (!oc.empty() && (b.color == "#ffffff" || b.color == "#FFFFFF")) b.color = oc;
+        }
         b.bump = std::clamp(opt<double>(jb, "bump", 0.5), 0.0, 1.0);
         b.roundSides = std::clamp(opt<int>(jb, "roundSides", 0), 0, 64);
         if (b.roundSides > 0 && b.roundSides < 3) b.roundSides = 3;
