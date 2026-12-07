@@ -480,15 +480,15 @@ static void animSection() {
             if (kk.firing.on && kk.gripF) holds("Firing hand holds", "hf", kk.firing);
             if (kk.support.on && kk.gripS) holds("Support hand holds", "hs", kk.support);
         }
-        static const char* EVS[] = {"", "dropmag", "freshmag", "clipin", "strip", "clipout", "loadround", "loadfill"};
+        static const char* EVS[] = {"", "dropmag", "freshmag", "clipin", "strip", "clipout", "loadround", "loadfill", "lockback", "release"};
         int ev = 0;
-        for (int e = 1; e < 8; e++) if (kk.event == EVS[e]) ev = e;
+        for (int e = 1; e < 10; e++) if (kk.event == EVS[e]) ev = e;
         prop("Magazine", "What happens as the hands reach this key.\nDrop it: the magazine is let go and falls out (or slides out sideways).\n"
              "Fresh one in: a full magazine goes into the well.\nClip in hand: a stripper clip of rounds appears in the support hand.\n"
              "Strip the rounds in: they go into the magazine one by one, until the next key\n(push the support hand's thumb down over that time).\n"
              "Throw the clip away: the empty clip goes.\nLoad a round: one round pushed in by hand (a built-in magazine with room, else the open chamber).\n"
-             "Fill it up: the built-in magazine topped up.");
-        if (ImGui::Combo("##aev", &ev, "Nothing\0Drop it\0Fresh one in\0Clip in hand\0Strip the rounds in\0Throw the clip away\0Load a round\0Fill it up\0")) { kk.event = EVS[ev]; edit = true; }
+             "Fill it up: the built-in magazine topped up.\nLock the slide back: the bolt catch pushed up; the slide or bolt stays back once it's past the catch\n(the gun needs a bolt catch: Operation tab > Bolt catch).\nLet the slide go: the catch pressed down, the slide runs home.");
+        if (ImGui::Combo("##aev", &ev, "Nothing\0Drop it\0Fresh one in\0Clip in hand\0Strip the rounds in\0Throw the clip away\0Load a round\0Fill it up\0Lock the slide back\0Let the slide go\0")) { kk.event = EVS[ev]; edit = true; }
         if (ev >= 3 && ev <= 5) {
             int left = clipAt(D, an, kk.t + 1e-6);
             ImGui::TextDisabled(left >= 0 ? "Clip of %d (Rounds per clip, on the magazine): %d left here" : "Clip of %d: none in the hand here", clipSizeOf(D), left);

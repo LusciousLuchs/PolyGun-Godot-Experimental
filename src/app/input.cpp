@@ -179,7 +179,7 @@ void handleKeys() {
         {   // the slide release: a drawn lever bound to it is pressed, else the built-in hold-open lets go
             bool sr = kb && actDown(Act::SlideRelease);
             if (sim::hasControl(*A.S, "sliderelease")) { sim::setKey(*A.S, "sliderelease", sr); A.S->slideRelease = false; }
-            else A.S->slideRelease = sr;
+            else A.S->slideRelease = slideCatchKey(*A.S, sr, kb && actPressed(Act::SlideRelease));
         }
         turnSelector(*A.S, kb && actDown(Act::Selector), kb && actPressed(Act::Selector));
         sim::setKey(*A.S, "k1", held[1]);
@@ -291,6 +291,19 @@ void handleKeys() {
         else if (A.tool == Tool::Track) finishTrack();
         else if (A.tool == Tool::RoundPath) finishRoundPath();
     }
+}
+
+bool slideCatchKey(sim::Sim& S, bool down, bool pressed) {
+    static bool releasing = false;   // (this press began with the slide held open: it lets it go)
+    if (pressed) {
+        releasing = S.held;
+        if (!S.held) {
+            if (!S.design.breech.holdOpen) toast("This gun has no bolt catch to lock it back (Operation tab > Bolt catch).");
+            else { S.lockAsk = 4.0; S.releaseAsk = 0; if (sim::breechGap(S) < sim::holdPoint(S.design.breech)) toast("Catch up: pull the slide back and it stays there."); }
+        }
+    }
+    if (!down) releasing = false;
+    return down && releasing;
 }
 
 void turnSelector(sim::Sim& S, bool held, bool pressed) {

@@ -226,6 +226,10 @@ struct Sim {
     bool hasEmptyKey = false;            // a control part lifted when the magazine is empty (worked out at build)
     bool holdArmed = true;               // it can catch (not while a released slide runs home past it)
     bool slideRelease = false;           // the slide release is pressed (a key)
+    double lockAsk = 0;                  // (0.10.15) the catch pushed up by hand (K with the slide forward, or an animation's "lockback"):
+                                         // for this long (s) it catches the breech once it's back past the catch, whatever the magazine
+    double releaseAsk = 0;               // an animation's "release": the catch pressed down for this long (s)
+    bool lockedByHand = false;           // caught that way: a hand still on the action doesn't lift it off until it has let go
     bool searHeld = false;               // the sear has the bolt
     bool searUp = true;                  // the sear will catch the bolt as it comes back past it
     bool boltFree = false;               // let go by the trigger: it fires when it closes on a round

@@ -1543,10 +1543,14 @@ void substep(Sim& S) {
                 if ((h->t.x - g.x) * nx + (h->t.y - g.y) * ny > 0.002) pulling = true;
             }
         }
+        if (S.lockedByHand && !handBack) S.lockedByHand = false;   // (the hand that held it back has let go: racking it again lets it go)
         if (S.held) {
-            bool let = S.slideRelease || (br.holdReleaseMag && M && M->rounds > 0) || (handBack && gap > at + 0.5) || (pulling && gap >= at - 0.3);   // (a hand pulling it back lifts it off the catch)
-            if (let) { S.held = false; S.holdArmed = false; }
-        } else if (S.holdArmed && empty && gap >= at) S.held = true;
+            bool byHand = !S.lockedByHand && S.lockAsk <= 0 && ((handBack && gap > at + 0.5) || (pulling && gap >= at - 0.3));   // (a hand pulling it back lifts it off the catch)
+            bool let = S.slideRelease || S.releaseAsk > 0 || (br.holdReleaseMag && M && M->rounds > 0 && S.lockAsk <= 0) || byHand;
+            if (let) { S.held = false; S.holdArmed = false; S.lockedByHand = false; S.lockAsk = 0; }
+        } else if (S.lockAsk > 0 && gap >= at && S.releaseAsk <= 0) { S.held = true; S.lockAsk = 0; S.lockedByHand = handBack; }   // locked back by hand
+        else if (S.holdArmed && empty && gap >= at) S.held = true;
+        S.lockAsk = std::max(0.0, S.lockAsk - H); S.releaseAsk = std::max(0.0, S.releaseAsk - H);
         if (!S.holdArmed && gap < at - 2) S.holdArmed = true;   // (past the catch on its way home: it can catch next time)
         if (S.held) holdBack(at);
     }
@@ -2026,6 +2030,8 @@ static void animTick(Sim& S) {
         Joint* J = magwell(S);
         if (ev != "strip") stripTo(S, 1e18);   // (a stripping still going finishes at the next key)
         if (ev == "dropmag") dropMagazine(S);
+        else if (ev == "lockback") { S.lockAsk = 1.0; S.releaseAsk = 0; }   // (0.10.15) the catch pushed up: the slide stays back once it's there
+        else if (ev == "release") { S.releaseAsk = 0.1; S.lockAsk = 0; }    // the catch pressed down: the slide runs home
         else if (ev == "freshmag" && J) {
             if (J->A) quickReload(S); else spawnMagazine(S, {0, 0}, true);
         } else if (ev == "clipin") { S.clipLeft = clipSizeOf(S); S.stripTotal = S.stripDone = 0; }

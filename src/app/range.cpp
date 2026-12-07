@@ -1715,7 +1715,7 @@ void rangeUpdate(float dt, bool modal) {
         {   // the slide release, as on the bench
             bool sr = actDown(Act::SlideRelease);
             if (sim::hasControl(S, "sliderelease")) { sim::setKey(S, "sliderelease", sr); S.slideRelease = false; }
-            else S.slideRelease = sr;
+            else S.slideRelease = slideCatchKey(S, sr, actPressed(Act::SlideRelease));
         }
         turnSelector(S, actDown(Act::Selector), actPressed(Act::Selector));
         sim::setKey(S, "k1", held[1]); sim::setKey(S, "k2", held[2]); sim::setKey(S, "k3", held[3]); sim::setKey(S, "k4", held[4]);
