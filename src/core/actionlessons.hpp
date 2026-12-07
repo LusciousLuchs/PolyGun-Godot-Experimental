@@ -11,6 +11,11 @@
 namespace actlessons {
 struct ActionLesson { const char* key; const char* title; std::vector<const char*> stages; };
 const std::vector<ActionLesson>& actionLessons();
+// (0.10.19, the owner's: "a lot of people are having trouble just getting started; the tutorial needs to guide the player
+// step by step through making some basic firearms") whole guns for beginners: a magazine-fed pistol and a bolt-action
+// rifle, each built from the Barrel tool's barrel, plain blocks, a fitted magazine and the usual joints. Real feeding.
+const std::vector<ActionLesson>& gunLessons();
+bool isGunLesson(const std::string& key);
 // adds one stage of that action to the design (a stage already there is left alone); "" or what went wrong
 std::string build(Design& d, const std::string& action, const std::string& stage);
 // whether the design already has that stage (made by the player's own tools or by build)

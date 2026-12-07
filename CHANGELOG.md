@@ -8,6 +8,19 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.19-alpha
+
+### Build your first real guns, step by step
+- Two new lessons under **Start here**: **Build a pistol** (a 9 mm self-loader fed from a magazine) and **Build a bolt-action rifle** (5.56, a turning bolt, a built-in magazine).
+- Each one goes a small piece at a time: barrel, slide or bolt, track, spring, magazine, ejector, grip or stock. Every step has **Do it for me**, so you're never stuck.
+- The finished guns really work: they feed, fire, throw out the empty cases and keep going until the magazine is empty. They still work if your parts are drawn a little off.
+
+### Smaller things
+- **Lips let go at** (Magazine section): how far the bolt pushes the top round forward before the lips let it go. Long rifle rounds feed better at about 15%.
+- A magazine you make yourself no longer bumps into the frame and stops the gun firing.
+- The test bench no longer counts a jam while a self-loader is chambering a round that then fires fine.
+- The test bunker's walls no longer flicker when the camera is far out.
+
 ## 0.10.18-alpha
 
 ### Tutorials, rewritten

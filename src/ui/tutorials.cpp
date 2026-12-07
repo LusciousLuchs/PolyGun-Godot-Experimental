@@ -195,7 +195,8 @@ static bool newWeld(const TutState& w, const TutState& n) { return n.welds > w.w
 static bool newTrack(const TutState& w, const TutState& n) { return n.tracks > w.tracks; }
 static bool newSpring(const TutState& w, const TutState& n) { return n.springs > w.springs; }
 static bool fired(const TutState& w, const TutState& n) { return n.shots > w.shots; }
-[[maybe_unused]] static bool firedTwice(const TutState& w, const TutState& n) { return n.shots >= w.shots + 2; }
+static bool firedTwice(const TutState& w, const TutState& n) { return n.shots >= w.shots + 2; }
+static bool firedThree(const TutState& w, const TutState& n) { return n.shots >= w.shots + 3; }
 [[maybe_unused]] static bool fedOne(const TutState& w, const TutState& n) { return n.mode == Mode::Test && n.magRounds < w.magRounds; }
 static bool builtIn(const TutState&, const TutState& n) { return n.ignition == "button"; }
 static bool magOut(const TutState& w, const TutState& n) { return n.seatedMag != w.seatedMag || n.looseMags > w.looseMags; }
@@ -466,6 +467,42 @@ static const std::vector<Lesson>& lessons() {
         Step("Fire!", "Go to the test bench and press Space. Watch the bolt blow open and the empty case fly out (the shot is slowed down for you).").check(fired, "Press Space on the test bench").at("mode:test|fire"),
         Step("Load the next round", "Grab one of the rounds lying on the bench (L adds more). Drag it into the open action, just in front of the bolt and in line with the barrel: it snaps into place. Then drag the bolt forward to close it.").check(reloaded, "Load a round and close the bolt").bench(),
         Step("Fire again", "You built a working gun. Fire it again!\n\nIdeas for next time: a spring to close the bolt by itself (then a catch to hold it open while you load), a magazine, or a trigger you draw. The Working actions lessons build real self-loaders step by step.").check(fired, "Fire").at("fire"),
+    }},
+    // ---------------------------------------------------------------- (0.10.19) whole guns, one small step at a time
+    {"gun_pistol", "Build a pistol", "A self-loading pistol that feeds itself from a magazine. About 12 small steps, each with Do it for me.", "blank", {
+        Step("What you'll build", "A simple blowback pistol in 9 mm: a barrel, a heavy slide that the shot pushes back, a spring that brings it home, a magazine it feeds from, an ejector to throw the empty cases out, and a grip.\n\nGo one step at a time. Each step says exactly what to do, and if it doesn't come out right, Do it for me puts that piece in for you.").designer().side(),
+        Step("1. The barrel", "Pick Barrel in the tool rail on the left. Press on the frame's top, about halfway along, and drag to its front end. You get a round barrel with a chamber cut for a 9 mm round. Its back end is where the round sits.").builds("pistol", "barrel", "Draw a barrel").at("tool:Barrel"),
+        Step("2. The slide", "Pick Block. Draw the slide behind the barrel, about 60 mm long: its front edge touching the barrel's back end, its top a little above the barrel, and its bottom edge just below the barrel's middle line (about 1 mm). That low edge is what pushes the next round out of the magazine.\n\nThen, in the Part tab, untick Fixed (it has to move) and set Mass to about 560 g. A heavy slide stays shut long enough for the bullet to leave.").builds("pistol", "bolt", "Draw the slide").at("tool:Rectangle|part:fixed|part:mass").onTab(0),
+        Step("3. Let it slide", "Pick Track. Click the middle of the slide, then click about 40 mm behind it. The slide can now run back that far and no further.").builds("pistol", "track", "Add a track").at("tool:Track"),
+        Step("4. The recoil spring", "Pick Spring. Click the slide's back end, then click the frame about 70 mm further back. The spring pulls the slide home after every shot.").builds("pistol", "spring", "Add a spring").at("tool:Spring"),
+        Step("5. It's the bolt", "Click the slide and tick Bolt in the Part tab. That tells the gun this is the part that closes behind the round.").builds("pistol", "mark", "Tick Bolt on the slide").at("part:bolt").onTab(0),
+        Step("6. Feeding", "Open the Operation tab. Set Feeds from to Magazine, and Feeding to Realistic: every round and every case is a real object that the parts push around.").builds("pistol", "feeding", "Feed from a magazine, realistically").at("firing:feeding|firing:physical").onTab(2),
+        Step("7. The trigger", "Click the frame and tick Fire control in the Part tab. The frame now carries a trigger, sear and striker without you drawing them (you can draw your own later).").builds("pistol", "fcg", "Tick Fire control on the frame").at("part:fcg").onTab(0),
+        Step("8. The magazine", "Pick Block and draw the magazine under the slide: its top edge about 3 mm above the barrel's middle line, its front edge just behind the barrel, about 35 mm wide and 80 mm tall.\n\nWith it selected, open the Operation tab and press Make ... a magazine, then tick Fit to cartridge. It's reshaped round ten 9 mm rounds, with feed lips at the top and a well it slides into from below.").builds("pistol", "magazine", "Make the magazine").at("tool:Rectangle|mag:make|mag:fit").onTab(2),
+        Step("9. A hole for it", "The magazine passes through the frame (magazines are held by their well, so this is only for looks). Pick Holes, choose the rectangle on the right, set it to go right through, and cut a slot through the frame around the magazine.").builds("pistol", "well", "Cut the slot").at("tool:Carve|carve:shape|carve:through"),
+        Step("10. The ejector", "Pick Block and draw a small block, about 4 mm long and 6 mm tall, just under the slide's bottom edge and just behind the magazine's top round. Tick Fixed.\n\nThe slide flies back holding the empty case by its rim. When the rim hits this block, the case spins out.").builds("pistol", "ejector", "Draw the ejector").at("tool:Rectangle|part:fixed").onTab(0),
+        Step("11. The grip", "Pick Outline and click four corners for a grip under the frame, just behind the magazine, slanting back a little. Tick Fixed. (You can shape it properly later: round its corners, change its material in the Look tab.)").builds("pistol", "grip", "Draw a grip").at("tool:Polygon|part:fixed").onTab(0),
+        Step("12. Fire it!", "Open the test bench and press Space a few times. Watch the slide fly back, the case spin out, and the next round go in by itself. It's slowed down so you can see it.").check(firedThree, "Fire three shots on the test bench").at("mode:test|fire"),
+        Step("13. Reload", "Shoot it dry, then press R for a fresh magazine and keep going. You built a working pistol!\n\nNext: make it yours. Shape the slide, add a trigger guard, pick colours and finishes in the Look tab, and take it to the range. The Working actions lessons show locked actions for stronger rounds.").check(fired, "Fire again").at("fire").bench(),
+    }},
+    {"gun_rifle", "Build a bolt-action rifle", "A rifle you work by hand, fed from a built-in magazine. About 15 small steps, each with Do it for me.", "blank", {
+        Step("What you'll build", "A bolt-action rifle in 5.56 mm. You fire it, lift the bolt, pull it back to throw out the case, and push it forward to load the next round from its magazine. Nothing moves on its own: your hand does it all.\n\nGo one step at a time. If a step doesn't come out right, Do it for me puts that piece in for you.").designer().side(),
+        Step("1. The barrel", "Pick Barrel in the tool rail. Press on the frame's top about two thirds of the way back and drag well past its front end: a rifle wants a long barrel.").builds("rifle", "barrel", "Draw a barrel").at("tool:Barrel"),
+        Step("2. A rifle round", "Click the barrel. In the Part tab, its Barrel section has Chambered for: pick 5.56x45mm. The barrel is reshaped for the longer round.").builds("rifle", "cartridge", "Chamber it for 5.56x45mm").at("barrel:cart").onTab(0),
+        Step("3. The bolt", "Pick Block. Draw the bolt behind the barrel, about 110 mm long: its front edge touching the barrel's back end, its top a little above the barrel's middle line, its bottom edge about 2.5 mm below it. Untick Fixed.").builds("rifle", "bolt", "Draw the bolt").at("tool:Rectangle|part:fixed").onTab(0),
+        Step("4. Let it slide", "Pick Track. Click the middle of the bolt, then click about 80 mm behind it: far enough back to clear the round's whole length.").builds("rifle", "track", "Add a track").at("tool:Track"),
+        Step("5. It's the bolt", "With the bolt selected, tick Bolt in the Part tab.").builds("rifle", "mark", "Tick Bolt").at("part:bolt").onTab(0),
+        Step("6. Make it turn and lock", "Open the Operation tab and, in its Bolt section, press Turning bolt. The bolt gets a handle, turns 90 degrees, and its lugs lock it shut while the handle is down.").builds("rifle", "turnbolt", "Make it a turning bolt").at("bolt:turn").onTab(2),
+        Step("7. Feeding", "In the Operation tab set Feeds from to Magazine and Feeding to Realistic.").builds("rifle", "feeding", "Feed from a magazine, realistically").at("firing:feeding|firing:physical").onTab(2),
+        Step("8. The trigger", "Click the frame and tick Fire control in the Part tab.").builds("rifle", "fcg", "Tick Fire control on the frame").at("part:fcg").onTab(0),
+        Step("9. The magazine", "Pick Block and draw the magazine under the bolt: its top edge about 2 mm above the barrel's middle line, its front edge about 18 mm behind the barrel, about 65 mm wide and 70 mm tall.\n\nIn the Operation tab press Make ... a magazine, then set Magazine to Built in (it stays in the rifle; you load it from the top), Capacity to 5, and tick Fit to cartridge.").builds("rifle", "magazine", "Make the magazine").at("tool:Rectangle|mag:make|mag:kind|mag:fit").onTab(2),
+        Step("10. Let go early", "Still in the Magazine section, set Lips let go at to 15%. A long rifle round held by the lips too long is still low when its nose reaches the barrel, and it jams. Let go early, it can climb into the chamber.").builds("rifle", "lips", "Lips let go at 15%").at("mag:release").onTab(2),
+        Step("11. A hole for it", "Only for looks (magazines pass through parts): pick Holes, the rectangle, right through, and cut a slot in the frame around the magazine.").builds("rifle", "well", "Cut the slot").at("tool:Carve|carve:shape|carve:through"),
+        Step("12. The feed ramp", "Pick Outline and click a small wedge just under the barrel's back end: its front edge against the barrel, its top sloping down toward the magazine over about 14 mm. Tick Fixed. The bullet's nose rides up it into the chamber.").builds("rifle", "ramp", "Draw the feed ramp").at("tool:Polygon|part:fixed").onTab(0),
+        Step("13. The ejector", "Pick Block and draw a small block, about 4 mm long and 6 mm tall, just under the bolt's bottom edge, just behind the magazine's top round. Tick Fixed. As you pull the bolt back, the case's rim hits it and the case flips out.").builds("rifle", "ejector", "Draw the ejector").at("tool:Rectangle|part:fixed").onTab(0),
+        Step("14. The stock", "Pick Outline and click the corners of a stock behind the frame, from the back of the frame down and back to a butt about 260 mm behind. Tick Fixed.").builds("rifle", "stock", "Draw a stock").at("tool:Polygon|part:fixed").onTab(0),
+        Step("15. Fire and work it", "Open the test bench and press Space. Then press B to work the bolt (or drag its handle up, back, forward and down yourself), and fire again.").check(firedTwice, "Fire, work the bolt, fire again").at("mode:test|fire"),
+        Step("16. Done", "You built a bolt-action rifle! Press T to top up its magazine.\n\nNext: give it sights (Operation tab), shape the stock, pick wood and blued steel in the Look tab, and take it to the range.").check(fired, "Fire it again").at("fire").bench(),
     }},
     // ================================================================ building
     {"moretools", "More building tools", "Barrels, holes, measuring, the knife, mirrors, free 3D shaping, and keeping parts for later.", "blank", {
@@ -769,7 +806,16 @@ static void startLesson(int i);
 void startTutorial(int i) {
     if (i < 0 || i >= (int)lessons().size()) return;
     startLesson(i);
-    if (const char* e = std::getenv("GUNSMITH_TUTSTEP")) enterStep(std::atoi(e));   // (automated screenshots)
+    if (const char* e = std::getenv("GUNSMITH_TUTSTEP")) {   // (automated screenshots)
+        int k = std::atoi(e);
+        if (std::getenv("GUNSMITH_TUTBUILT")) {   // the earlier steps' pieces made, as Do it for me makes them
+            const Lesson& L = lessons()[i];
+            for (int s = 0; s < k && s < (int)L.steps.size(); s++)
+                if (L.steps[s].act && L.steps[s].stage) actlessons::build(A.design, L.steps[s].act, L.steps[s].stage);
+            commit();
+        }
+        enterStep(k);
+    }
 }
 static void startLesson(int i) {
     const Lesson& L = lessons()[i];

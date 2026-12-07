@@ -530,7 +530,9 @@ static bool combineSection(BodyDef& b) {
 // (0.9.40, the owner's: "it's not detecting that there's a magazine in Firing") a removable magazine needs a well to sit in:
 // the Magazine tab's Make-a-magazine button used to set the flag and nothing else, leaving one the gun couldn't use
 static void makeRemovableMag(BodyDef& b) {
-    b.magazine = true; b.magFixed = false; b.fixed = false; b.ghost = true;
+    // (0.10.19) a magazine is held by its well, not by bumping into things: off the collision layers, like every fitted
+    // one (a drawn block left solid pushed against the frame it sits in, and the gun didn't fire at all)
+    b.magazine = true; b.magFixed = false; b.fixed = false; b.ghost = true; b.layer = "none";
     if (magwellIndex(b.id) < 0) makeMagwell(b);
 }
 static bool wellless(const BodyDef& b) { return b.magazine && !b.magFixed && magwellIndex(b.id) < 0; }
@@ -543,7 +545,7 @@ static void welllessFix(BodyDef& b, int id) {
     ImGui::PushID(id);
     if (accentButton("Give it a magazine well", true, {w2, 0})) { makeRemovableMag(b); A.nextLabel = "Magazine well for " + b.name; editedAny = true; }
     ImGui::SameLine();
-    if (ImGui::Button("Make it built in", {w2, 0})) { b.magFixed = true; b.fixed = true; A.nextLabel = b.name + " built in"; editedAny = true; }
+    if (ImGui::Button("Make it built in", {w2, 0})) { b.magFixed = true; b.fixed = true; b.layer = "none"; A.nextLabel = b.name + " built in"; editedAny = true; }
     ImGui::PopID();
 }
 // The magazine settings (its own tab since 0.8.56; they used to be a section of the part panel)
@@ -558,9 +560,9 @@ static void magazineEditor(BodyDef& b) {
     if (kind != wasKind) {
         std::string id = b.id;
         auto dropWell = [&] { D.joints.erase(std::remove_if(D.joints.begin(), D.joints.end(), [&](const JointDef& j) { return j.type == "magwell" && j.a == id; }), D.joints.end()); };
-        if (kind == 0) { b.magazine = false; b.magFixed = false; b.ghost = false; dropWell(); }
+        if (kind == 0) { b.magazine = false; b.magFixed = false; b.ghost = false; if (b.layer == "none") b.layer = "ABC"; dropWell(); }
         else if (kind == 1) makeRemovableMag(b);
-        else { b.magazine = true; b.magFixed = true; b.fixed = true; dropWell(); }
+        else { b.magazine = true; b.magFixed = true; b.fixed = true; b.layer = "none"; dropWell(); }
     }
     if (b.magazine) {
         welllessFix(b, 7300);
@@ -698,6 +700,7 @@ static void magazineEditor(BodyDef& b) {
             b.gen.on = false;
             if (gen) generateMagazine(D, A.sel.idx);
         }
+        tutAnchor("mag:fit");
         if (b.gen.on && b.gen.byHand) {
             muted("Reshaped by hand: it keeps the shape you gave it. Its rounds lie along the blue dots: drag them to line them up.");
             if (ImGui::Button("Fit it to the cartridge again", {-1, 0})) {
@@ -802,6 +805,16 @@ static void magazineEditor(BodyDef& b) {
               "Too low and the breech face rides over its rim instead of pushing it (failure to feed).", SIGNED);
         tutAnchor("mag:lips");
         b.lipHeight = std::clamp(b.lipHeight, -5.0, 5.0);
+        {   // (0.10.19) how far the bolt pushes the round before the lips let it go: early and the round is free to climb
+            // the feed ramp; late and a long round is still held low when its nose reaches the chamber
+            double lr = b.lipRelease * 100;
+            if (pNum("Lips let go at", lr, 1, "%.0f%%", "How far the bolt pushes the top round forward before the lips let go of it,\n"
+                     "as a share of the round's length. Late (45%, the usual) suits pistol rounds. A long rifle round\n"
+                     "held that long is still down at the magazine when its nose reaches the chamber, and jams:\n"
+                     "let it go early (about 15%) so it can climb the feed ramp."))
+                b.lipRelease = std::clamp(lr / 100, 0.1, 0.95);
+            tutAnchor("mag:release");
+        }
         {
             double sp = b.magSpring * 100;
             if (pNum("Spring strength", sp, 1, "%.0f%%", "The follower spring, against a standard one (100%).\n"
@@ -810,7 +823,7 @@ static void magazineEditor(BodyDef& b) {
                 b.magSpring = std::clamp(sp / 100, 0.1, 3.0);
             tutAnchor("mag:spring");
         }
-        if (b.lipHeight != 0 || b.magSpring != 1) {
+        if (b.lipHeight != 0 || b.magSpring != 1 || b.lipRelease != 0.45) {
             if (ImGui::Button("Reset lips and spring", {-1, 0})) { b.lipHeight = 0; b.lipRelease = 0.45; b.magSpring = 1; editedAny = true; }
         }
     }
@@ -1655,6 +1668,7 @@ static void inspectPart(BodyDef& b) {
             if (!b.magazine) {
                 bool was = b.bolt;
                 if (flag("Bolt", b.bolt, "Mark this part as a bolt: the part whose face holds the cartridge and closes the breech.") && b.bolt && !was && D.breech.on) D.breech.breech = b.id;   // (it closes the breech now)
+                tutAnchor("part:bolt");
                 if (!D.energy.on) {   // (an energy weapon needs no fire control)
                     bool wasFcg = b.fcg;
                     if (flag("Fire control", b.fcg, "Mark this part as the fire control group: the trigger, sear and hammer or striker, without drawing them.\n"
@@ -2202,6 +2216,7 @@ static void inspectPart(BodyDef& b) {
             for (auto& c : A.userCarts) if (ImGui::Selectable((c.name + "##ub").c_str(), R.cart.name == c.name)) { R.cart = c; refitBarrel(b, before); editedAny = true; }
             ImGui::EndCombo();
         }
+        tutAnchor("barrel:cart");
         muted("Bore %s, chamber %s deep.", fmtQ(Q::Length, R.cart.bulletDia, 2).c_str(), fmtQ(Q::Length, R.cart.caseLen, 1).c_str());
         }   // (a breech-loading barrel's cartridge)
         if (R.rifled) {
@@ -3975,7 +3990,9 @@ static void boltTab() {
         };
         for (auto& w : ways) {
             bool on = kind == w.key || (kind == "fixed" && std::string(w.key) == "slide");
-            if (accentButton(w.label, on, {-1, 0}) && !on) {
+            bool hit = accentButton(w.label, on, {-1, 0});
+            if (std::string(w.key) == "turn") tutAnchor("bolt:turn");
+            if (hit && !on) {
                 std::string err;
                 std::string id = b.id;
                 if (std::string(w.key) == "turn") err = makeTurnBolt(D, pick);

@@ -927,7 +927,12 @@ static void chamberStep(Sim& S, bool main) {
     // jams: the action has sat open and still, nobody is holding it, and the springs can't close it
     bool open = gap > 0.0015, still = std::hypot(S.BR->vx, S.BR->vy) < 0.02;
     if (gap > c.oal / 1000 * 0.9) S.cycledOpen = true;
-    if (gap < 0.0006 && S.cycledOpen) {  // closed again: did it pick up a round?
+    bool liveOnClaw = false;   // (0.10.19) a live round on the extractor as the breech shuts: it's being chambered this
+                               // instant (the claw snaps over its rim in the last 0.6 mm), so wait for it rather than call
+                               // it a failure to feed (a beginner's pistol counted one every few shots that never happened)
+    if (gap < 0.0006 && S.cycledOpen && !S.chambered)
+        for (auto& b : S.bodies) if (b.isRound && !b.isCase && !b.gone && b.rs == RS::Clawed) liveOnClaw = true;
+    if (gap < 0.0006 && S.cycledOpen && !liveOnClaw) {  // closed again: did it pick up a round?
         S.cycledOpen = false;
         Body* Mg = seatedMag(S);
         bool caseBack = S.spent;

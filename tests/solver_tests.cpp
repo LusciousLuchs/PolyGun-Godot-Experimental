@@ -3178,6 +3178,97 @@ static void actionLessonTests() {
         CHECK(rr.fired >= 20 && rr.jams == 0, (std::string(L.title) + ": 20 rounds through the reliability test, no jams").c_str());
     }
 }
+
+// (0.10.19) the beginners' whole guns: built from the lesson's steps on the blank frame, they feed from their
+// magazines for real and fire every round
+static void gunLessonTests() {
+    std::printf("Beginners' gun lessons\n");
+    for (auto& L : actlessons::gunLessons()) {
+        Design d = actlessons::buildAll(L.key);
+        {
+            Design p = loadPreset("blank");
+            bool ok = true;
+            for (const char* st : L.stages) {
+                if (actlessons::done(p, L.key, st)) { ok = false; std::printf("    %s: %s done before it's made\n", L.key, st); }
+                std::string why = actlessons::build(p, L.key, st);
+                if (!why.empty()) { ok = false; std::printf("    %s: %s: %s\n", L.key, st, why.c_str()); }
+                if (!actlessons::done(p, L.key, st)) { ok = false; std::printf("    %s: %s not done after it's made\n", L.key, st); }
+            }
+            CHECK(ok, (std::string(L.title) + ": each step ticks off once made").c_str());
+        }
+        int serious = 0;
+        for (auto& m : mechanismProblems(d)) if (m.serious) { serious++; std::printf("    %s: %s\n", L.key, m.text.c_str()); }
+        std::string why;
+        CHECK(hasFireControl(d, &why), (std::string(L.title) + ": it has fire control").c_str());
+        auto S = sim::build(d);
+        sim::run(*S, 0.5);
+        bool hand = std::string(L.key) == "rifle";
+        int cap = d.breech.rounds, want = cap + 1, malfs = 0;
+        double widest = 0;
+        for (int g = 0; g < want; g++) {
+            int before = S->shots;
+            S->trigger = true; S->pressed = true;
+            for (int i = 0; i < 450; i++) {
+                if (i == 50) { S->trigger = false; S->pressed = false; }
+                sim::run(*S, 0.001); widest = std::max(widest, sim::breechGap(*S));
+                if (const char* dp = std::getenv("GUNSMITH_GUNDBG")) if (std::atoi(dp) == g + 1 && (i < 60) && std::string(L.key) == "pistol") {
+                    std::printf("      %3d gap %5.1f ch %d tr %d malf %d n%d |", i, sim::breechGap(*S) * 1000, (int)S->chambered, (int)S->inTransit, (int)S->malf, S->malfCount[1]);
+                    for (auto& b : S->bodies) if (b.isRound && !b.gone && !b.isCase && b.rs != sim::RS::Staged) std::printf(" r%d(%.1f,%.1f a%.0f)", (int)b.rs, b.x * 1000, b.y * 1000, b.a * 57.3);
+                    std::printf("\n");
+                }
+            }
+            if (hand) {
+                Animation wa = sim::autoWorkAction(*S);
+                S->design.anims["auto:work"] = wa;
+                sim::playAnim(*S, "auto:work", true);
+                for (int i = 0; i < 600 && sim::animPlaying(*S); i++) {
+                    for (int q = 0; q < 10; q++) {
+                    sim::run(*S, 0.001); widest = std::max(widest, sim::breechGap(*S));
+                    if (const char* dp = std::getenv("GUNSMITH_GUNDBG")) if (std::atoi(dp) == g + 1 && i >= 75 && i < 79) {
+                        std::printf("      w%3d gap %5.1f ch %d malf %d |", i, sim::breechGap(*S) * 1000, (int)S->chambered, (int)S->malf);
+                        for (auto& b : S->bodies) if (b.isRound && !b.gone && b.rs != sim::RS::Staged) std::printf(" %s%d(%.1f,%.1f a%.0f v%.2f,%.2f w%.0f)", b.isCase ? "c" : "r", (int)b.rs, b.x * 1000, b.y * 1000, b.a * 57.3, b.vx, b.vy, b.w);
+                        for (auto& b : S->bodies) if (b.d && !b.fixed && !b.isRound && !b.isMag) std::printf(" %s(%.1f,%.1f a%.0f)", b.d->id.c_str(), b.x * 1000, b.y * 1000, b.a * 57.3);
+                        std::printf("\n");
+                    }
+                    }
+                }
+                sim::run(*S, 0.4);
+            }
+            if (std::getenv("GUNSMITH_LESSONDBG")) {
+                int mm = 0; for (int m = 1; m < (int)sim::Malf::Count; m++) mm += S->malfCount[m];
+                sim::Body* M = sim::seatedMag(*S);
+                std::printf("    %s: pull %d %s (gap %.1f) malfs %d mag %d chambered %d\n", L.key, g + 1, S->shots == before ? "no shot" : "fired", sim::breechGap(*S), mm, M ? M->rounds : -1, (int)S->chambered);
+            }
+        }
+        for (int m = 1; m < (int)sim::Malf::Count; m++) { malfs += S->malfCount[m]; if (S->malfCount[m]) std::printf("    malf %d x%d\n", m, S->malfCount[m]); }
+        std::printf("  %s: %d fired of %d (chambered + %d in the magazine), %d jams, opened %.1f mm\n", L.key, S->shots, want, cap, malfs, widest);
+        CHECK(serious == 0, (std::string(L.title) + ": nothing wrong in its mechanism").c_str());
+        CHECK(S->shots == want && malfs == 0, (std::string(L.title) + ": it fires the chambered round and the whole magazine").c_str());
+        sim::ReliabilityOptions ro; ro.rounds = 20;
+        sim::ReliabilityReport rr = sim::runReliability(d, ro);
+        std::printf("  %s reliability: %d fired, %d jams\n", L.key, rr.fired, rr.jams);
+        CHECK(rr.fired >= 20 && rr.jams == 0, (std::string(L.title) + ": 20 rounds through the reliability test, no jams").c_str());
+        // drawn by hand, not quite as Do it for me puts them: the ejector a plain block (12 mm thick, in the middle), the
+        // magazine's top a little high or low, the bolt's underside a little off
+        struct Var { const char* what; double ejThick, magDy, boltDy; };
+        int good = 0, tried = 0;
+        for (Var v : {Var{"a thick ejector", 12, 0, 0}, Var{"magazine 1 mm high", 3, -1, 0}, Var{"magazine 1 mm low", 3, 1, 0},
+                      Var{"bolt 0.5 mm higher", 3, 0, -0.5}, Var{"bolt 0.5 mm lower", 3, 0, 0.5}}) {
+            if (const char* only = std::getenv("GUNSMITH_GUNVAR")) if (std::string(v.what).find(only) == std::string::npos) continue;
+            Design e = d;
+            for (auto& b : e.bodies) {
+                if (b.name == "Ejector") { b.thick = v.ejThick; if (v.ejThick > 6) b.z = 0; for (auto& q : b.pts) q.y += v.boltDy; }  // drawn under the bolt as it is
+                if (b.magazine) { for (auto& q : b.pts) q.y += v.magDy; b.gen.top.y += v.magDy; for (auto& j : e.joints) if (j.type == "magwell" && j.a == b.id) { j.p.y += v.magDy; for (auto& q : j.path) q.y += v.magDy; } }
+                if (b.bolt && v.boltDy != 0) { double ymax = -1e9; for (auto& q : b.pts) ymax = std::max(ymax, q.y); for (auto& q : b.pts) if (q.y > ymax - 0.01) q.y += v.boltDy; }
+            }
+            sim::ReliabilityReport rv = sim::runReliability(e, ro);
+            tried++; if (rv.fired >= 20 && rv.jams <= 1) good++;
+            std::printf("    %s, %s: %d fired, %d jams%s%s\n", L.key, v.what, rv.fired, rv.jams, rv.gaveUp ? " gave up: " : "", rv.note.c_str());
+            for (int k = 0; k < (int)sim::Malf::Count; k++) if (rv.byType[k]) std::printf("      malf %d x%d\n", k, rv.byType[k]);
+        }
+        CHECK(good == tried, (std::string(L.title) + ": still works drawn a little differently").c_str());
+    }
+}
 static void holdOpenTest() {
     std::printf("holdOpen\n");
     for (const char* key : {"blowback", "tilting"}) {
@@ -5252,6 +5343,7 @@ int main() {
         else if (o == "tripod") tripodAndLooks();
         else if (o == "alpha10") alphaTenChecks();
         else if (o == "lessons") actionLessonTests();
+        else if (o == "guns") gunLessonTests();
         else if (o == "xmag") extendedMagazineTests();
         else if (o == "wear") wearAndMetals();
         else if (o == "energy") { energyWeapons(); neonCareer(); energySounds(); heatTests(); }
@@ -5343,6 +5435,7 @@ int main() {
     tripodAndLooks();
     alphaTenChecks();
     actionLessonTests();
+    gunLessonTests();
     extendedMagazineTests();
     wearAndMetals();
     heatTests();
