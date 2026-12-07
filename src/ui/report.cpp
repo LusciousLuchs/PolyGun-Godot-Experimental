@@ -1,8 +1,9 @@
 // PolyGun - Report a problem (0.10.15, the owner's: "we need an issue reports tracker so I can see reports").
 // The player writes what went wrong in the game; the game adds the version, the computer's details, where they were, the
-// newest crash report, and saves the gun they had open. "Send it" opens the game's GitHub Issues page in their browser
-// with the report already filled in (they sign in and press Create); the owner sees every report there, labelled by kind
-// (.github/ISSUE_TEMPLATE). Nothing is sent by the game itself and no key is built in: the report is only what's shown.
+// newest crash report, and saves the gun they had open. "Send it" copies the whole report to the clipboard and opens the
+// owner's feedback form (a Google Form; the owner's: "just have it go to the responder link") to paste it into. "Or post
+// it on GitHub" opens the game's GitHub Issues page with the report filled in, labelled by kind (.github/ISSUE_TEMPLATE).
+// Nothing is sent by the game itself and no key is built in: the report is only what's shown.
 // A copy of each report is kept in the Reports folder, and "Copy the report" puts it on the clipboard (for Discord).
 #include "app/app.hpp"
 #include "app/paths.hpp"
@@ -31,6 +32,8 @@ namespace fs = std::filesystem;
 namespace {
 float S() { return CFG.uiScale; }
 constexpr ImGuiWindowFlags PLAIN = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+// the owner's feedback form (its responder link, without the sharing extras)
+constexpr const char* FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLScCMc72aASjKxAdNnalQEBBPOrT9VGG53W3jD2FV8z4dTmU0g/viewform";
 constexpr size_t URL_MOST = 6000;   // a longer address can be cut off on the way to the browser: the rest goes on the clipboard
 
 int gKind = 0;                        // 0 something's broken, 1 the game crashed, 2 an idea
@@ -183,6 +186,16 @@ std::string saveLocal(std::string& reportPath) {
     return gun;
 }
 
+int gWhere = 0;   // where it went: 1 the form, 2 GitHub
+
+void sendForm() {
+    std::string gun = saveLocal(gSavedAt);
+    SetClipboardText((titleText() + "\n\n" + mainPart(gun) + detailsPart()).c_str());
+    openWebPage(FORM_URL);
+    gOverflow = false;
+    gSent = 1; gWhere = 1;
+}
+
 void send() {
     std::string gun = saveLocal(gSavedAt);
     std::string main = mainPart(gun), details = detailsPart();
@@ -198,18 +211,29 @@ void send() {
         SetClipboardText((mainFits ? details : main + details).c_str());
     }
     openWebPage(url);
-    gSent = 1;
+    gSent = 1; gWhere = 2;
 }
 
 void resetForm() {
     gTitle[0] = gWhat[0] = gSteps[0] = 0;
-    gSent = 0;
+    gSent = 0; gWhere = 0;
     gSavedAt.clear();
     gOverflow = false;
 }
 }  // namespace
 
 void openReport(int kind) {
+    // (the owner's: "how about it just opens the link in their default browser") the form opens straight away; after a crash
+    // its details go on the clipboard to paste in. The in-game report window below stays for later, unused for now.
+    if (kind == 1) {
+        std::string crash = newestCrash();
+        std::string text = "PolyGun " + std::string(version::full()) + " on " + systemName() + "\n\n" + aboutText();
+        if (!crash.empty()) text += "\n\nCrash report (" + fs::path(crash).filename().string() + "):\n" + readSome(crash, 3500);
+        SetClipboardText(text.c_str());
+        toast("The crash details are on your clipboard: paste them into the form (Ctrl+V).");
+    }
+    openWebPage(FORM_URL);
+    if (true) return;
     if (A.showReport && gSent == 0 && gKind == kind) return;
     resetForm();
     gKind = std::clamp(kind, 0, 2);
@@ -236,11 +260,17 @@ void reportWindow() {
     if (gSent) {
         ImGui::Dummy({0, 4 * S()});
         ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted(ICON_FA_PAPER_PLANE "  Your browser should now show the report on the game's GitHub page.");
-        ImGui::BulletText("Sign in (a GitHub account is free), check it, and press Create.");
-        if (gOverflow) ImGui::BulletText("It was too long to fit: the rest is on your clipboard. Click in the box and press Ctrl+V.");
-        if (gIncGun && gunMatters()) ImGui::BulletText("To include your gun, drag its file from the Reports folder onto the page.");
-        ImGui::BulletText("No GitHub account? Press Copy the report and paste it on the Discord instead.");
+        if (gWhere == 1) {
+            ImGui::TextUnformatted(ICON_FA_PAPER_PLANE "  Your browser should now show the feedback form.");
+            ImGui::BulletText("Your report is on the clipboard: click in the form's box and press Ctrl+V, then Submit.");
+            ImGui::BulletText("If it asks you to sign in to Google, do, and it opens the form.");
+            if (gIncGun && gunMatters()) ImGui::BulletText("To include your gun, attach its file from the Reports folder (if the form takes files), or send it on the Discord.");
+        } else {
+            ImGui::TextUnformatted(ICON_FA_PAPER_PLANE "  Your browser should now show the report on the game's GitHub page.");
+            ImGui::BulletText("Sign in (a GitHub account is free), check it, and press Create.");
+            if (gOverflow) ImGui::BulletText("It was too long to fit: the rest is on your clipboard. Click in the box and press Ctrl+V.");
+            if (gIncGun && gunMatters()) ImGui::BulletText("To include your gun, drag its file from the Reports folder onto the page.");
+        }
         ImGui::TextDisabled("A copy was saved in the Reports folder.");
         ImGui::PopTextWrapPos();
         ImGui::Dummy({0, 6 * S()});
@@ -299,12 +329,17 @@ void reportWindow() {
         bool empty = trimmed(gWhat).empty() && trimmed(gTitle).empty();
         float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
         ImGui::BeginDisabled(empty);
-        if (accentButton(ICON_FA_PAPER_PLANE "  Send it", true, {w2, 34 * S()})) { uiTick(); send(); }
+        if (accentButton(ICON_FA_PAPER_PLANE "  Send it", true, {w2, 34 * S()})) { uiTick(); sendForm(); }
+        if (tipHover()) ImGui::SetTooltip(empty ? "Write what happened first." : "Copies your report and opens the feedback form in your browser: paste it in and press Submit.");
         ImGui::EndDisabled();
-        if (tipHover()) ImGui::SetTooltip(empty ? "Write what happened first." : "Opens the report on the game's GitHub page in your browser, filled in: sign in and press Create.");
         ImGui::SameLine();
         if (ImGui::Button("Cancel", {w2, 34 * S()})) close = true;
-        ImGui::TextDisabled("Nothing is sent until you press Create on the page.");
+        ImGui::BeginDisabled(empty);
+        if (ImGui::SmallButton(ICON_FA_CODE_BRANCH "  Or post it on GitHub")) { uiTick(); send(); }
+        ImGui::EndDisabled();
+        if (tipHover()) ImGui::SetTooltip("Opens the report on the game's GitHub page, filled in: sign in and press Create.");
+        ImGui::SameLine();
+        ImGui::TextDisabled("Nothing is sent until you submit it in your browser.");
     }
     if (IsKeyPressed(KEY_ESCAPE) && A.modalAtFrameStart && !ImGui::IsAnyItemActive()) close = true;
     ImGui::End();
