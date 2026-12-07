@@ -8,6 +8,26 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.15-alpha
+
+### Report a problem
+- **Report a problem** (main menu, pause menu, About) opens the feedback form in your browser.
+- After a crash, the game asks once if you'd like to report it, and copies the crash details for you to paste into the form.
+
+### Locking the slide back
+- **K** now locks the slide back by hand: press it, pull the slide back, and it stays there. Press K again (or rack it) to let it go. The gun needs a bolt catch (Operation tab > Bolt catch).
+- Animation keys can **Lock the slide back** and **Let the slide go**.
+- Made reload animations where the same hand opens the action and loads it now lock the slide back while the hand is away, so stripper clips and loose rounds go into an open action and a round gets chambered. Remake a gun's reload in *Made for you* to get this.
+
+### Feeding
+- Each gun has a **Feeding** choice: *Realistic* (real rounds pushed by your parts) or *Simple* (rounds go straight in). After a feeding jam on the bench you're offered the switch.
+
+### Editor
+- The Bolt tab is now the **Bolt** section of the Operation tab.
+- **Picture angle** (Look tab > Finish) turns a part's finish picture.
+- The **Stained wood** and **Blued steel** finishes now take the part's colour like the others. Guns already using them look the same as before.
+- Main menu buttons no longer show a thin line through their orange bar.
+
 ## 0.10.14-alpha
 
 ### Barrels
