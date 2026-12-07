@@ -143,7 +143,7 @@ void handleKeys() {
     bool kb = !io.WantCaptureKeyboard && !A.showPause && !A.showSettings && !A.modalAtFrameStart;
     if (kb && actPressed(Act::Fire)) fireDown();
     if (A.S) {
-        bool fire = (kb && actDown(Act::Fire)) || A.fireBtnHeld, mrel = (kb && actDown(Act::MagRelease)) || A.releaseBtnHeld;
+        bool fire = !A.wiggle && ((kb && actDown(Act::Fire)) || A.fireBtnHeld), mrel = (kb && actDown(Act::MagRelease)) || A.releaseBtnHeld;
         A.S->trigger = fire;
         sim::setKey(*A.S, "fire", fire);
         if (static bool once = false; !once) { once = true; if (const char* c = std::getenv("GUNSMITH_BARRELC")) A.S->barrelC = std::atof(c); }   // (screenshots) a hot barrel
@@ -207,7 +207,12 @@ void handleKeys() {
     bool dragging = (A.dragKind == 1 || A.dragKind == 2) && IsMouseButtonDown(MOUSE_BUTTON_LEFT);  // (X, Y, Z lock the drag then)
     if (actPressed(Act::XRay) && !dragging) A.xray = !A.xray;
     if (actPressed(Act::Cutaway)) A.cutaway = !A.cutaway;
-    if (A.mode == Mode::Test) {
+    if (A.mode == Mode::Test && A.wiggle) {   // wiggling: only start over or pause
+        if (actPressed(Act::Restart)) restartTest();
+        if (actPressed(Act::Pause)) A.running = !A.running;
+        if (actPressed(Act::Reload) || actPressed(Act::WorkAction) || actPressed(Act::LooseRound) || actPressed(Act::NewMag))
+            toast("Wiggle is only for moving parts: the Test bench loads and fires it.");
+    } else if (A.mode == Mode::Test) {
         if (actPressed(Act::Reload) && A.design.energy.on) {   // an energy weapon: a fresh battery (or nothing to do)
             if (energy::swap(A.design)) toast("Changing the battery.");
             else toast("Its power is inside: it recharges itself when you stop firing.");

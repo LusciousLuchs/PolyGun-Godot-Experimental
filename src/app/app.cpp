@@ -199,6 +199,16 @@ static void buildSim() {
     A.S = sim::build(d);
     A.S->handStrength = A.handN;
     A.handleBody = nullptr; A.hoverHandle = false;
+    if (A.wiggle) {   // (0.10.16, the owner's: "why can guns fire in the wiggle mode? it's the test bench with extra steps")
+        // only the parts moving on their joints: empty, and nothing can fire (the Test bench is for firing)
+        auto& S = *A.S;
+        S.chambered = false; S.rounds = 0; S.fcgOk = false;
+        for (auto& c : S.chambers) c.chambered = false;
+        for (auto& v : S.cyl) v = 0;
+        for (auto& b : S.bodies) if (b.isMag || b.builtInMag) b.rounds = 0;
+        A.trace.clear(); A.shells.clear(); A.puffs.clear(); A.flash = 0; A.hover = nullptr;
+        return;
+    }
     if (A.S->hasFace && !A.S->magTmpl && A.S->feedMode != "internal")  // hand-loaded designs start with ammunition on the bench
         for (int k = 0; k < 5; k++) spawnBenchRound(true);
     A.trace.clear(); A.shells.clear(); A.puffs.clear(); A.flash = 0; A.hover = nullptr;
@@ -245,6 +255,7 @@ void backToMenu() {
     fitView();
 }
 void fireDown() {
+    if (A.wiggle && A.mode == Mode::Test) return;   // (nothing fires while wiggling)
     if (A.mode != Mode::Test) setMode(Mode::Test);
     A.running = true; A.S->trigger = true; A.S->pressed = true;
 }

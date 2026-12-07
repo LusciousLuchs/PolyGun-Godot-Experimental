@@ -8,6 +8,12 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.16-alpha
+
+### Wiggle
+- **Wiggle** is now only for trying how the parts move: the gun is empty there and nothing fires. Rack the slide, swing a lever, push the trigger and watch the parts follow their pins, slots and springs.
+- Loading and firing stay on the **Test bench**. Switching between the two sets the gun up again for each.
+
 ## 0.10.15-alpha
 
 ### Report a problem

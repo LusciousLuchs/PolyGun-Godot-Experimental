@@ -418,14 +418,17 @@ void toolbar() {
         ImGui::SameLine(0, 2);
         // (0.10.0, the owner's: "try it while building: a wiggle mode") the parts come alive where you're building, no bunker
         if (accentButton(ICON_FA_HAND " Wiggle", !b && A.wiggle, {0, sz})) {
-            if (b) { setMode(Mode::Test); A.wiggle = true; toast("Wiggle: drag any part to see how it moves as its joints allow. Designer goes back to building."); }
+            if (b) { A.wiggle = true; setMode(Mode::Test); toast("Wiggle: drag any part to see how it moves as its joints allow. It's empty and doesn't fire here."); }
             else if (A.wiggle) setMode(Mode::Build);
-            else { A.wiggle = true; }
+            else { A.wiggle = true; restartTest(); }   // (from the Test bench: built again, empty)
         }
         if (tipHover()) ImGui::SetTooltip("Try the moving parts where you're building: drag any part and it moves as its pins, slots and\n"
-                                          "springs allow (the physics of the test bench, without the bunker). Designer goes back to building.");
+                                          "springs allow. It's empty and nothing fires: the Test bench is for that. Designer goes back to building.");
         ImGui::SameLine(0, 2);
-        if (accentButton("Test bench", !b && !A.wiggle, {0, sz})) { if (b) setMode(Mode::Test); A.wiggle = false; }
+        if (accentButton("Test bench", !b && !A.wiggle, {0, sz})) {
+            if (b) setMode(Mode::Test);
+            else if (A.wiggle) { A.wiggle = false; restartTest(); }   // (from Wiggle: built again, loaded)
+        }
         tutAnchor("mode:test");
         gap(18);
     } else {

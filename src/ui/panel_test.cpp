@@ -689,11 +689,16 @@ void testPanel() {
     if (A.posing) { posePanel(); ImGui::PopItemWidth(); ImGui::End(); return; }
     if (A.fitting) { fitPanel(); ImGui::PopItemWidth(); ImGui::End(); return; }
     auto& S = *A.S;
-    if (A.design.attach.on) {   // (0.10.4) an attachment in Wiggle: only its moving parts, nothing of a gun's
+    if (A.design.attach.on || A.wiggle) {   // (0.10.4) an attachment in Wiggle: only its moving parts; (0.10.16) a gun too
         ImGui::PushFont(gFontBold, 18.0f); ImGui::TextUnformatted("Wiggle"); ImGui::PopFont();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("Drag any part: it moves as its pins, slots and springs allow, the way a folding bipod or a flip-up sight would.");
-        ImGui::TextDisabled("Fitted on a gun it rides as one piece.");
+        if (A.design.attach.on) {
+            ImGui::TextDisabled("Drag any part: it moves as its pins, slots and springs allow, the way a folding bipod or a flip-up sight would.");
+            ImGui::TextDisabled("Fitted on a gun it rides as one piece.");
+        } else {
+            ImGui::TextDisabled("Drag any part: it moves as its pins, slots and springs allow. Rack the slide, swing a lever, push the trigger.");
+            ImGui::TextDisabled("It's empty here and nothing fires: the Test bench is for loading and firing.");
+        }
         ImGui::PopTextWrapPos();
         ImGui::Dummy({0, 4 * CFG.uiScale});
         if (ImGui::Button("Put it back as drawn", {-1, 0})) restartTest();
