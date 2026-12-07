@@ -253,8 +253,12 @@ void beginViewport3D() {
         double top = A.cam.fovy / 2.0, right = top * aspect;
         rlOrtho(-right, right, -top, top, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
     } else {
-        double top = RL_CULL_DISTANCE_NEAR * std::tan(A.cam.fovy * 0.5 * DEG2RAD), right = top * aspect;
-        rlFrustum(-right, right, -top, top, RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+        // (the owner's: "the bunker has some z-fighting") the near limit grows with the distance to what you look at: at
+        // 0.01 units (0.1 mm) everything a few metres off (the bunker's walls, its notice and stripes) got only centimetres
+        // of depth to tell surfaces apart. A hundredth of the distance keeps close-ups close and the room steady.
+        double nearD = std::clamp((double)A.dist * 0.01, (double)RL_CULL_DISTANCE_NEAR, 2.0);
+        double top = nearD * std::tan(A.cam.fovy * 0.5 * DEG2RAD), right = top * aspect;
+        rlFrustum(-right, right, -top, top, nearD, RL_CULL_DISTANCE_FAR);
     }
     rlMatrixMode(RL_MODELVIEW);
     float vp[3] = {A.cam.position.x, A.cam.position.y, A.cam.position.z};
