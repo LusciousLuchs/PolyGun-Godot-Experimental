@@ -68,6 +68,9 @@ void toolbar();
 void toolRail();
 void bottomDock();   // the editing and view buttons, bottom left of the view (0.10.9)
 float dockHeight(); // its height (0 when it isn't shown)
+void reportWindow();      // (0.10.15) Report a problem: written in the game, sent as an issue on the game's GitHub page
+void openReport(int kind);   // 0 something's broken, 1 the game crashed, 2 an idea
+void crashNotice();       // main menu: a card if the game crashed last time (once per crash)
 void tutorialsWindow();   // the list of lessons
 void rangePicker();       // the firing range: which map and which gun
 void careerPicker();

@@ -65,6 +65,7 @@ void loadSettings() {
         CFG.titleSplash = g("titleSplash", d.titleSplash);
         CFG.menuPicture = g("menuPicture", d.menuPicture);
         CFG.seenVersion = g("seenVersion", d.seenVersion);
+        CFG.crashSeen = g("crashSeen", d.crashSeen);
         CFG.volInterface = std::clamp(g("volInterface", d.volInterface), 0.f, 1.f);
         CFG.muteUnfocused = g("muteUnfocused", d.muteUnfocused);
         CFG.autoUpdate = g("autoUpdate", d.autoUpdate);
@@ -104,7 +105,7 @@ void saveSettings() {
         {"vsync", CFG.vsync}, {"fpsCap", CFG.fpsCap}, {"perfOverlay", CFG.perfOverlay}, {"lastFullMode", CFG.lastFullMode}, {"userDir", CFG.userDir}, {"poseCharacter", CFG.poseCharacter}, {"fpArms", CFG.fpArms}, {"poseRings", CFG.poseRings}, {"poseArrows", CFG.poseArrows}, {"editArrows", CFG.editArrows}, {"panelAll", CFG.panelAll}, {"hoverHelp2", CFG.hoverHelp}, {"editRings", CFG.editRings}, {"sizeLabels", CFG.sizeLabels}, {"paperHelp", CFG.paperHelp}, {"devTools", CFG.devTools}, {"shadows", CFG.shadows}, {"ao", CFG.ao}, {"bumpy", CFG.bumpy}, {"parallax", CFG.parallax}, {"mapUnit", CFG.mapUnit}, {"cheatAutoFeed", CFG.cheatAutoFeed}, {"cheatBruteForce", CFG.cheatBruteForce}, {"uiScale", CFG.uiScale}, {"uiScaleAuto", CFG.uiScaleAuto}, {"msaa", CFG.msaa}, {"renderer", CFG.renderer},
         {"backdrop", (int)CFG.backdrop}, {"solidColor", CFG.solidColor}, {"grid", CFG.grid}, {"workbench", CFG.workbench},
         {"volMaster", CFG.volMaster}, {"volGunfire", CFG.volGunfire}, {"volMechanical", CFG.volMechanical}, {"volRadio", CFG.volRadio},
-        {"titleSplash", CFG.titleSplash}, {"menuPicture", CFG.menuPicture}, {"seenVersion", CFG.seenVersion},
+        {"titleSplash", CFG.titleSplash}, {"menuPicture", CFG.menuPicture}, {"seenVersion", CFG.seenVersion}, {"crashSeen", CFG.crashSeen},
         {"volInterface", CFG.volInterface}, {"muteUnfocused", CFG.muteUnfocused}, {"autoUpdate", CFG.autoUpdate},
         {"units", (int)CFG.units}, {"metricLen", CFG.metricLen}, {"stats", (int)CFG.stats}, {"tooltips", CFG.tooltips}, {"hints", CFG.hints},
         {"colorblind", CFG.colorblind}, {"snap", CFG.snap}, {"snapOn", CFG.snapOn}, {"autosave", (int)CFG.autosave},

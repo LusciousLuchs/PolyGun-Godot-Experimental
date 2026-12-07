@@ -229,7 +229,8 @@ void aboutWindow() {
     }
     ImGui::Dummy({0, 4 * S()});
     float w3 = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3;
-    if (ImGui::Button("Copy these details", {w3, 0})) { SetClipboardText(aboutText().c_str()); toast("Copied: paste them into a bug report."); }
+    if (ImGui::Button("Report a problem", {w3, 0})) { uiTick(); A.showAbout = false; openReport(0); }
+    if (tipHover()) ImGui::SetTooltip("Tell the developer what went wrong: these details go with it.");
     ImGui::SameLine();
     if (ImGui::Button("Open licenses folder", {w3, 0})) openFolder("licenses");
     ImGui::SameLine();
@@ -290,6 +291,7 @@ void mainMenu() {
     if (A.showTutorials) { tutorialsWindow(); return; }
     if (A.showRangePicker) { rangePicker(); return; }
     if (A.showAbout) { aboutWindow(); return; }
+    if (A.showReport) { reportWindow(); return; }
     if (A.showCareerPicker) { careerPicker(); return; }
     float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
@@ -352,6 +354,7 @@ void mainMenu() {
     }
     if (menuItem(ICON_FA_GEAR, "Settings")) A.showSettings = true;
     if (menuItem(ICON_FA_COMMENTS, "Discord")) OpenURL(DISCORD_URL);
+    if (menuItem(ICON_FA_BUG, "Report a problem")) openReport(0);
     if (menuItem(ICON_FA_CIRCLE_INFO, "About")) A.showAbout = true;
     if (menuItem(ICON_FA_POWER_OFF, "Quit")) A.quit = true;
     ImGui::EndGroup();
@@ -368,11 +371,13 @@ void mainMenu() {
     }
     ImGui::End();
     whatsNew();
+    crashNotice();
 }
 
 // ---------------------------------------------------------------- pause menu
 void pauseMenu() {
     if (A.showSettings) { settingsWindow(); return; }
+    if (A.showReport) { reportWindow(); return; }
     dimBackground();
     centerNext(300 * S(), 0);
     ImGui::Begin("##pause", nullptr, PLAIN | ImGuiWindowFlags_AlwaysAutoResize);
@@ -385,6 +390,7 @@ void pauseMenu() {
     if (ImGui::Button("Resume", bw) || (IsKeyPressed(KEY_ESCAPE) && A.modalAtFrameStart)) { uiTick(); A.showPause = false; }
     if (ImGui::Button("Tutorials", bw)) { uiTick(); A.showPause = false; A.showTutorials = true; }
     if (ImGui::Button("Settings", bw)) { uiTick(); A.showSettings = true; }
+    if (ImGui::Button(ICON_FA_BUG "  Report a problem", bw)) { uiTick(); openReport(0); }
     if (A.screen == Screen::Range && ImGui::Button(rangeIsNight() ? ICON_FA_SUN "  Make it day" : ICON_FA_MOON "  Make it night", bw)) { uiTick(); rangeSetHour(rangeIsNight() ? 14 : 22); }
     if (ImGui::Button(A.screen == Screen::Range ? "Leave the range" : A.benchOnly ? "Leave the bench" : "Main menu", bw)) { uiTick(); backToMenu(); }
     if (A.screen == Screen::MapEditor) ImGui::TextDisabled("Your map is autosaved.");
@@ -928,7 +934,7 @@ void settingsWindow() {
             std::ifstream in(settingsFile());
             nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
             if (j.is_object()) {
-                for (const char* k : {"userDir", "eulaAgreed", "seenVersion", "lastFullMode", "monitor"}) j.erase(k);   // (yours alone)
+                for (const char* k : {"userDir", "eulaAgreed", "seenVersion", "crashSeen", "lastFullMode", "monitor"}) j.erase(k);   // (yours alone)
                 std::error_code ec; std::filesystem::create_directories(defaultsFolder(), ec);
                 std::ofstream(defaultsFolder() + "/settings.json") << j.dump(1);
                 toast("Saved as new players' defaults (Defaults/settings.json). Send me the file to ship it.");

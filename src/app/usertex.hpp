@@ -27,4 +27,5 @@ void handleDroppedFiles();                            // pictures dropped on the
 bool pickImageFile(std::string& out);                 // the system's open-file box (Windows; Linux: zenity or kdialog); false if cancelled or not available
 void openTexturesFolder();
 void installCrashHandler();                           // a crash leaves a report in the Crashes folder (Windows and Linux)
-void openFolder(const std::string& path);                // in the system's file browser
+void openFolder(const std::string& path);
+void openWebPage(const std::string& url);              // (0.10.15) in the player's browser (url already percent-encoded)                // in the system's file browser

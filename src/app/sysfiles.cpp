@@ -116,6 +116,7 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
 }
 void installCrashHandler() { SetUnhandledExceptionFilter(onCrash); }
 void openFolder(const std::string& p) { CreateDirectoryA(p.c_str(), nullptr); ShellExecuteA(nullptr, "open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+void openWebPage(const std::string& url) { ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }   // (not through cmd.exe: a %...% in the address would be read as a variable)
 #else
 #include <cstdlib>
 #include <cstdio>
@@ -198,6 +199,11 @@ static void onCrash(int sig) {
     std::raise(sig);
 }
 void installCrashHandler() { for (int s : {SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS}) std::signal(s, onCrash); }
+void openWebPage(const std::string& url) {   // (the address is percent-encoded: nothing in it the shell reads inside double quotes)
+    for (char c : url) if (c == '"' || c == '$' || c == '`' || c == '\\') return;
+    std::string cmd = "xdg-open \"" + url + "\" >/dev/null 2>&1 &";
+    if (std::system(cmd.c_str())) {}
+}
 void openFolder(const std::string& p) {
     std::error_code ec; std::filesystem::create_directories(p, ec);
     std::string cmd = "xdg-open \"" + p + "\" >/dev/null 2>&1 &";

@@ -50,6 +50,7 @@ struct Settings {
     float volMaster = 0.8f, volGunfire = 1.0f, volMechanical = 1.0f, volInterface = 0.7f, volRadio = 0.8f;
     bool titleSplash = true;       // the game's title splash at start (after the studio's)
     bool menuPicture = true;       // the main menu over the workshop picture (off: your last gun turning in 3D)
+    std::string crashSeen;         // (0.10.15) the newest crash file the player was already asked to report
     std::string seenVersion;       // the version whose "What's new" was last looked at (a new one opens it)
     bool muteUnfocused = true;
     bool autoUpdate = true;              // fetch and install new versions from GitHub at start (Windows)
