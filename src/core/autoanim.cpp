@@ -627,6 +627,12 @@ bool insertClipTrip(const Design& d, const BodyDef& mag, Animation& a, std::stri
     openFingers(d, over, side, 0.3);
     double tb = a.keys[kb].t, t = tb;
     AnimKey hold = a.keys[kb];
+    hold.event.clear();
+    // (0.10.15, the owner's: "there needs to be a way to lock it back because it can't feed") the hand that holds it open
+    // goes for the clip: with a bolt catch, it's locked back first and let go when the hand comes back to close it
+    // (before, the slide slammed shut while the hand was away and the clip was stripped into a closed action)
+    bool lockIt = sameHand && d.breech.holdOpen;
+    if (lockIt && a.keys[kb].event.empty()) a.keys[kb].event = "lockback";
     std::vector<AnimKey> add;
     auto mk = [&](double dt, const HandHold& h, const char* ev) {
         AnimKey k = hold; t += dt; k.t = t; handOf(k, hand) = h; if (ev) k.event = ev;
@@ -644,7 +650,7 @@ bool insertClipTrip(const Design& d, const BodyDef& mag, Animation& a, std::stri
     mk(0.12, pressed, "clipout");  // the empty clip flicked away
     mk(0.2, lifted, nullptr);
     if (sameHand) {   // back onto the action to close it
-        AnimKey k = hold; t += 0.25; k.t = t; add.push_back(k);
+        AnimKey k = hold; t += 0.25; k.t = t; if (lockIt) k.event = "release"; add.push_back(k);
     } else {
         AnimKey k = hold; t += 0.3; k.t = t; handOf(k, hand) = base; add.push_back(k);
     }
@@ -741,6 +747,12 @@ Animation handReload(const Design& d, AutoAnimReport& R, bool empty) {
     int cap = mag ? std::max(1, mag->magCap) : 1, trips = std::min(cap, 5);
     double tb = a.keys[kb].t, t = tb;
     AnimKey hold = a.keys[kb];
+    hold.event.clear();
+    // (0.10.15, the owner's: "there needs to be a way to lock it back because it can't feed") the hand that holds it open
+    // goes for the clip: with a bolt catch, it's locked back first and let go when the hand comes back to close it
+    // (before, the slide slammed shut while the hand was away and the clip was stripped into a closed action)
+    bool lockIt = sameHand && d.breech.holdOpen;
+    if (lockIt && a.keys[kb].event.empty()) a.keys[kb].event = "lockback";
     std::vector<AnimKey> add;
     auto mk = [&](double dt, const HandHold& h, const char* ev) {
         AnimKey k = hold; t += dt; k.t = t; handOf(k, hand) = h; if (ev) k.event = ev;
@@ -756,7 +768,7 @@ Animation handReload(const Design& d, AutoAnimReport& R, bool empty) {
         mk(0.12, pushed, last && cap > trips ? "loadfill" : "loadround");   // pushed in
         mk(0.12, above, nullptr);
     }
-    if (sameHand) { AnimKey k = hold; t += 0.25; k.t = t; add.push_back(k); }
+    if (sameHand) { AnimKey k = hold; t += 0.25; k.t = t; if (lockIt) k.event = "release"; add.push_back(k); }
     else { AnimKey k = hold; t += 0.3; k.t = t; handOf(k, hand) = base; add.push_back(k); }
     double shift = t - tb + 0.05;
     for (int i = kb + 1; i < (int)a.keys.size(); i++) a.keys[i].t += shift;
