@@ -68,6 +68,21 @@ void traceWindow() {
 
 
 // The reliability test: shoots the design many times with real-world variation and counts the jams.
+
+// (0.10.15) A feeding jam on a gun with realistic feeding: offer the simple way (rounds go straight in), the owner's
+// "just feed" mode for guns whose magazine isn't modelled in detail. True when it was switched.
+static bool simpleFeedOffer(sim::Malf m) {
+    using sim::Malf;
+    if (!A.design.breech.physicalFeed) return false;
+    if (m != Malf::FailureToFeed && m != Malf::DoubleFeed && m != Malf::FailureToEject && m != Malf::Stovepipe) return false;
+    bool r = ImGui::Button("Use simple feeding for this gun");
+    if (tipHover()) ImGui::SetTooltip("Rounds go straight from the magazine into the chamber once the action opens far enough,\n"
+                                      "and empty cases are thrown out: no lips, ramp, extractor or ejector to get right.\n"
+                                      "Operation tab > Rounds and cases > Feeding switches it back to Realistic.");
+    if (r) { A.design.breech.physicalFeed = false; commit(); toast("Simple feeding: rounds go straight in. (Operation tab > Feeding)"); }
+    return r;
+}
+
 static void reliabilitySection() {
     heading("Reliability test");
     static const int counts[] = {25, 50, 100, 200};
@@ -122,6 +137,8 @@ static void reliabilitySection() {
         if (tipHover()) ImGui::SetTooltip("%s", sim::malfAdvice((sim::Malf)m));
     }
     if (!R.note.empty()) ImGui::TextColored(colBad(), "%s", R.note.c_str());
+    for (int m : {(int)sim::Malf::FailureToFeed, (int)sim::Malf::DoubleFeed, (int)sim::Malf::FailureToEject, (int)sim::Malf::Stovepipe})
+        if (R.byType[m] && R.cheats.empty()) { if (simpleFeedOffer((sim::Malf)m)) REL.have = false; break; }
     if (!R.events.empty() && ImGui::TreeNode("When they happened")) {
         for (size_t i = 0; i < R.events.size() && i < 40; i++) {
             const auto& e = R.events[i];
@@ -734,6 +751,7 @@ void testPanel() {
     else ImGui::TextUnformatted("Action open");
     ImGui::PopFont();
     if (S.malf != sim::Malf::None) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", sim::malfAdvice(S.malf)); ImGui::PopTextWrapPos(); }
+    if (S.malf != sim::Malf::None && simpleFeedOffer(S.malf)) restartTest();
     std::string line = std::to_string(S.shots) + (S.shots == 1 ? " shot" : " shots");
     if (S.magTmpl) line += mag ? "   \xC2\xB7   magazine " + std::to_string(mag->rounds) + "/" + std::to_string(S.magTmpl->magCap) : "   \xC2\xB7   no magazine";
     else if (mag && mag->d) line += "   \xC2\xB7   magazine " + std::to_string(mag->rounds) + "/" + std::to_string(mag->d->magCap) + " (built in)";

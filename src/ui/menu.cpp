@@ -46,8 +46,24 @@ static bool menuItem(const char* icon, const char* label, bool enabled = true, c
     if (hov || open) {   // the bar: square on the left, cut at a slant on the right
         float sl = h * 0.75f;
         ImU32 c0 = IM_COL32(238, 122, 32, hov ? 235 : 120), c1 = IM_COL32(200, 92, 18, hov ? 235 : 120);
-        dl->AddRectFilledMultiColor({p.x, p.y + 3 * S()}, {p.x + w - sl, p.y + h - 3 * S()}, c0, c1, c1, c0);
-        dl->AddTriangleFilled({p.x + w - sl, p.y + 3 * S()}, {p.x + w, p.y + 3 * S()}, {p.x + w - sl, p.y + h - 3 * S()}, c1);
+        // one shape (a rectangle and a triangle drawn apart overlapped along a line, which showed darker through the
+        // see-through bar), with a pixel of soft edge along the slant
+        float t = p.y + 3 * S(), b = p.y + h - 3 * S(), xm = p.x + w - sl, xr = p.x + w;
+        ImVec2 n{b - t, sl};   // the slant's outward normal
+        float nl = std::sqrt(n.x * n.x + n.y * n.y);
+        n = {n.x / nl, n.y / nl};
+        ImU32 c1o = c1 & ~IM_COL32_A_MASK;
+        ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+        dl->PrimReserve(15, 7);
+        ImDrawIdx i0 = (ImDrawIdx)dl->_VtxCurrentIdx;
+        dl->PrimWriteVtx({p.x, t}, uv, c0);                       // 0
+        dl->PrimWriteVtx({xm, t}, uv, c1);                        // 1
+        dl->PrimWriteVtx({xr, t}, uv, c1);                        // 2
+        dl->PrimWriteVtx({xm, b}, uv, c1);                        // 3
+        dl->PrimWriteVtx({p.x, b}, uv, c0);                       // 4
+        dl->PrimWriteVtx({xr + n.x, t + n.y}, uv, c1o);           // 5
+        dl->PrimWriteVtx({xm + n.x, b + n.y}, uv, c1o);           // 6
+        for (int k : {0, 1, 3, 0, 3, 4, 1, 2, 3, 2, 5, 6, 2, 6, 3}) dl->PrimWriteIdx((ImDrawIdx)(i0 + k));
     }
     ImU32 col = !enabled ? IM_COL32(110, 115, 125, 255) : hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(214, 218, 226, 255);
     ImU32 icol = !enabled ? IM_COL32(90, 95, 105, 255) : hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(176, 182, 192, 255);

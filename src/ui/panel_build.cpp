@@ -795,7 +795,7 @@ static void magazineEditor(BodyDef& b) {
         // feed lips and spring: fitted to the cartridge to start with; these nudge them (physical feeding only)
         ImGui::Dummy({0, 4 * S()});
         ImGui::TextDisabled("Feed lips and spring");
-        if (!D.breech.physicalFeed) muted("These only matter with Firing > Physical rounds ticked.");
+        if (!D.breech.physicalFeed) muted("These only matter with Feeding set to Realistic (Operation tab).");
         pNumU("Lip height", b.lipHeight, 0.1, Q::Length, CFG.units == Units::Metric ? 1 : 3,
               "Raises (+) or lowers (-) the top round from where the lips normally hold it.\n"
               "Too low and the breech face rides over its rim instead of pushing it (failure to feed).", SIGNED);
@@ -3009,7 +3009,14 @@ static void firingTab() {
         if (fm == 2) muted("Loaded by hand: R puts a round straight into the open chamber, and the test works the action for each shot.");
     }
     if (section("Rounds and cases", true)) {
-        pCheck("Physical rounds", br.physicalFeed, "Every round and case is a real part: the magazine lips, feed ramp, chamber,\nextractor, ejector and port you draw decide whether it feeds and ejects.");
+        {   // (0.10.15, the owner's: "a just-feed mode for guns that don't have the most realistic magazines")
+            int fe = br.physicalFeed ? 0 : 1;
+            prop("Feeding", "Realistic: every round and case is a real part: the magazine lips, feed ramp, chamber,\n"
+                            "extractor, ejector and port you draw decide whether it feeds and ejects.\n"
+                            "Simple: once the action opens far enough, the next round goes straight into the chamber\n"
+                            "and the empty case is thrown out. For guns whose magazine or feed path isn't modelled in detail.");
+            if (ImGui::Combo("##feedkind", &fe, "Realistic (real rounds)\0Simple (rounds go straight in)\0")) { br.physicalFeed = fe == 0; editedAny = true; }
+        }
         tutAnchor("firing:physical");
         if (!br.physicalFeed) pNumU("Feeds when open", br.feed, 1, Q::Length);
         if (br.physicalFeed) {
