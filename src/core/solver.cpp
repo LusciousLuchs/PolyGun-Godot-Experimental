@@ -372,6 +372,10 @@ std::unique_ptr<Sim> build(const Design& design) {
             sl.push_back(x);
         }
         if (sl.empty()) continue;  // carved away completely
+        if (d.mass <= 0 && vol > 0) if (double bv = boreVolume(d); bv > 0) {   // (0.10.17) a weighed barrel: its bore isn't steel
+            double f = std::max(0.1, 1 - bv / vol);
+            for (auto& x : sl) { x.m *= f; x.I = std::max(x.I * f, x.m * 0.004 * 0.004); if (!x.fixed) { x.invM = 1 / x.m; x.invI = 1 / x.I; } }
+        }
         if (d.mass > 0) for (auto& x : sl) {  // the player set the weight: share it out by volume
             const double dens = densityOf(d);
             double f = (x.m / dens) / vol;
@@ -597,6 +601,26 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
         Body& r = b.root ? *b.root : b;
         if (!r.fixed && r.invIr <= 0) r.zFree = true;   // (not a turning bolt: its pieces' depth comes from its roll)
     }
+    for (auto& b : s.bodies) {   // (0.10.17) parts that swing out across the gun about a hinge: their whole welded piece goes
+        if (b.fixed || !b.d || !b.d->swing.on || b.isMag) continue;
+        Body& r = b.root ? *b.root : b;
+        if (r.fixed || r.invIr > 0 || r.swDef) continue;
+        r.swDef = b.d;
+        const auto& sg = b.d->swing;
+        double ux = std::cos(sg.dir * D2R), uy = std::sin(sg.dir * D2R), nx = -uy, ny = ux, za = sg.z / 1000;
+        V2 a{sg.at.x / 1000, sg.at.y / 1000};
+        double own = r.m;
+        for (Body* p : r.pieces) own -= p->m;
+        auto add = [&](const Body& q, double m) {
+            double rr = (q.x - a.x) * nx + (q.y - a.y) * ny, dz = q.z - za;
+            // about the hinge: its middle's distance, its own spread in the side view (from I) and through its thickness
+            double spread = q.m > 0 ? q.I / q.m : 0;
+            r.swI += m * (rr * rr + dz * dz + spread * 0.5 + q.zh * q.zh / 3);
+        };
+        add(r, std::max(own, 1e-5));
+        for (Body* p : r.pieces) add(*p, p->m);
+        r.swI = std::max(r.swI, 1e-9);
+    }
     auto zCan = [](const Body& x) { const Body& r = x.root ? *x.root : x; return r.zFree || x.isMag; };
     for (size_t i = 0; i < s.bodies.size(); i++)
         for (size_t k = i + 1; k < s.bodies.size(); k++) {
@@ -644,7 +668,7 @@ std::unique_ptr<Sim> finishBuild(std::unique_ptr<Sim>& S) {
             if (cd.hasMuzzle) { c.hasMuzzle = true; c.muzC = anc(*c.CH, cd.muzzle); }
             c.chambered = cd.loaded;
             c.cart = cd.ownCart ? cd.cart : br.cart;
-            c.impulse = cd.ownCart && br.cartImpulse ? std::round(c.cart.impulse() * 100) / 100 : br.impulse;
+            c.impulse = cd.ownCart && br.cartImpulse ? std::round(std::max(0.0, ventShot(c.cart, br.venturi).push) * 100) / 100 : br.impulse;
         }
         s.rounds = br.rounds;
         s.feedMode = br.feedMode;
@@ -1248,6 +1272,12 @@ bool handLoad(Sim& S) {
         useChamber(S, was);
         return done;
     }
+    if (S.BR && S.hasFace && !S.inTransit && openBack(S.design.breech)) {   // (0.10.17) in from behind; a spent case pulled out first
+        if (S.chambered && !S.spent) return false;
+        S.chambered = true; S.spent = false; S.gripped = false;
+        if (S.BR->fixed) S.cocked = true;   // (a tube with nothing that moves: loading it cocks it, as a thumb would)
+        return true;
+    }
     if (!S.BR || !S.hasFace || S.chambered || S.inTransit) return false;
     double need = std::min(S.design.breech.feed, S.design.breech.roundLen * 0.6);
     if (breechGap(S) < need) return false;
@@ -1347,6 +1377,92 @@ static bool overlapSide(Body& q, Body& p) {   // do they overlap, seen from the 
     // a small part wholly inside a big one has no samples inside it: its middle counts
     if (solidPoint(p, lpt(p, {q.x, q.y}), bq, d)) return true;
     return solidPoint(q, lpt(q, {p.x, p.y}), bq, d);
+}
+// ---------- swinging out across the gun (0.10.17): a part with a hinge in the side view turns out of it (a crane, a
+// side-folding stock, a cover). Its turn is moved by the hand (Shift-drag on the bench, as for sliding across), its
+// spring back and gravity; it stops against any part its turned shape would run into. Swung out it is held where it
+// was in the side view and doesn't collide there (the physics works in the side view: a simplified treatment)
+struct SwingFrame { V2 a; double nx, ny, za; };
+static SwingFrame swingFrame(const BodyDef& d) {
+    double ux = std::cos(d.swing.dir * D2R), uy = std::sin(d.swing.dir * D2R);
+    return {{d.swing.at.x / 1000, d.swing.at.y / 1000}, -uy, ux, d.swing.z / 1000};
+}
+// a point of the piece (as it sits in the side view, depth z) turned th about the hinge: where it goes
+static void swungPoint(const SwingFrame& f, V2 p, double z, double th, V2& out, double& zo) {
+    double r = (p.x - f.a.x) * f.nx + (p.y - f.a.y) * f.ny, dz = z - f.za;
+    double c = std::cos(th), sn = std::sin(th);
+    double r2 = r * c - dz * sn;
+    out = {p.x + f.nx * (r2 - r), p.y + f.ny * (r2 - r)};
+    zo = f.za + r * sn + dz * c;
+}
+static bool swingHits(Sim& S, Body& R, const SwingFrame& f, double th) {   // would the piece turned th be inside another part?
+    std::vector<Body*> mine{&R};
+    for (Body* p : R.pieces) mine.push_back(p);
+    for (Body* q : mine) {
+        if (q->d && q->d->layer == "none") continue;
+        for (const V2& s : q->samples) {
+            V2 w0 = wpt(*q, s);
+            for (double dz : {-0.9, 0.0, 0.9}) {
+                V2 w; double z;
+                swungPoint(f, w0, q->z + dz * q->zh, th, w, z);
+                for (auto& P : S.bodies) {
+                    if (P.gone || P.isRound || P.loose || (P.root ? P.root : &P) == &R) continue;
+                    if (!layersMeet(*q, P)) continue;
+                    if (std::fabs(z - P.z) >= P.zh) continue;
+                    if (w.x < P.bb[0] || w.x > P.bb[2] || w.y < P.bb[1] || w.y > P.bb[3]) continue;
+                    V2 bq; double d;
+                    if (solidPoint(P, lpt(P, w), bq, d) && d > 2e-5) return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+static void swingStep(Sim& S) {
+    for (auto& R : S.bodies) {
+        if (!R.swDef || R.fixed || R.root || R.gone) continue;
+        const auto& sg = R.swDef->swing;
+        SwingFrame f = swingFrame(*R.swDef);
+        double th = R.sw, c = std::cos(th), sn = std::sin(th);
+        // the piece's middle (mass-weighted) about the hinge
+        double rr = (R.x - f.a.x) * f.nx + (R.y - f.a.y) * f.ny, dz = R.z - f.za;
+        double T = -sg.k * (180 / 3.14159265358979) * th / 1000;   // N mm per degree -> N m
+        // gravity (and the shooter's motion) on its middle: the part of it across the hinge's normal in the side view
+        double an = S.frameAccel.x * f.nx + S.frameAccel.y * f.ny;
+        T += R.m * an * (-rr * sn - dz * c);
+        double I = R.swI, cdamp = 0;
+        for (Sim::Hand* hp : {&S.hand, &S.animHand[0], &S.animHand[1]}) {
+            if (!hp->on || !hp->zSet || !hp->b) continue;
+            Body& hb = hp->b->root ? *hp->b->root : *hp->b;
+            if (&hb != &R) continue;
+            V2 g = wpt(*hp->b, hp->l);
+            double gr = (g.x - f.a.x) * f.nx + (g.y - f.a.y) * f.ny, gdz = hp->b->z - f.za;
+            double zg = f.za + gr * sn + gdz * c, arm = gr * c - gdz * sn;   // the grip's depth now, and how it moves per radian
+            double kh = 30000;
+            double F = std::clamp(kh * (hp->tz - zg), -S.handStrength, S.handStrength);
+            T += F * arm;
+            cdamp += 2 * std::sqrt(kh * std::max(R.m, 1e-4)) * arm * arm;
+        }
+        cdamp += 0.02 * I / H;   // a little friction in the hinge
+        R.swv = (R.swv + T / I * H) / (1 + cdamp / I * H);
+        double lo = sg.min * D2R, hi = sg.max * D2R, nth = th + R.swv * H;
+        if (nth < lo) { nth = lo; R.swv = 0; }
+        if (nth > hi) { nth = hi; R.swv = 0; }
+        if (std::fabs(nth - th) < 1e-9) continue;
+        for (Body* q : std::initializer_list<Body*>{&R}) bbox(*q);
+        if (swingHits(S, R, f, nth) && !swingHits(S, R, f, th)) { R.swv = 0; continue; }   // it would run into a part: it stops
+        bool wasOut = R.swOut;
+        R.sw = nth;
+        R.swOut = std::fabs(R.sw) > 1 * D2R;
+        if (R.swOut && !wasOut) { R.swX = R.x; R.swY = R.y; R.swA = R.a; }
+    }
+}
+static void swingHold(Sim& S) {   // swung out: held where it was in the side view
+    for (auto& R : S.bodies) {
+        if (!R.swOut || R.root) continue;
+        R.x = R.px = R.swX; R.y = R.py = R.swY; R.a = R.pa = R.swA; R.vx = R.vy = R.w = 0;
+        placePieces(R);
+    }
 }
 static void acrossStep(Sim& S) {
     for (auto& R : S.bodies) {
@@ -1510,6 +1626,7 @@ void substep(Sim& S) {
         placePieces(b);
     }
     acrossStep(S);
+    swingStep(S);
     // an open bolt held back by its sear, or a breech held open on an empty magazine: it can't come forward past the
     // catch (it can be pulled further back)
     auto holdBack = [&](double at) {
@@ -1648,6 +1765,7 @@ void substep(Sim& S) {
             Body &a = *S.pairs[pi].first, &b = *S.pairs[pi].second;
             if (a.bb[0] > b.bb[2] || b.bb[0] > a.bb[2] || a.bb[1] > b.bb[3] || b.bb[1] > a.bb[3]) continue;
             if (std::fabs(a.z - b.z) >= a.zh + b.zh - 1e-5) continue;  // passing each other in depth
+            if ((a.root ? a.root : &a)->swOut || (b.root ? b.root : &b)->swOut) continue;   // (0.10.17) swung out of the side view
             // friction between their materials: steel on steel is the design's own; rubber grips, polymer and brass slip
             double mu = it == 0 ? S.design.friction * std::sqrt((a.d ? materialOf(a.d->material).friction * wearFriction(*a.d) : 1.0) * (b.d ? materialOf(b.d->material).friction * wearFriction(*b.d) : 1.0)) : 0;
             if (sample) {
@@ -1924,6 +2042,7 @@ void substep(Sim& S) {
             }
         }
     }
+    swingHold(S);   // (0.10.17) a part swung out of the side view stays put there
 }
 
 // ---------- recorded animations: the hands move through the keys; a gripping hand holds its part and pulls it
@@ -2096,8 +2215,8 @@ static void animTick(Sim& S) {
         S.animTurning = true;
     } else if (S.animTurning) { S.rollHand.on = false; S.animTurning = false; }
 }
-namespace {
 std::string partName(const Body& b) { return b.d ? (b.d->name.empty() ? b.d->id : b.d->name) : std::string("a part"); }
+namespace {
 bool spare(const Body& b) {   // a thing the failsafe may take away: a round or case that isn't feeding, or a magazine out of the gun
     if (b.gone) return false;
     if (b.isRound) return b.rs == RS::Loose || (b.rs == RS::Free && (b.isCase || b.thrown));

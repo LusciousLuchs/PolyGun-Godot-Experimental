@@ -2,6 +2,7 @@
 #include "app/app.hpp"
 #include "app/gfx.hpp"
 #include "app/render.hpp"
+#include "app/editor.hpp"
 #include "app/energy.hpp"
 #include "app/engrave.hpp"
 #include "app/fitbench.hpp"
@@ -34,6 +35,18 @@
 #include <vector>
 
 // ---------------------------------------------------------------- what to draw: design parts (Build) or live bodies (Test)
+// (0.10.17) a part swung out across the gun: turned about its hinge (a line in the side view at a depth), so its
+// side away from the hinge comes toward you for a + swing
+Matrix swingMatrix(const BodyDef& d, double th) {
+    const auto& sg = d.swing;
+    double ux = std::cos(sg.dir * PI / 180), uy = std::sin(sg.dir * PI / 180);
+    Vector3 p = W3(sg.at, (float)(sg.z * U));
+    Vector3 u{(float)ux, (float)-uy, 0}, n{(float)-uy, (float)-ux, 0};   // the hinge's way and its normal, in drawing units (y up)
+    Matrix R = MatrixRotate(u, (float)th);
+    Vector3 t = Vector3Transform(n, R);
+    if (t.z < 0) R = MatrixRotate(u, (float)-th);   // (the way that brings the normal's side toward you)
+    return MatrixMultiply(MatrixMultiply(MatrixTranslate(-p.x, -p.y, -p.z), R), MatrixTranslate(p.x, p.y, p.z));
+}
 static Matrix poseMatrix(int tmpl, double xmm, double ymm, double a, double roll) {
     return MatrixMultiply(MatrixMultiply(MatrixRotateX(-(float)roll), MatrixRotateZ(-(float)a)),
                           MatrixTranslate((float)xmm * U, -(float)ymm * U, bodyZ(tmpl)));
@@ -162,6 +175,7 @@ std::vector<RB> renderList() {
             float dz = (float)((b.z - b.zBuilt) * 1000) * U;
             if (std::fabs(dz) > 1e-5f) M = MatrixMultiply(M, MatrixTranslate(0, 0, dz));
         }
+        if (const sim::Body* sr = b.root ? b.root : &b; sr->swDef && std::fabs(sr->sw) > 1e-6) M = MatrixMultiply(M, swingMatrix(*sr->swDef, sr->sw));   // (0.10.17) swung out
         if (cg.ok && t == cg.part) {   // a revolving cylinder, turned about its axis
             V2 c = centroidOf(A.design.bodies[t]);
             Vector3 pl{(float)((cg.foot.x - c.x) * U), -(float)((cg.foot.y - c.y) * U), 0}, ax{(float)cg.u.x, -(float)cg.u.y, 0};
@@ -760,6 +774,10 @@ std::vector<V2> caseProfile(const Cartridge& c) {  // (x along the axis, radius)
         double hl = std::clamp(c.headLen, c.rimThick + 0.5, c.caseLen - 1);
         return {{0, 0}, {0, rim}, {c.rimThick, rim}, {c.rimThick, base + 0.08}, {hl, base + 0.08}, {hl, base * 0.9}};
     }
+    if (c.rocket()) {   // (0.10.17) the motor: a tube with its nozzle flaring out at the back
+        double L = std::max(2.0, c.caseLen), nz = std::min(L * 0.25, base * 1.1);
+        return {{nz * 0.15, 0}, {0, base * 0.62}, {nz * 0.55, base * 0.42}, {nz, base * 0.92}, {nz + 0.4, base}, {L, base}, {L, std::min(base, c.bulletDia / 2)}};
+    }
     if (c.burnsAway()) return {{0, 0}, {0, base}, {c.caseLen, base}, {c.caseLen, std::min(base, c.bulletDia / 2)}};
     std::vector<V2> p = {{0, 0}, {0, rim}, {c.rimThick, rim}};
     if (!c.rimmed) { double g = base * 0.84; p.push_back({c.rimThick, g}); p.push_back({c.rimThick + 0.9, g}); p.push_back({c.rimThick + 1.6, base}); }
@@ -789,8 +807,7 @@ std::vector<V2> bulletProfile(const Cartridge& c) {
     p.push_back({c.oal, 0});
     return p;
 }
-static Mesh lathe(const std::vector<V2>& prof) {
-    const int N = 18;
+static Mesh lathe(const std::vector<V2>& prof, double a0 = 0, double a1 = 2 * PI, int N = 18) {   // (a0..a1: part of a turn)
     int segs = (int)prof.size() - 1;
     Mesh m{};
     m.vertexCount = segs * N * 6; m.triangleCount = segs * N * 2;
@@ -803,7 +820,7 @@ static Mesh lathe(const std::vector<V2>& prof) {
         double dx = b.x - a.x, dr = b.y - a.y, l = std::hypot(dx, dr);
         double nx = l > 0 ? -dr / l : 0, nr = l > 0 ? dx / l : 1;
         for (int i = 0; i < N; i++) {
-            double t0 = 2 * PI * i / N, t1 = 2 * PI * (i + 1) / N;
+            double t0 = a0 + (a1 - a0) * i / N, t1 = a0 + (a1 - a0) * (i + 1) / N;
             // wound so the outside faces out (the other way round, only the inside was drawn: rounds looked hollow)
             V2 q[6][2] = {{a, {t0, 0}}, {b, {t1, 0}}, {b, {t0, 0}}, {a, {t0, 0}}, {a, {t1, 0}}, {b, {t1, 0}}};
             for (auto& v : q) {
@@ -939,6 +956,128 @@ static void drawLugs(const BodyDef& d, Matrix M) {
         drawMesh(G.cube, MatrixMultiply(MatrixMultiply(B, MatrixTranslate(lx, 0, 0)), M), col);
     }
 }
+// (0.10.17) The round on its own (the round designer). Cut: the half toward +z taken away, the cut face showing inside.
+static double sampleR(const std::vector<V2>& p, double x) {   // the profile's widest radius at x (0 outside it)
+    double r = 0; bool any = false;
+    for (size_t i = 0; i + 1 < p.size(); i++) {
+        double xa = p[i].x, xb = p[i + 1].x;
+        if (x < std::min(xa, xb) - 1e-9 || x > std::max(xa, xb) + 1e-9) continue;
+        double t = std::fabs(xb - xa) < 1e-9 ? 1 : (x - xa) / (xb - xa);
+        double rr = std::fabs(xb - xa) < 1e-9 ? std::max(p[i].y, p[i + 1].y) : p[i].y + (p[i + 1].y - p[i].y) * t;
+        r = any ? std::max(r, rr) : rr; any = true;
+    }
+    return any ? r : 0;
+}
+static void sectionStrip(const std::vector<V2>& prof, double x0, double x1, double inset, double rMax, float z, Matrix M, Color col) {
+    if (x1 <= x0 + 1e-6) return;
+    const int N = 32;
+    auto P = [&](double x, double y) { return Vector3Transform({(float)(x * U), (float)(y * U), z}, M); };
+    for (int i = 0; i < N; i++) {
+        double xa = x0 + (x1 - x0) * i / N, xb = x0 + (x1 - x0) * (i + 1) / N;
+        double ra = std::clamp(sampleR(prof, xa + 1e-6) - inset, 0.0, rMax), rb = std::clamp(sampleR(prof, xb - 1e-6) - inset, 0.0, rMax);
+        if (ra <= 0 && rb <= 0) continue;
+        Vector3 a = P(xa, ra), b = P(xb, rb), c = P(xb, -rb), d = P(xa, -ra);
+        DrawTriangle3D(a, d, c, col); DrawTriangle3D(a, c, b, col);
+        DrawTriangle3D(a, c, d, col); DrawTriangle3D(a, b, c, col);
+    }
+}
+void drawRoundModel(const Cartridge& c, Matrix M, bool cut) {
+    RoundMesh& RM = ensureRoundMesh(c);
+    struct Half { Mesh caseM{}, bulletM{}, hullM{}; bool bullet = false, hull = false; };
+    static std::map<std::string, Half> halves;
+    const Mesh *cm = &RM.caseM, *bm = RM.bullet ? &RM.bulletM : nullptr, *hm = RM.hull ? &RM.hullM : nullptr;
+    if (cut) {
+        Half& H = halves[RM.key];
+        if (!H.caseM.vertexCount) {
+            H.caseM = lathe(caseProfile(c), PI, 2 * PI, 12);
+            auto bp = bulletProfile(c); H.bullet = bp.size() >= 2; if (H.bullet) H.bulletM = lathe(bp, PI, 2 * PI, 12);
+            H.hull = c.kind == "shotshell"; if (H.hull) H.hullM = lathe(hullProfile(c, false), PI, 2 * PI, 12);
+        }
+        cm = &H.caseM; bm = H.bullet ? &H.bulletM : nullptr; hm = H.hull ? &H.hullM : nullptr;
+    }
+    bool lead = c.kind == "paper" || c.kind == "muzzle";
+    Color caseCol = c.kind == "paper" ? Color{226, 214, 186, 255} : c.kind == "caseless" ? Color{122, 98, 70, 255} : c.rocket() ? Color{110, 116, 104, 255} : Color{214, 168, 78, 255};
+    if (c.rocket() && c.bodyColor) caseCol = shade(GetColor(c.bodyColor), 0.85f);
+    Color pc = lead ? Color{128, 130, 136, 255} : Color{184, 102, 62, 255};
+    if (c.bodyColor) pc = GetColor(c.bodyColor); else if (c.explosive()) pc = Color{88, 94, 62, 255};
+    if (c.burnsAway() && !c.rocket()) setSpecular(0.15f); else setSurface(c.rocket() ? 0.5f : 1.f, c.rocket() ? 0.45f : 0.3f);
+    drawMesh(*cm, M, caseCol);
+    setSurface(c.bodyColor || c.explosive() ? 0.25f : 1.f, c.bodyColor || c.explosive() ? 0.5f : 0.3f);
+    if (bm) drawMesh(*bm, M, pc);
+    if (hm) { unsigned h = c.hullColor; setSpecular(0.35f); drawMesh(*hm, M, Color{(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255}); }
+    if (c.fins > 0) { setSurface(0.4f, 0.5f); drawRoundFins(c, M, c.bodyColor ? GetColor(c.bodyColor) : Color{70, 74, 66, 255}); }
+    setSpecular(0.3f);
+    if (!cut) return;
+    // the cut face, in layers toward the eye: case, what's in it, the projectile, what's in that
+    double L = std::max(c.oal, c.caseLen);
+    float e = (float)(L * U * 0.0015);
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();   // (the layers painted in order over each other, not fighting over depth)
+    auto cp = caseProfile(c), bp = bulletProfile(c);
+    double xb = c.kind == "shotshell" ? c.caseLen : (bp.empty() ? c.caseLen : bp.front().x);
+    double wall = std::max(0.25, c.baseDia * (c.rocket() ? 0.03 : 0.045)), head = c.burnsAway() ? 0 : c.rimThick + std::max(1.2, c.baseDia * 0.12);
+    Color cutCase = c.rocket() ? Color{150, 154, 146, 255} : c.kind == "paper" ? Color{236, 226, 200, 255} : Color{236, 196, 110, 255};
+    if (c.kind == "caseless") sectionStrip(cp, 0, c.caseLen, 0, 1e9, e, M, Color{140, 112, 80, 255});   // all propellant
+    else if (c.kind == "shotshell") {
+        unsigned h = c.hullColor;
+        sectionStrip(hullProfile(c, false), 0, c.caseLen, 0, 1e9, e, M, Color{(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255});
+        sectionStrip(cp, 0, c.caseLen, 0, 1e9, 2 * e, M, cutCase);
+        sectionStrip(hullProfile(c, false), c.headLen, c.caseLen - 3, 0.7, 1e9, 3 * e, M, Color{58, 60, 56, 255});   // powder, wad, shot
+    } else {
+        sectionStrip(cp, 0, c.caseLen, 0, 1e9, e, M, cutCase);
+        if (c.rocket()) {   // the motor: its propellant grain round a hollow core, the nozzle behind
+            double nz = std::min(c.caseLen * 0.25, c.baseDia / 2 * 1.1);
+            sectionStrip(cp, nz + 0.5, c.caseLen - wall * 2, wall, 1e9, 2 * e, M, Color{96, 92, 84, 255});
+            sectionStrip(cp, nz + 0.5, c.caseLen - wall * 2, wall, c.baseDia * 0.16, 3 * e, M, Color{26, 26, 30, 255});
+        } else sectionStrip(cp, head, xb, wall, 1e9, 2 * e, M, c.burnsAway() ? Color{58, 60, 56, 255} : Color{70, 74, 64, 255});   // powder
+    }
+    if (bp.size() >= 2) {
+        double x0 = bp.front().x, x1 = x0;
+        for (auto& q : bp) x1 = std::max(x1, q.x);
+        double R = c.bulletDia / 2, len = x1 - x0;
+        if (c.explosive()) {   // a steel body, the fill, the fuze in the nose
+            sectionStrip(bp, x0, x1, 0, 1e9, 4 * e, M, shade(pc, 1.15f));
+            double fx0 = x0 + std::max(1.0, R * 0.25), fx1 = x1 - len * 0.16;
+            sectionStrip(bp, fx0, fx1, std::max(0.6, R * 0.18), 1e9, 5 * e, M, c.fill == "heat" ? Color{214, 196, 120, 255} : Color{222, 200, 96, 255});
+            sectionStrip(bp, x1 - len * 0.15, x1, std::max(0.4, R * 0.12), 1e9, 5 * e, M, Color{52, 52, 58, 255});
+            if (c.fill == "heat") {   // the copper cone that becomes the jet
+                double ca = fx0 + (fx1 - fx0) * 0.25, cb = fx1;
+                auto P = [&](double x, double y) { return Vector3Transform({(float)(x * U), (float)(y * U), 6 * e}, M); };
+                double rr = std::max(0.5, sampleR(bp, cb) - std::max(0.6, R * 0.18));
+                Color cu{196, 112, 64, 255};
+                for (int sd : {-1, 1}) {
+                    Vector3 a = P(ca, 0), b = P(cb, sd * rr), b2 = P(cb, sd * rr * 0.86), a2 = P(ca + len * 0.04, 0);
+                    DrawTriangle3D(a, b, b2, cu); DrawTriangle3D(a, b2, b, cu); DrawTriangle3D(a, b2, a2, cu); DrawTriangle3D(a, a2, b2, cu);
+                }
+            }
+        } else if (!lead) {   // a jacket round a lead core
+            sectionStrip(bp, x0, x1, 0, 1e9, 4 * e, M, Color{204, 122, 74, 255});
+            sectionStrip(bp, x0 + 0.4, x1 - std::min(len * 0.25, R), std::max(0.3, R * 0.14), 1e9, 5 * e, M, Color{150, 152, 158, 255});
+        } else sectionStrip(bp, x0, x1, 0, 1e9, 4 * e, M, Color{150, 152, 158, 255});
+        if (c.tracer) sectionStrip(bp, x0, x0 + len * 0.18, 0, R * 0.35, 7 * e, M, Color{214, 70, 44, 255});
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+// (0.10.17) a round's fins: thin plates round its tail (a rocket's motor, or the base of a fin-stabilised projectile)
+void roundFinBoxes(const Cartridge& c, std::vector<FinBox>& out) {
+    out.clear();
+    if (c.fins <= 0) return;
+    double span = c.finSpanMM() / 2;
+    double rBody = (c.rocket() ? c.baseDia : c.bulletDia) / 2;
+    double chord = c.finChord > 0 ? c.finChord : std::max(rBody * 2.4, 4.0);
+    double x0 = c.rocket() ? std::min(c.caseLen * 0.25, rBody * 1.1) : bulletBase(c);
+    double hgt = std::max(0.5, span - rBody * 0.9), th = std::max(0.6, span * 0.05);
+    for (int i = 0; i < c.fins; i++) out.push_back({x0 + chord / 2, rBody * 0.9 + hgt / 2, chord, hgt, th, 2 * PI * i / c.fins});
+}
+void drawRoundFins(const Cartridge& c, Matrix M, Color col) {
+    std::vector<FinBox> fins;
+    roundFinBoxes(c, fins);
+    for (auto& f : fins) {
+        Matrix L = MatrixMultiply(MatrixMultiply(MatrixScale((float)(f.len * U), (float)(f.h * U), (float)(f.th * U)), MatrixTranslate((float)(f.x * U), (float)(f.r * U), 0)), MatrixRotateX((float)f.ang));
+        drawMesh(G.cube, MatrixMultiply(L, M), col);
+    }
+}
 static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float bright = 1.f, const Cartridge* cart = nullptr) {
     if (A.design.energy.on) return;   // an energy weapon holds no cartridges (its sim copy may still have made some)
     const Cartridge& c = cart ? *cart : A.design.breech.cart;
@@ -953,8 +1092,12 @@ static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float
         setSurface(1.f, 0.3f);
     } else drawMesh(RM.caseM, M, shade(Color{214, 168, 78, 255}, bright));
     if (lead) setSurface(0.6f, 0.55f);
-    if (!caseOnly && RM.bullet) drawMesh(RM.bulletM, M, shade(lead ? Color{128, 130, 136, 255} : Color{184, 102, 62, 255}, bright));
-    if (lead) setSurface(1.f, 0.3f);
+    Color pc = lead ? Color{128, 130, 136, 255} : Color{184, 102, 62, 255};
+    if (c.bodyColor) { pc = GetColor(c.bodyColor); setSurface(0.25f, 0.5f); }   // (0.10.17) painted: a shell, a warhead
+    else if (c.explosive()) { pc = Color{88, 94, 62, 255}; setSurface(0.25f, 0.5f); }
+    if (!caseOnly && RM.bullet) drawMesh(RM.bulletM, M, shade(pc, bright));
+    if (!caseOnly && c.fins > 0) drawRoundFins(c, M, shade(c.bodyColor ? GetColor(c.bodyColor) : Color{70, 74, 66, 255}, bright));
+    if (lead || c.bodyColor || c.explosive()) setSurface(1.f, 0.3f);
     if (RM.hull) {
         unsigned h = c.hullColor;
         setSpecular(0.35f);  // plastic
@@ -1536,7 +1679,7 @@ static void drawSceneImpl(bool gunOnly) {
             double L = std::max(60.0, std::hypot(br.muzzle.x - br.face.x, br.muzzle.y - br.face.y));
             setGlow(at, (float)((0.3 + 0.9 * g) * L * U), (float)std::pow(g, 0.7));
         }
-        if (building && A.sel.kind == 1 && A.sel.idx == r.tmpl) c = shade(c, 1.12f);
+        if (building && partPicked(r.tmpl)) c = shade(c, 1.12f);
         else if (building && A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && !D.bodies[r.tmpl].weld.empty() &&
                  D.bodies[r.tmpl].weld == D.bodies[A.sel.idx].weld) c = shade(c, 1.07f);  // the rest of its welded piece
         if (!building && r.sb && r.sb == A.hover) c = shade(c, 1.18f);
@@ -1825,7 +1968,7 @@ static void drawSceneImpl(bool gunOnly) {
     setSpecular(0.3f);
     rlEnableDepthMask();
     for (auto& r : list) {
-        bool selB = building && A.sel.kind == 1 && A.sel.idx == r.tmpl;
+        bool selB = building && partPicked(r.tmpl);
         bool hov = !building && r.sb && r.sb == A.hover;
         drawOutline(r.tmpl, r.M, (selB || hov) ? Color{255, 205, 60, 255} : isGhost(r) ? look.ink : Color{18, 22, 30, 170});
     }

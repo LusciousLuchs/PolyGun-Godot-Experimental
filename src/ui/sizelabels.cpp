@@ -37,7 +37,7 @@ void sizeLabels() {
     float zN = bodyZ(i) + bodyDepth(d) / 2;
     // the part's middle on screen: labels go out from it
     std::vector<Vector2> sp;
-    for (auto& p : d.pts) sp.push_back(toScreen(W3(p, zN)));
+    for (auto& p : d.pts) sp.push_back(toScreen(leanW(i, W3(p, zN))));   // (0.10.17: leaned with the part)
     Vector2 mid{0, 0};
     for (auto& q : sp) { mid.x += q.x; mid.y += q.y; }
     mid.x /= sp.size(); mid.y /= sp.size();
@@ -65,7 +65,7 @@ void sizeLabels() {
     if (!d.round) {   // its thickness, by the top-front corner
         double x1 = -1e9, y0 = 1e9;
         for (auto& p : d.pts) { x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); }
-        Vector2 c = toScreen(W3({x1, y0}, zN));
+        Vector2 c = toScreen(leanW(i, W3({x1, y0}, zN)));
         tag(dl, {c.x + 34 * S, c.y - 20 * S}, "Thick " + fmtQ(Q::Length, d.thick), IM_COL32(170, 200, 255, 235), S);
     }
 }

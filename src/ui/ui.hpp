@@ -8,6 +8,7 @@ extern bool editedAny;  // set when a panel widget changed the design this frame
 
 // common.cpp
 void markEdit();
+void liveCheckCard();   // (0.10.17) run the gun for a moment and say what's unstable (panel_build.cpp)
 // the owner's artwork (ui/art.cpp)
 enum class Art { TitleSplash, MenuBackground, MenuLogo };
 Texture2D artTexture(Art a);
@@ -93,6 +94,11 @@ void testPanel();
 void buildPanel();
 // cartridge_designer.cpp
 void cartridgeDesigner();
+void cartridgeFields(Cartridge& c);     // (0.10.17) shared by the flat designer and the 3D one
+void heavyRoundFields(Cartridge& c);    // fill, fuze, rocket motor, fins, tracer, paint
+void cartridgeButtons(Cartridge& c);    // use it, save it, share it
+void round3dRender();                   // (before the panels) the round designer's 3D view
+void round3dWindow();
 void refWindow();
 void sizeLabels();         // the selected part's length, height and thickness, click to type them          // the designer's Reference pictures window
 extern bool gShowRefs;

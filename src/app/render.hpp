@@ -26,6 +26,10 @@ float plateY();
 std::vector<V2> caseProfile(const Cartridge& c);
 std::vector<V2> bulletProfile(const Cartridge& c);
 std::vector<V2> hullProfile(const Cartridge& c, bool fired);  // shotshells only; empty otherwise
+struct FinBox { double x, r, len, h, th, ang; };   // (0.10.17) a fin: middle along the axis and out from it, size, turn about the axis
+void roundFinBoxes(const Cartridge& c, std::vector<FinBox>& out);
+void drawRoundFins(const Cartridge& c, Matrix M, Color col);
+void drawRoundModel(const Cartridge& c, Matrix M, bool cut);   // (the round designer) the whole round; cut: half taken away, inside showing   // M: the round's frame (+X along it, head at 0, world units)
 void drawScene();
 void drawGunOnly();   // the gun alone (the firing range draws it in the hands)
 

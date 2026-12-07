@@ -8,6 +8,26 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.17-alpha
+
+### Bigger weapons
+- New kinds of round: **recoilless** (the gas goes out the back through a vent and cancels the kick) and **rockets** (a motor that keeps pushing after it leaves the tube, with fins). Any projectile can carry **explosive**: high explosive, fragmentation or shaped charge, with an impact or time fuze.
+- New built-in rounds: 30mm cannon, 37mm solid shot, 40mm grenade, 75mm field gun, 57mm and 84mm recoilless, 66mm and 70mm rockets, and a little hobby rocket.
+- A breech can have a **vent** behind it. Open wide enough, the tube loads from behind at any time.
+- On the range, rockets fly under thrust, shells explode and hurt anyone nearby (you too), and standing behind a recoilless gun or rocket tube is dangerous.
+- New barrels are weighed as tubes: their bore no longer counts as solid metal, so big launchers aren't absurdly heavy. Older guns keep their weight.
+
+### 3D round designer
+- **Open it in 3D** in the cartridge designer: turn the round round, cut it in half to see the case, powder, core, explosive or rocket motor inside, and drag handles on its outline. The flat designer stays as it was.
+
+### Designing
+- **Pick several parts**: Shift or Ctrl click in Part mode, or drag a box. Move, nudge, colour, weld, copy or delete them together.
+- **Leaned parts** can be pushed, pulled and reshaped corner by corner, like flat ones.
+- **Scaling a hollow part** scales its walls with it.
+- Holes inside **3D-vertex parts** now count in the physics: things can pass through them.
+- **Swings out**: a part can turn out of the side view on a hinge (a swing-out crane, a side-folding stock, a flip-up cover). It stops against anything in its way, and can spring back. On the bench, drag it with Shift.
+- **Is it stable?** runs the gun for a moment and says, in plain words, what shakes and against what, what falls or drifts away, which pins or tracks are pulled apart, and what's drawn inside something else. It's in How it moves and on the Wiggle panel.
+
 ## 0.10.16-alpha
 
 ### Wiggle

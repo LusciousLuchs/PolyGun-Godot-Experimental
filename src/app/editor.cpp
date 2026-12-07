@@ -1,3 +1,4 @@
+#include <map>
 // Gunsmith3D - Build mode: editing operations and the drawing tools.
 #include "app/refpics.hpp"
 #include "app/units.hpp"
@@ -75,6 +76,7 @@ void moveBody(int i, double dx, double dy) {
     if (d.gen.on) { d.gen.top.x += dx; d.gen.top.y += dy; for (auto& p : d.gen.pts0) { p.x += dx; p.y += dy; } }   // a fitted magazine moved, still fitted
     carve::moveCarves(d, dx, dy);
     mounts::moveMounts(d, dx, dy);
+    if (d.swing.on) { d.swing.at.x += dx; d.swing.at.y += dy; }   // (its hinge goes with it)
     auto mv = [&](V2& p) { p.x += dx; p.y += dy; };
     for (auto& j : A.design.joints) {
         if ((j.type == "pin" || j.type == "weld") && j.a == d.id) mv(j.p);
@@ -262,7 +264,7 @@ bool partArrowsInput(bool overUI) {
         if (snap) mm = snapv(mm, true);
         double d = mm - gPartAMoved;
         if (d != 0) {
-            for (int k : weldedWith(A.design, i)) {
+            for (int k : pickedPieces()) {   // (0.10.17: and every part picked with it)
                 if (gPartA.axis == 0) moveBody(k, d, 0);
                 else if (gPartA.axis == 1) moveBody(k, 0, -d);   // (the designer's y runs down the screen)
                 else A.design.bodies[k].z += d;
@@ -452,6 +454,7 @@ void rotateBody(int i, V2 c, double deg) {
     for (auto& o : d.depthOff) { double x = o.x, y = o.y; o = {x * cs - y * sn, x * sn + y * cs}; }   // (the far face turns with it)
     if (!d.depthRef.empty()) d.depthRef = d.pts;
     for (auto& p : d.roundPath) rot(p);
+    if (d.swing.on) { rot(d.swing.at); d.swing.dir = std::remainder(d.swing.dir + deg, 360.0); }   // (its hinge turns with it)
     if (d.gen.on) { rot(d.gen.top); d.gen.angle -= deg; for (auto& p : d.gen.pts0) rot(p); }   // a fitted magazine turned: still fitted, at its new angle
     mounts::rotateMounts(d, c, deg);
     for (auto& cv : d.carves) {
@@ -485,8 +488,68 @@ V2 measureSnap(V2 w) {
 }
 // A barrel from the breech end (rear) to the muzzle (core makeBarrelPart: kind = BarrelKind)
 BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cart, int kind) { return makeBarrelPart(rear, muzzle, cart, kind); }
+std::vector<int> pickedParts() {
+    std::vector<int> out;
+    auto& D = A.design;
+    if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)D.bodies.size()) return out;
+    out.push_back(A.sel.idx);
+    for (auto& id : A.selMore) { int k = D.bodyIndex(id); if (k >= 0 && std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k); }
+    return out;
+}
+std::vector<int> pickedPieces() {
+    std::vector<int> out;
+    for (int p : pickedParts())
+        for (int k : weldedWith(A.design, p)) if (std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k);
+    return out;
+}
+bool partPicked(int i) {
+    if (A.sel.kind != 1) return false;
+    if (A.sel.idx == i) return true;
+    if (A.selMore.empty() || i < 0 || i >= (int)A.design.bodies.size()) return false;
+    return std::find(A.selMore.begin(), A.selMore.end(), A.design.bodies[i].id) != A.selMore.end();
+}
+void tidyPicked() {
+    if (A.selMore.empty()) return;
+    if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)A.design.bodies.size() || A.mode != Mode::Build) { A.selMore.clear(); return; }
+    const std::string& me = A.design.bodies[A.sel.idx].id;
+    std::vector<std::string> keep;
+    for (auto& id : A.selMore)
+        if (id != me && A.design.bodyIndex(id) >= 0 && std::find(keep.begin(), keep.end(), id) == keep.end()) keep.push_back(id);
+    A.selMore = keep;
+}
+// (0.10.17) a Shift-click on a part in Part mode: into the picked set, or out of it
+static void togglePicked(int i) {
+    auto& D = A.design;
+    if (i < 0 || i >= (int)D.bodies.size()) return;
+    if (A.sel.kind != 1 || A.sel.idx < 0 || A.sel.idx >= (int)D.bodies.size()) { A.sel = {1, i, -1}; A.selMore.clear(); return; }
+    if (i == A.sel.idx) {   // the selected one out: the next picked one takes its place
+        if (A.selMore.empty()) { A.sel = {}; return; }
+        int k = D.bodyIndex(A.selMore.front());
+        A.selMore.erase(A.selMore.begin());
+        A.sel = {1, k, -1};
+        return;
+    }
+    auto it = std::find(A.selMore.begin(), A.selMore.end(), D.bodies[i].id);
+    if (it != A.selMore.end()) A.selMore.erase(it); else A.selMore.push_back(D.bodies[i].id);
+    toast(TextFormat("%d parts picked. Drag any of them to move them together; Delete removes them.", (int)pickedParts().size()));
+}
 void deleteSel() {
     auto& D = A.design;
+    if (A.sel.kind == 1 && !A.selMore.empty() && A.selVs.empty() && A.selCarve < 0) {   // (0.10.17) every picked part goes
+        std::vector<std::string> ids;
+        for (int k : pickedParts()) ids.push_back(D.bodies[k].id);
+        for (auto& id : ids) {
+            int k = D.bodyIndex(id);
+            if (k < 0) continue;
+            D.bodies.erase(D.bodies.begin() + k);
+            dropPartJoints(D, id);
+            for (HandHold* h : {&D.pose.firing, &D.pose.support, &D.pose.butt}) if (h->part == id) h->on = false;
+        }
+        A.sel = {}; A.selMore.clear();
+        A.nextLabel = "Deleted " + std::to_string(ids.size()) + " parts";
+        commit();
+        return;
+    }
     if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && A.selCarve >= 0 && A.selCarve < (int)D.bodies[A.sel.idx].carves.size()) {
         auto& cs = D.bodies[A.sel.idx].carves;  // a selected carve goes, not the part
         cs.erase(cs.begin() + A.selCarve);
@@ -518,6 +581,26 @@ void deleteSel() {
 }
 void duplicateSel() {
     if (A.sel.kind != 1 || A.sel.idx >= (int)A.design.bodies.size()) return;
+    if (!A.selMore.empty()) {   // (0.10.17) every picked part, welded together the way they were
+        auto& D = A.design;
+        std::map<std::string, std::string> tags;
+        std::vector<std::string> ids;
+        for (int k : pickedParts()) {
+            BodyDef c = D.bodies[k];
+            c.id = uid(); c.name += " copy"; c.magazine = false; c.mirror.clear(); c.ghost = false;
+            if (!c.weld.empty()) { auto& t = tags[c.weld]; if (t.empty()) t = "w-" + uid(); c.weld = t; }
+            for (auto& p : c.pts) { p.x += 10; p.y += 10; }
+            carve::moveCarves(c, 10, 10);
+            if (c.ctrl != "none") { c.ctrlPt.x += 10; c.ctrlPt.y += 10; }
+            ids.push_back(c.id);
+            D.bodies.push_back(c);
+        }
+        A.sel = {1, D.bodyIndex(ids[0]), -1}; A.selVs.clear();
+        A.selMore.assign(ids.begin() + 1, ids.end());
+        A.nextLabel = "Copied " + std::to_string(ids.size()) + " parts";
+        commit();
+        return;
+    }
     BodyDef c = A.design.bodies[A.sel.idx];
     c.id = uid(); c.name += " copy"; c.magazine = false; c.weld.clear(); c.mirror.clear();  // a copy is a part on its own
     c.ghost = false;   // (solid: see-through is only for parts you mark, and magazines)
@@ -903,6 +986,7 @@ bool moveTypedAfter() {
 }
 
 void buildInput(bool overUI) {
+    tidyPicked();
     {   // vertex selection belongs to one part: drop it when the selection moves elsewhere
         static std::string selVsPart;
         std::string cur = (A.sel.kind == 1 && A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size()) ? A.design.bodies[A.sel.idx].id : "";
@@ -1067,7 +1151,7 @@ void buildInput(bool overUI) {
             float z = bodyFront(A.sel.idx);
             int best = -1; float bd = 10;
             for (size_t k = 0; k < d.pts.size(); k++) {
-                Vector2 a = toScreen(W3(d.pts[k], z)), b = toScreen(W3(d.pts[(k + 1) % d.pts.size()], z));
+                Vector2 a = toScreen(leanW(A.sel.idx, W3(d.pts[k], z))), b = toScreen(leanW(A.sel.idx, W3(d.pts[(k + 1) % d.pts.size()], z)));
                 double d2; sim::closestOnSeg({m.x, m.y}, {a.x, a.y}, {b.x, b.y}, &d2);
                 if (std::sqrt(d2) < bd) { bd = (float)std::sqrt(d2); best = (int)k; }
             }
@@ -1075,7 +1159,7 @@ void buildInput(bool overUI) {
                 if (!splitReady()) return;
                 if ((int)d.pts.size() >= MAX_CORNERS) { cornerLimitToast(); return; }
                 fixShape(d);
-                d.pts.insert(d.pts.begin() + best + 1, snapMM(mouseMM(z)));
+                d.pts.insert(d.pts.begin() + best + 1, snapMM(mouseOnPart(A.sel.idx)));
                 d.rad.insert(d.rad.begin() + best + 1, 0.0);
                 d.bulge.insert(d.bulge.begin() + best + 1, 0.0);
                 d.bulge[best] = 0;
@@ -1105,7 +1189,7 @@ void buildInput(bool overUI) {
             const auto& d = A.design.bodies[A.sel.idx];
             float z = bodyFront(A.sel.idx), bd = 8;
             for (size_t k = 0; k < d.pts.size(); k++) {
-                Vector2 a = toScreen(W3(d.pts[k], z)), b = toScreen(W3(d.pts[(k + 1) % d.pts.size()], z));
+                Vector2 a = toScreen(leanW(A.sel.idx, W3(d.pts[k], z))), b = toScreen(leanW(A.sel.idx, W3(d.pts[(k + 1) % d.pts.size()], z)));
                 double d2; sim::closestOnSeg({m.x, m.y}, {a.x, a.y}, {b.x, b.y}, &d2);
                 if (std::sqrt(d2) < bd) { bd = (float)std::sqrt(d2); edgeH = {m, 7, A.sel.idx, (int)k}; hp = &edgeH; }
             }
@@ -1169,7 +1253,8 @@ void buildInput(bool overUI) {
                     A.sel.v = -1;
                 }
                 A.dragOrig = d.pts;
-                A.dragMM = mouseMM(z);
+                A.dragMM = mouseOnPart(hh.i);   // (0.10.17: on a leaned part, in its own drawing)
+                (void)z;
             } else if (hh.i >= 0 && hh.kind != 8) { A.sel = {2, hh.i, -1}; A.selVs.clear(); }   // (a round path point: its magazine stays selected)
             return;
         }
@@ -1193,12 +1278,17 @@ void buildInput(bool overUI) {
             A.sel = {1, hits[0].body, -1}; A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); A.selCarve = -1; A.dragKind = 0;
             return;
         }
+        if (!hits.empty() && A.tool == Tool::Select && A.selMode == 0 && !A.rotateMode && (shift || IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL))) {
+            togglePicked(hits[0].body);   // (0.10.17) Shift or Ctrl: several parts
+            A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); A.selCarve = -1; A.armedKind = -1; A.dragKind = 0;
+            return;
+        }
         if (!hits.empty()) {
             // the selected part (or its welded piece) under the cursor: a drag moves it, and a plain click picks the
             // next part behind it. Anything else: the first click only selects it, and doesn't move it.
             int pos = -1;
             if (A.sel.kind == 1 && A.sel.idx < (int)A.design.bodies.size()) {
-                auto grp = weldedWith(A.design, A.sel.idx);
+                auto grp = pickedPieces();
                 for (size_t k = 0; k < hits.size() && pos < 0; k++)
                     if (hits[k].body == A.sel.idx || std::find(grp.begin(), grp.end(), hits[k].body) != grp.end()) pos = (int)k;
                 for (size_t k = 0; k < hits.size(); k++) if (hits[k].body == A.sel.idx) pos = (int)k;  // (itself, if it's there)
@@ -1220,7 +1310,7 @@ void buildInput(bool overUI) {
             } else {
                 // (0.10.1) picked, and a drag from it moves it at once (it used to take a second press); a click that doesn't
                 // move just picks it, and clicking it again picks the part behind
-                A.sel = {1, hits[0].body, -1}; A.selVs.clear(); A.selCarve = -1;
+                A.sel = {1, hits[0].body, -1}; A.selVs.clear(); A.selCarve = -1; A.selMore.clear();
                 A.pressFace = {};
                 A.dragKind = 2; A.dragStart = w; A.dragLast = {0, 0}; A.dragMoved = false; A.dragPress = m; A.dragLive = false;
                 A.pressNext = -1;
@@ -1247,8 +1337,24 @@ void buildInput(bool overUI) {
         if (r.width < 4 && r.height < 4) {
             if (!shift) {
                 if (onPart && A.selMode != 0) { A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); }
-                else { A.sel = {}; A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); }
+                else { A.sel = {}; A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); A.selMore.clear(); }
             }
+            return;
+        }
+        if (A.selMode == 0 && A.tool == Tool::Select) {   // (0.10.17) whole parts whose middle is inside the box
+            auto& D = A.design;
+            if (!shift) { A.sel = {}; A.selMore.clear(); }
+            int n = 0;
+            for (int i = 0; i < (int)D.bodies.size(); i++) {
+                if (!partPickable(D, D.bodies[i]) || partPicked(i)) continue;
+                V2 c = centroidOf(D.bodies[i]);
+                Vector2 sp = toScreen(W3(c, (float)D.bodies[i].z));
+                if (!CheckCollisionPointRec(sp, r)) continue;
+                if (A.sel.kind != 1) A.sel = {1, i, -1}; else A.selMore.push_back(D.bodies[i].id);
+                n++;
+            }
+            A.selVs.clear(); A.selEdges.clear(); A.selFaces.clear(); A.selCarve = -1;
+            if (n) toast(TextFormat("%d parts picked. Drag any of them to move them together.", (int)pickedParts().size()));
             return;
         }
         if (A.sel.kind == 1 && A.sel.idx < (int)A.design.bodies.size() && A.selMode == 2) {   // (0.10.11) edges with both ends inside
@@ -1257,7 +1363,7 @@ void buildInput(bool overUI) {
             int n = (int)d.pts.size();
             if (!shift) A.selEdges.clear();
             for (int e = 0; e < n; e++)
-                if (CheckCollisionPointRec(toScreen(W3(d.pts[e], z)), r) && CheckCollisionPointRec(toScreen(W3(d.pts[(e + 1) % n], z)), r) &&
+                if (CheckCollisionPointRec(toScreen(leanW(A.sel.idx, W3(d.pts[e], z))), r) && CheckCollisionPointRec(toScreen(leanW(A.sel.idx, W3(d.pts[(e + 1) % n], z))), r) &&
                     std::find(A.selEdges.begin(), A.selEdges.end(), e) == A.selEdges.end()) A.selEdges.push_back(e);
             A.selVs.clear();
             for (int e : A.selEdges) for (int v : {e, (e + 1) % n}) if (std::find(A.selVs.begin(), A.selVs.end(), v) == A.selVs.end()) A.selVs.push_back(v);
@@ -1273,7 +1379,7 @@ void buildInput(bool overUI) {
             float z = bodyFront(A.sel.idx);
             if (!shift) A.selVs.clear();
             for (size_t v = 0; v < d.pts.size(); v++)
-                if (CheckCollisionPointRec(toScreen(W3(d.pts[v], z)), r) && std::find(A.selVs.begin(), A.selVs.end(), (int)v) == A.selVs.end()) A.selVs.push_back((int)v);
+                if (CheckCollisionPointRec(toScreen(leanW(A.sel.idx, W3(d.pts[v], z))), r) && std::find(A.selVs.begin(), A.selVs.end(), (int)v) == A.selVs.end()) A.selVs.push_back((int)v);
             if (!A.selVs.empty()) toast(TextFormat("%d vert%s selected. Drag one to move them together; arrow keys nudge.", (int)A.selVs.size(), A.selVs.size() == 1 ? "ex" : "ices"));
         }
         return;
@@ -1467,13 +1573,13 @@ void buildInput(bool overUI) {
                 A.zDrag -= GetMouseDelta().y * perPx;
                 double dz = snapv(A.zDrag, A.snapOn) - A.zDragLast;
                 if (dz != 0) {
-                    for (int k : weldedWith(A.design, A.sel.idx)) A.design.bodies[k].z += dz;
+                    for (int k : pickedPieces()) A.design.bodies[k].z += dz;
                     A.zDragLast += dz; A.dragMoved = true;
                 }
             }
             if (A.dragKind == 2 && A.axisLock != 3) {
                 V2 d{snapv(w.x - A.dragStart.x, A.snapOn), snapv(w.y - A.dragStart.y, A.snapOn)};
-                auto group = weldedWith(A.design, A.sel.idx);
+                auto group = pickedPieces();
                 bool enter = moveTypeKeys();
                 double tv;
                 if (!gMoveTyped.empty() && parseQ(Q::Length, gMoveTyped.c_str(), tv)) {   // a typed distance, the way the mouse went
@@ -1488,7 +1594,7 @@ void buildInput(bool overUI) {
                 if (A.axisLock == 2) d.x = 0;
                 if (enter) gMoveEnter = true;
                 double ddx = d.x - A.dragLast.x, ddy = d.y - A.dragLast.y;
-                if (ddx != 0 || ddy != 0) { for (int k : weldedWith(A.design, A.sel.idx)) moveBody(k, ddx, ddy); A.dragLast = d; A.dragMoved = true; }
+                if (ddx != 0 || ddy != 0) { for (int k : group) moveBody(k, ddx, ddy); A.dragLast = d; A.dragMoved = true; }
             } else if (A.dragKind == 1) {
                 auto& h = A.dragH;
                 auto& br = A.design.breech;
@@ -1517,8 +1623,7 @@ void buildInput(bool overUI) {
                 }
                 if (h.kind == 0 || h.kind == 7) {  // move every selected vertex by the same snapped amount
                     auto& d = A.design.bodies[h.i];
-                    float z = bodyFront(h.i);
-                    V2 mm = mouseMM(z);
+                    V2 mm = mouseOnPart(h.i);   // (0.10.17) a leaned part's corners move in its own drawing
                     double dx = snapv(mm.x - A.dragMM.x, A.snapOn), dy = snapv(mm.y - A.dragMM.y, A.snapOn);
                     if (A.axisLock == 1) dy = 0;
                     if (A.axisLock == 2) dx = 0;
@@ -1572,7 +1677,7 @@ void buildInput(bool overUI) {
             if (A.dragMoved && A.dragKind == 2) {   // remember the move, so a typed number can make it exact
                 std::string before = A.lastSnap;
                 std::vector<std::string> ids;
-                for (int k : weldedWith(A.design, A.sel.idx)) ids.push_back(A.design.bodies[k].id);
+                for (int k : pickedPieces()) ids.push_back(A.design.bodies[k].id);
                 double dl = std::hypot(A.dragLast.x, A.dragLast.y);
                 A.nextLabel = "Moved " + (A.sel.idx >= 0 && A.sel.idx < (int)A.design.bodies.size() ? A.design.bodies[A.sel.idx].name : std::string("a part")) + " " + fmtQ(Q::Length, dl);
                 commit();
@@ -1582,7 +1687,7 @@ void buildInput(bool overUI) {
             else if (A.dragMoved) commit();
             else if (A.dragKind == 2 && (IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT) || A.pressFace.body < 0) &&
                      A.pressNext >= 0 && A.pressNext < (int)A.design.bodies.size()) {  // an Alt-click (or not on a face): the next one behind
-                A.sel = {1, A.pressNext, -1}; A.selVs.clear(); A.selCarve = -1;
+                A.sel = {1, A.pressNext, -1}; A.selVs.clear(); A.selCarve = -1; A.selMore.clear();
             } else if (A.dragKind == 2 && A.pressFace.body >= 0) {   // a click on a face of the selected part: it's picked
                 A.facePicked = A.pressFace;
                 static bool told = false;

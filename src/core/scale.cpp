@@ -31,6 +31,23 @@ void scaleParts(Design& D, const std::vector<int>& parts, V2 c, double sx, doubl
             double ex = b.x - a.x, ey = b.y - a.y, l = std::hypot(ex, ey);
             if (l > 1e-9) d.bulge[k] *= std::hypot(-ey / l * sx, ex / l * sy);
         }
+        if (d.hollow.on && n >= 3) {   // (0.10.17) the walls scale with it: each edge's by how much the part stretches across it
+            auto& H = d.hollow;
+            const double ax = std::fabs(sx), ay = std::fabs(sy);
+            const bool even = std::fabs(ax - ay) < 1e-9;
+            std::vector<double> e(n, -1);
+            for (size_t k = 0; k < n; k++) {
+                double wk = k < H.edges.size() ? H.edges[k] : -1;
+                if (wk == 0) { e[k] = 0; continue; }   // (open stays open)
+                V2 a = d.pts[k], b = d.pts[(k + 1) % n];
+                double ex = b.x - a.x, ey = b.y - a.y, l = std::hypot(ex, ey);
+                double f = l > 1e-9 && ax > 1e-9 && ay > 1e-9 ? 1 / std::hypot(-ey / l / ax, ex / l / ay) : std::sqrt(ax * ay);
+                e[k] = even && wk < 0 ? -1 : (wk < 0 ? H.wall : wk) * f;
+            }
+            H.wall *= even ? ax : std::sqrt(ax * ay);
+            if (!even || std::any_of(e.begin(), e.end(), [](double v) { return v >= 0; })) H.edges = e;
+            if (H.sides > 0) H.sides *= std::fabs(sz);
+        }
         for (auto& p : d.pts) { sc(p); p.x = std::round(p.x * 100) / 100; p.y = std::round(p.y * 100) / 100; }
         for (auto& r : d.rad) r *= std::min(std::fabs(sx), std::fabs(sy));
         for (auto& o : d.depthOff) o = {o.x * sx, o.y * sy};

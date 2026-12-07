@@ -292,7 +292,7 @@ void drawOverlay() {
         if (selTool && A.selMode == 2) {   // edges: picked ones thick, the one under the mouse lit
             int hot = -1; float hd = 8;
             for (size_t v = 0; v < d.pts.size(); v++) {
-                Vector2 a = toScreen(W3(d.pts[v], z)), b = toScreen(W3(d.pts[(v + 1) % d.pts.size()], z));
+                Vector2 a = toScreen(leanW(A.sel.idx, W3(d.pts[v], z))), b = toScreen(leanW(A.sel.idx, W3(d.pts[(v + 1) % d.pts.size()], z)));
                 double d2; sim::closestOnSeg({m.x, m.y}, {a.x, a.y}, {b.x, b.y}, &d2);
                 if (std::sqrt(d2) < hd) { hd = (float)std::sqrt(d2); hot = (int)v; }
             }
@@ -300,13 +300,13 @@ void drawOverlay() {
             for (size_t v = 0; v < d.pts.size(); v++) {
                 bool picked = std::find(A.selEdges.begin(), A.selEdges.end(), (int)v) != A.selEdges.end();
                 if (!picked && (int)v != hot) continue;
-                Vector2 a = toScreen(W3(d.pts[v], z)), b = toScreen(W3(d.pts[(v + 1) % d.pts.size()], z));
+                Vector2 a = toScreen(leanW(A.sel.idx, W3(d.pts[v], z))), b = toScreen(leanW(A.sel.idx, W3(d.pts[(v + 1) % d.pts.size()], z)));
                 DrawLineEx(a, b, picked ? 4.f : 3.f, picked ? Color{255, 160, 40, 255} : Color{120, 230, 200, 230});
             }
             if (hot >= 0 && A.selEdges.size() < 2) viewText("Click: pick this edge   Shift: add it   Drag: move it", m.x + 14, m.y + 14, 12, Color{120, 230, 200, 230});
         }
         for (size_t v = 0; v < d.pts.size() && (!selTool || A.selMode == 1); v++) {
-            Vector2 s = toScreen(W3(d.pts[v], z));
+            Vector2 s = toScreen(leanW(A.sel.idx, W3(d.pts[v], z)));
             bool hot = Vector2Distance(s, m) < 9;
             float r = hot ? 6.f : 4.5f;
             bool picked = std::find(A.selVs.begin(), A.selVs.end(), (int)v) != A.selVs.end();
@@ -316,7 +316,7 @@ void drawOverlay() {
         }
         if (selTool && A.selMode == 2) for (size_t v = 0; v < d.pts.size(); v++) {  // edge handles: drag to move an edge, Shift-drag to extrude it
             V2 a = d.pts[v], b = d.pts[(v + 1) % d.pts.size()];
-            Vector2 s = toScreen(W3({(a.x + b.x) / 2, (a.y + b.y) / 2}, z));
+            Vector2 s = toScreen(leanW(A.sel.idx, W3({(a.x + b.x) / 2, (a.y + b.y) / 2}, z)));
             bool hot = Vector2Distance(s, m) < 8;
             float r = hot ? 5.5f : 3.5f;
             Vector2 q[4] = {{s.x, s.y - r}, {s.x + r, s.y}, {s.x, s.y + r}, {s.x - r, s.y}};

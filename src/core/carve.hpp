@@ -64,6 +64,8 @@ struct Slice {
 };
 // The part through its thickness. Empty for a plain slab (no carves, not round).
 std::vector<Slice> slices(const BodyDef& b, int maxSlices = 16);
+std::vector<std::vector<V2>> convexPieces(const std::vector<V2>& loop);   // any simple loop in convex pieces (ear clipping, then merged)
+void splitHoles(std::vector<std::vector<V2>>& loops, std::vector<std::vector<V2>>& cav);   // loops inside loops: holes into cav
 
 // Area, centroid and polar second moment (about the centroid) of `outline` minus `cav` (mm, mm^2, mm^4).
 bool material(const std::vector<V2>& outline, const std::vector<std::vector<V2>>& cav, double& area, V2& c, double& J);

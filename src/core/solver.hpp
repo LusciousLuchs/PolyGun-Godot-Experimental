@@ -80,6 +80,11 @@ struct Body {
     double vz = 0;                       // sideways speed (m/s): cases leaving through the ejection port, parts sliding across
     bool zFree = false;                  // a root that slides across the gun (BodyDef::acrossMin/Max), with its pieces
     double zBuilt = 0;                   // depth as built (m): where it's drawn
+    // (0.10.17) a root whose welded piece swings out across the gun about a hinge in the side view (BodyDef::swing)
+    const BodyDef* swDef = nullptr;      // the piece's part that has the hinge (null: it doesn't swing)
+    double sw = 0, swv = 0, swI = 0;     // its swing (rad, + toward you), speed (rad/s), inertia about the hinge (kg m^2)
+    double swX = 0, swY = 0, swA = 0;    // where it is held in the side view while swung out
+    bool swOut = false;                  // swung out past 1 degree: held in the side view, not colliding there
     Body* mag = nullptr;                 // presented: the magazine holding it
     V2 lipsL, feedL;                     // presented: where its head starts and the feed direction, in the magazine's frame
                                          // (leaving a tube: the tube's mouth and the way out)
@@ -374,6 +379,8 @@ double polyArea(const std::vector<V2>& p);
 V2 polyCentroid(const std::vector<V2>& p);
 bool inPoly(double x, double y, const std::vector<V2>& p);
 V2 closestOnSeg(V2 p, V2 a, V2 b, double* d2);
+bool solidPoint(const Body& A, V2 l, V2& bq, double& d);   // is local point l inside A's material (d: how deep, m)
+std::string partName(const Body& b);
 void interpTable(const std::vector<V2>& tab, double u, double& val, double& slope);
 
 }  // namespace sim

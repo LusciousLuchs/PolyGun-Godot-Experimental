@@ -41,7 +41,7 @@ bool typeKeys() {
 }  // namespace
 
 namespace {
-bool editable(const BodyDef& d) { return !d.round && !carve::tilted(d) && !meshShaped(d) && d.pts.size() >= 3; }
+bool editable(const BodyDef& d) { return !d.round && !meshShaped(d) && d.pts.size() >= 3; }   // (0.10.17: leaned parts too, through leanW)
 
 // ---- round (turned) parts: push and pull their two ends (kind 3, edge 0 the back end, 1 the front end) and their round
 // side (kind 4: wider or narrower about its middle line), 0.9.1 (the owner's: circles lengthwise, worked like the rest)
@@ -159,15 +159,24 @@ V2 outward(const BodyDef& d, int e) {   // the side wall's outward direction in 
 }
 Vector3 worldNormal(const BodyDef& d, const App::FacePick& f) {
     if (f.kind >= 3) return roundNormal(f);
+    Vector3 n3;
+    if (f.kind == 1) n3 = {0, 0, 1};
+    else if (f.kind == 2) n3 = {0, 0, -1};
+    else { V2 n = outward(d, f.edge); n3 = {(float)n.x, (float)-n.y, 0}; }   // (world y is up, design y is down)
+    return f.body >= 0 ? leanDir(f.body, n3) : n3;   // (0.10.17) a leaned part's faces lean with it
+}
+// the same in the part's own drawing (before any lean): what picking a face works in
+Vector3 ownNormal(const BodyDef& d, const App::FacePick& f) {
     if (f.kind == 1) return {0, 0, 1};
     if (f.kind == 2) return {0, 0, -1};
     V2 n = outward(d, f.edge);
-    return {(float)n.x, (float)-n.y, 0};   // (world y is up, design y is down)
+    return {(float)n.x, (float)-n.y, 0};
 }
 float nearZ(int i) { return bodyZ(i) + bodyDepth(A.design.bodies[i]) / 2; }
 float farZ(int i) { return bodyZ(i) - bodyDepth(A.design.bodies[i]) / 2; }
 // a corner of a part shaped in depth, in the world (its own depth, plus the part's small drawing offset)
-Vector3 ringW(int i, const P3d& p) { return W3({p.x, p.y}, (float)(p.z * U) + bodyBias(i)); }
+Vector3 ringL(int i, const P3d& p) { return W3({p.x, p.y}, (float)(p.z * U) + bodyBias(i)); }   // (as drawn, before a lean)
+Vector3 ringW(int i, const P3d& p) { return leanW(i, ringL(i, p)); }
 void ensureDepth(BodyDef& d) {   // start shaping it in depth: every corner where it is now
     if (depthShaped(d)) return;
     size_t n = d.pts.size();
@@ -187,16 +196,18 @@ App::FacePick pick(Ray r, int only = -1) {
             continue;
         }
         if (!editable(d) || !partPickable(A.design, d)) continue;   // (a hidden, locked or faint layer's faces can't be pushed)
+        const Ray rw = r;   // (0.10.17) a leaned part: the ray taken into its own drawing, the hit brought back out
+        Ray r = unleanRay(i, rw);
         if (depthShaped(d)) {   // its faces are pieces between the corners: test each triangle
             std::vector<P3d> v; std::vector<int> tri, tag;
             depthTriangles(d, v, tri, &tag);
             for (size_t t = 0; t < tri.size(); t += 3) {
-                Vector3 a = ringW(i, v[tri[t]]), b = ringW(i, v[tri[t + 1]]), c = ringW(i, v[tri[t + 2]]);
+                Vector3 a = ringL(i, v[tri[t]]), b = ringL(i, v[tri[t + 1]]), c = ringL(i, v[tri[t + 2]]);
                 RayCollision rc = GetRayCollisionTriangle(r, a, c, b);   // (world y is up: the winding turns round)
                 if (!rc.hit) rc = GetRayCollisionTriangle(r, a, b, c);
                 if (!rc.hit || rc.distance >= bt) continue;
                 int g = tag[t / 3];
-                bt = rc.distance; best = {i, g == -1 ? 1 : g == -2 ? 2 : 0, g >= 0 ? g : -1, rc.point};
+                bt = rc.distance; best = {i, g == -1 ? 1 : g == -2 ? 2 : 0, g >= 0 ? g : -1, leanW(i, rc.point)};
             }
             continue;
         }
@@ -211,12 +222,12 @@ App::FacePick pick(Ray r, int only = -1) {
             V2 mm = toMM(w);
             if (!sim::inPoly(mm.x, mm.y, outline)) continue;
             if ((!d.carves.empty() || carve::hollowOn(d)) && !solidAt(i, mm, depthMM(i, zz) + (k == 1 ? -0.05 : 0.05))) continue;   // a cut opens there: no face
-            bt = t; best = {i, k, -1, w};
+            bt = t; best = {i, k, -1, leanW(i, w)};
         }
         int n = (int)d.pts.size();
         for (int e = 0; e < n; e++) {   // the side walls, along the drawn edges
             App::FacePick f{i, 0, e, {}};
-            Vector3 nw = worldNormal(d, f);
+            Vector3 nw = ownNormal(d, f);
             float den = Vector3DotProduct(r.direction, nw);
             if (den >= -1e-4f) continue;   // facing away
             Vector3 a = W3(d.pts[e], 0), b = W3(d.pts[(e + 1) % n], 0);
@@ -228,7 +239,7 @@ App::FacePick pick(Ray r, int only = -1) {
             if (l2 < 1e-12f) continue;
             float s = ((w.x - a.x) * ex + (w.y - a.y) * ey) / l2;
             if (s < 0 || s > 1) continue;
-            bt = t; f.at = w; best = f;
+            bt = t; f.at = leanW(i, w); best = f;
         }
     }
     return best;
@@ -549,8 +560,8 @@ void cornerApply() {
     std::vector<P3d> N, F;
     depthRings(d, N, F);
     const P3d& p = c.far ? F[c.idx] : N[c.idx];
-    Vector3 pw = ringW(c.body, p);
-    Ray r = mouseRay();
+    Vector3 pw = ringL(c.body, p);
+    Ray r = unleanRay(c.body, mouseRay());   // (0.10.17: a leaned part, in its own drawing)
     int ax = A.cornerPlane;   // the axis the plane faces
     float dir = ax == 0 ? r.direction.x : ax == 1 ? r.direction.y : r.direction.z;
     float org = ax == 0 ? r.position.x : ax == 1 ? r.position.y : r.position.z;
@@ -596,6 +607,36 @@ static void pushTestHook() {   // GUNSMITH_PUSHTEST="edge,mm[,x]": push the sele
     printf("PUSHTEST before x %.2f..%.2f y %.2f..%.2f | dragged x %.2f..%.2f y %.2f..%.2f | typed %.2f: x %.2f..%.2f y %.2f..%.2f | parts %zu->%zu corners %zu undo +%zu\n",
            b0[0], b0[1], b0[2], b0[3], b1[0], b1[1], b1[2], b1[3], mm, b2[0], b2[1], b2[2], b2[3], n0, A.design.bodies.size(), A.design.bodies[A.sel.idx].pts.size(), A.hist.size() - h0);
 }
+static void leanTestHook() {   // GUNSMITH_LEANTEST=x,y: lean the selected part, then pick each side wall's middle with a ray from the camera's side
+    static int frames = 0;
+    const char* e = getenv("GUNSMITH_LEANTEST");
+    if (!e || ++frames != 20 || A.sel.kind != 1 || A.sel.idx < 0) return;
+    int i = A.sel.idx;
+    double tx = 0, ty = 0; sscanf(e, "%lf,%lf", &tx, &ty);
+    BodyDef& d = A.design.bodies[i];
+    d.tiltX = tx; d.tiltY = ty; commit();
+    int n = (int)A.design.bodies[i].pts.size(), ok = 0, tried = 0; double worst = 0;
+    for (int k = 0; k < n; k++) {
+        const BodyDef& b = A.design.bodies[i];
+        V2 a = b.pts[k], c = b.pts[(k + 1) % n];
+        if (std::hypot(c.x - a.x, c.y - a.y) < 4) continue;
+        App::FacePick f0{i, 0, k, {}};
+        Vector3 nw = worldNormal(b, f0);
+        Vector3 mid = leanW(i, W3({(a.x + c.x) / 2, (a.y + c.y) / 2}, bodyZ(i)));
+        Ray r{Vector3Add(mid, Vector3Scale(nw, 5)), Vector3Negate(nw)};
+        App::FacePick f = pick(r);
+        tried++;
+        if (f.body == i && f.kind == 0 && f.edge == k) { ok++; worst = std::max(worst, (double)Vector3Distance(f.at, mid) / U); }
+    }
+    Vector3 c0 = leanW(i, W3(A.design.bodies[i].pts[0], bodyZ(i)));
+    Ray back = unleanRay(i, Ray{c0, {0, 0, -1}});
+    V2 own = toMM(back.position);
+    printf("LEANTEST tilt %.0f,%.0f: side walls picked %d of %d, worst %.3f mm off; corner 0 round trip %.4f mm\n", tx, ty, ok, tried, worst,
+           std::hypot(own.x - A.design.bodies[i].pts[0].x, own.y - A.design.bodies[i].pts[0].y));
+    // a push on the first long wall: the part grows in its own drawing
+    begin({i, 0, 0, {}}, false, false); A.faceLive = true; applyPush(4); finish(true);
+    printf("LEANTEST pushed wall 0 by 4: still leaned %.0f,%.0f, corners %zu\n", A.design.bodies[i].tiltX, A.design.bodies[i].tiltY, A.design.bodies[i].pts.size());
+}
 static void rodTestHook() {   // GUNSMITH_RODTEST: a lengthwise round part; pick its end and side with rays, push both
     static int frames = 0;
     if (!getenv("GUNSMITH_RODTEST") || ++frames != 20) return;
@@ -638,7 +679,7 @@ static void snapTestHook() {   // GUNSMITH_SNAPTEST=edge: sweep a push of the se
 void facesInput(bool overUI) {
     pushTestHook();
     snapTestHook();
-    rodTestHook();
+    rodTestHook(); leanTestHook();
     bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     if (A.cornerDragging) {
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
@@ -956,7 +997,7 @@ void drawFaces() {
         } else {
             float z = f.kind == 1 ? nearZ(f.body) : farZ(f.body);
             auto o = outlineOf(d);
-            for (size_t k = 0; k < o.size(); k++) DrawLineEx(toScreen(W3(o[k], z)), toScreen(W3(o[(k + 1) % o.size()], z)), 2.5f, line);
+            for (size_t k = 0; k < o.size(); k++) DrawLineEx(toScreen(leanW(f.body, W3(o[k], z))), toScreen(leanW(f.body, W3(o[(k + 1) % o.size()], z))), 2.5f, line);
         }
     }
     {   // an arrow out of the face: the way to move the mouse to pull it out

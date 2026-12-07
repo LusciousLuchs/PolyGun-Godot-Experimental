@@ -19,6 +19,10 @@ V2 boreBack(const BreechDef& br);
 void partRingTest(int axis, double deg);   // (tests)  // turn in the side view (about Z), with what's attached
 void moveBody(int i, double dx, double dy);
 void deleteSel();
+std::vector<int> pickedParts();         // (0.10.17) the selected part and every other one picked with it (indices)
+std::vector<int> pickedPieces();        // ...and everything welded to them: what moves when they're dragged
+bool partPicked(int i);                 // picked (the selected one or one of the others)
+void tidyPicked();                      // drop picks that are gone (each frame)
 void duplicateSel();
 void finishBody();
 void finishTrack();

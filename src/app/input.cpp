@@ -282,7 +282,7 @@ void handleKeys() {
         if (dx != 0 || dy != 0) {
             auto& d = A.design.bodies[A.sel.idx];
             if (!A.selVs.empty()) { for (int v : A.selVs) if (v < (int)d.pts.size()) { d.pts[v].x += dx; d.pts[v].y += dy; } }
-            else for (int k : weldedWith(A.design, A.sel.idx)) moveBody(k, dx, dy);  // a welded piece moves as one
+            else for (int k : pickedPieces()) moveBody(k, dx, dy);  // a welded piece moves as one (and every part picked with it)
             commit();
         }
     }

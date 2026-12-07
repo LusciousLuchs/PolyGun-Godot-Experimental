@@ -1,5 +1,6 @@
 // Headless checks that each example action actually cycles. Run: ./gunsmith3d_tests
 #include "solver.hpp"
+#include "scale.hpp"
 #include "heat.hpp"
 #include "autoanim.hpp"
 #include "shotsound.hpp"
@@ -188,6 +189,99 @@ static void magazines() {
 
 // Sliding across the gun (0.9.35): a cross-bolt safety in a slider's way, pushed sideways by the hand until it stops
 // against a wall, lets the slider past; its spring brings it back, and the slider beside it stops it on the way
+static void swingTest() {   // (0.10.17, Alpha 10) parts that turn across the gun about a hinge in the side view
+    std::printf("\n[swing] parts that swing out across the gun\n");
+    auto make = [](bool wall, double k) {
+        Design d = loadPreset("blank");
+        BodyDef blk; blk.id = "blk"; blk.name = "Slider"; blk.pts = {{100, 20}, {120, 20}, {120, 40}, {100, 40}}; blk.thick = 4; blk.z = 0; blk.layer = "A"; fixShape(blk); d.bodies.push_back(blk);
+        BodyDef g; g.id = "gate"; g.name = "Gate"; g.pts = {{60, 22}, {70, 22}, {70, 38}, {60, 38}}; g.thick = 6; g.z = 0; g.layer = "A"; fixShape(g);
+        g.swing.on = true; g.swing.at = {65, 22}; g.swing.dir = 0; g.swing.z = 0; g.swing.min = 0; g.swing.max = 90; g.swing.k = k;
+        d.bodies.push_back(g);
+        if (wall) { BodyDef w; w.id = "wall"; w.name = "Wall"; w.fixed = true; w.pts = {{55, 10}, {75, 10}, {75, 50}, {55, 50}}; w.thick = 4; w.z = 12; w.layer = "A"; fixShape(w); d.bodies.push_back(w); }
+        JointDef j; j.type = "track"; j.a = "blk"; j.b = "frame"; j.p = {110, 30}; j.path = {{20, 30}, {110, 30}}; j.lockRot = true; d.joints.push_back(j);
+        JointDef js; js.type = "track"; js.a = "gate"; js.b = "frame"; js.p = {65, 30}; js.path = {{65, 30}, {65.2, 30}}; js.lockRot = true; d.joints.push_back(js);
+        return d;
+    };
+    Design d = make(false, 0);
+    auto S = sim::build(d);
+    auto* b = S->find("blk"); auto* g = S->find("gate");
+    CHECK(g && g->swDef && b && !b->swDef && g->swI > 0, "a part set to swing out has a hinge in the physics; the others don't");
+    S->handStrength = 300;
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.06, b->y0}}; sim::run(*S, 0.4);
+    CHECK(b->x * 1000 > 79, TextFmt("swung home it blocks the slider (stopped at %.1f mm)", b->x * 1000));
+    S->hand = {true, g, {0, 0}, {g->x, g->y}, true, 0.02}; sim::run(*S, 0.6);
+    double deg = g->sw * 180 / 3.14159265358979;
+    CHECK(deg > 88 && deg <= 90.01 && g->swOut, TextFmt("pulled toward you it swings out to its stop (%.1f degrees)", deg));
+    S->hand = {true, b, {0, 0}, {b->x0 - 0.06, b->y0}}; sim::run(*S, 0.4);
+    CHECK(b->x * 1000 < 60, TextFmt("swung out, the slider goes past where it was (to %.1f mm)", b->x * 1000));
+    CHECK(std::fabs(g->x * 1000 - 65) < 1 && std::fabs(g->y * 1000 - 30) < 1, TextFmt("swung out, it stays where it was in the side view (%.2f, %.2f)", g->x * 1000, g->y * 1000));
+    // a wall beside it: the swing stops where its turned shape meets the wall
+    auto W = sim::build(make(true, 0));
+    auto* gw = W->find("gate");
+    W->handStrength = 300;
+    W->hand = {true, gw, {0, 0}, {gw->x, gw->y}, true, 0.02}; sim::run(*W, 0.6);
+    double dw = gw->sw * 180 / 3.14159265358979;
+    // the gate's far near corner (16 mm from the hinge, 3 mm toward you) reaches the wall's face (z 10) at about 27 degrees
+    CHECK(dw > 22 && dw < 32, TextFmt("a wall beside it stops the swing where they meet (%.1f degrees)", dw));
+    // a spring back
+    auto K = sim::build(make(false, 5));
+    auto* gk = K->find("gate");
+    K->handStrength = 300;
+    K->hand = {true, gk, {0, 0}, {gk->x, gk->y}, true, 0.02}; sim::run(*K, 0.5);
+    double held = gk->sw * 180 / 3.14159265358979;
+    K->hand.on = false; sim::run(*K, 1.0);
+    double back = gk->sw * 180 / 3.14159265358979;
+    CHECK(held > 30 && std::fabs(back) < 2 && !gk->swOut, TextFmt("with a spring it swings back home when let go (%.1f -> %.1f degrees)", held, back));
+    // saved and loaded; an older part has none
+    Design d3; designFromJson(designToJson(make(false, 5)), d3);
+    const BodyDef& r = d3.bodies[d3.bodyIndex("gate")];
+    CHECK(r.swing.on && r.swing.max == 90 && r.swing.k == 5 && r.swing.z == 0 && !d3.bodies[d3.bodyIndex("blk")].swing.on &&
+          designToJson(loadPreset("blowback")).find("swing") == std::string::npos, "swinging saves and loads; older designs gain nothing");
+}
+static void liveProblemTests() {   // (0.10.17, Alpha 10) "why is it unstable" from the running physics
+    std::printf("\n[liveproblems] what the running physics says is wrong\n");
+    auto serious = [](const std::vector<MechProblem>& v) { int n = 0; for (auto& p : v) n += p.serious; return n; };
+    auto has = [](const std::vector<MechProblem>& v, const char* w) { for (auto& p : v) if (p.text.find(w) != std::string::npos) return &p; return (const MechProblem*)nullptr; };
+    for (const char* k : {"blowback", "tilting", "boltaction", "revolver", "pump"}) {
+        auto v = liveProblems(loadPreset(k));
+        std::string first = v.empty() ? std::string("-") : v[0].text;
+        CHECK(serious(v) == 0, TextFmt("%s: nothing serious (%d notes; first: %s)", k, (int)v.size(), first.c_str()));
+    }
+    // a loose part with nothing holding it falls away
+    {
+        Design d = loadPreset("blank");
+        BodyDef b; b.id = "loose"; b.name = "Loose block"; b.pts = {{50, 0}, {70, 0}, {70, 10}, {50, 10}}; b.thick = 4; b.layer = "A"; fixShape(b);
+        b.pts = {{50, -30}, {70, -30}, {70, -20}, {50, -20}};   // (well above the frame)
+        d.bodies.push_back(b);
+        auto v = liveProblems(d);
+        const MechProblem* p = has(v, "Loose block moves on its own");
+        CHECK(p && p->serious && p->part == d.bodyIndex("loose"), TextFmt("a part with nothing holding it: told it moves on its own (%s)", v.empty() ? "-" : v[0].text.c_str()));
+    }
+    // a part drawn deep inside a fixed one
+    {
+        Design d = loadPreset("blank");
+        BodyDef b; b.id = "sunk"; b.name = "Sunk block"; b.pts = {{50, 35}, {70, 35}, {70, 50}, {50, 50}}; b.thick = 4; b.layer = "A"; fixShape(b);
+        d.bodies.push_back(b);
+        BodyDef w; w.id = "stop"; w.name = "Stop"; w.fixed = true; w.pts = {{55, 20}, {65, 20}, {65, 45}, {55, 45}}; w.thick = 4; w.layer = "A"; fixShape(w); d.bodies.push_back(w);
+        b.pts = {{50, 25}, {70, 25}, {70, 38}, {50, 38}};
+        d.bodies[d.bodyIndex("sunk")].pts = b.pts;
+        JointDef j; j.type = "track"; j.a = "sunk"; j.b = "frame"; j.p = {60, 30}; j.path = {{60, 30}, {60.2, 30}}; j.lockRot = true; d.joints.push_back(j);
+        auto v = liveProblems(d);
+        { std::string all; for (auto& p : v) all += p.text + " / "; CHECK(has(v, "Sunk block is drawn") != nullptr && has(v, "inside Stop") != nullptr, TextFmt("a part pinned deep inside another part: told it is stuck inside it (%s)", all.c_str())); }
+    }
+    // two pins fighting: a part pinned to two parts that move apart
+    {
+        Design d = loadPreset("blank");
+        BodyDef a; a.id = "arm"; a.name = "Arm"; a.pts = {{40, 10}, {100, 10}, {100, 18}, {40, 18}}; a.thick = 4; a.layer = "B"; fixShape(a); d.bodies.push_back(a);
+        BodyDef s2; s2.id = "slid"; s2.name = "Slider"; s2.pts = {{90, 0}, {110, 0}, {110, 30}, {90, 30}}; s2.thick = 4; s2.layer = "A"; fixShape(s2); d.bodies.push_back(s2);
+        JointDef p1; p1.type = "pin"; p1.a = "arm"; p1.b = "frame"; p1.p = {45, 14}; d.joints.push_back(p1);
+        JointDef p2; p2.type = "pin"; p2.a = "arm"; p2.b = "slid"; p2.p = {95, 14}; d.joints.push_back(p2);
+        JointDef t; t.type = "track"; t.a = "slid"; t.b = "frame"; t.p = {100, 15}; t.path = {{60, 15}, {140, 15}}; t.lockRot = true; d.joints.push_back(t);
+        JointDef sp; sp.type = "spring"; sp.a = "slid"; sp.b = "frame"; sp.pa = {110, 15}; sp.pb = {180, 15}; sp.rest = 10; sp.k = 20; d.joints.push_back(sp);
+        auto v = liveProblems(d);
+        CHECK(has(v, "pulled") != nullptr, TextFmt("a spring pulling a slider away from a pinned arm: told a joint is pulled apart (%d notes; first: %s)", (int)v.size(), v.empty() ? "-" : v[0].text.c_str()));
+    }
+}
 static void acrossTest() {
     std::printf("\n[across] parts that slide across the gun\n");
     Design d = loadPreset("blank");
@@ -3850,6 +3944,18 @@ static void hollowParts() {
         sim::run(*S, 0.8);
         return (b->x - b->x0) * 1000;
     };
+    {   // (0.10.17) scaled, the walls go with it: across each edge by how much the part stretches across it
+        Design d = rig(true, 3, -1);   // (top/bottom: the usual wall, ends open)
+        scaleParts(d, {0}, {0, 0}, 2, 1, 2, {});
+        const auto& H = d.bodies[0].hollow;
+        CHECK(H.edges.size() == 4 && std::fabs(H.edges[0] - 3) < 1e-9 && H.edges[1] == 0 && std::fabs(H.edges[2] - 3) < 1e-9 && std::fabs(H.sides - 6) < 1e-9,
+              "stretched long: top and bottom walls the same, the ends still open, the side walls twice as thick");
+        Design u = rig(true, 3, 5); scaleParts(u, {0}, {0, 0}, 2, 2, 2, {});
+        CHECK(std::fabs(u.bodies[0].hollow.wall - 6) < 1e-9 && std::fabs(u.bodies[0].hollow.edges[0] - 10) < 1e-9, "scaled evenly: every wall twice as thick");
+        Design t = rig(true, 3, -1); t.bodies[0].hollow.edges = {-1, -1, -1, -1};
+        scaleParts(t, {0}, {0, 0}, 1, 3, 1, {});
+        CHECK(std::fabs(t.bodies[0].hollow.edges[1] - 3) < 1e-9 && std::fabs(t.bodies[0].hollow.edges[0] - 9) < 1e-9, "stretched tall: the top wall thicker, the ends as they were");
+    }
     double solid = travel(rig(false, 0, 0)), hollow = travel(rig(true, 3, -1)), thick = travel(rig(true, 3, 8));
     std::printf("  (slider travel: into a solid block %.0f mm, through the hollow tube %.0f mm, through one with 8 mm top and bottom walls %.0f mm)\n", solid, hollow, thick);
     CHECK(solid < 60, "a slider is stopped by a solid block");
@@ -4318,6 +4424,49 @@ static void revolverCylinder() {
 }
 
 // Several faces pushed out together, corners joined into one, an edge drawn across a face (the 3D vertices tool)
+// (0.10.17) a hole through a 3D-vertex part is a hole in the physics: a bar slides through a square frame
+static void meshHoles() {
+    std::printf("Holes through 3D-vertex parts\n");
+    auto rig = [](bool withHole) {
+        Design d;
+        BodyDef t; t.id = "frame"; t.fixed = true; t.layer = "A"; t.thick = 20; t.pts = {{0, 0}, {40, 0}, {40, 40}, {0, 40}};
+        t.rad = {0, 0, 0, 0}; t.bulge = {0, 0, 0, 0};
+        if (withHole) {
+            double o[4][2] = {{0, 0}, {40, 0}, {40, 40}, {0, 40}}, in[4][2] = {{10, 10}, {30, 10}, {30, 30}, {10, 30}};
+            for (auto* q : {o, in}) for (double zz : {10.0, -10.0}) for (int k = 0; k < 4; k++) t.mesh.v.push_back({q[k][0], q[k][1], zz});
+            auto on = [](int k) { return k % 4; }; auto of = [](int k) { return 4 + k % 4; };
+            auto inn = [](int k) { return 8 + k % 4; }; auto inf = [](int k) { return 12 + k % 4; };
+            for (int k = 0; k < 4; k++) {
+                t.mesh.f.push_back({on(k), on(k + 1), inn(k + 1), inn(k)});
+                t.mesh.f.push_back({of(k), inf(k), inf(k + 1), of(k + 1)});
+                t.mesh.f.push_back({on(k), of(k), of(k + 1), on(k + 1)});
+                t.mesh.f.push_back({inn(k), inn(k + 1), inf(k + 1), inf(k)});
+            }
+            meshOrient(t.mesh);
+        } else meshFromPart(t);
+        BodyDef b; b.id = "bar"; b.layer = "A"; b.thick = 8; b.pts = {{14, 17}, {26, 17}, {26, 23}, {14, 23}};   // (a peg in the hole)
+        b.rad = {0, 0, 0, 0}; b.bulge = {0, 0, 0, 0};
+        d.bodies = {t, b};
+        JointDef j; j.type = "track"; j.a = "bar"; j.b = "world"; j.p = {20, 20}; j.path = {{20, 20}, {100, 20}};
+        d.joints = {j};
+        return d;
+    };
+    auto travel = [](const Design& d) {
+        auto S = sim::build(d);
+        sim::Body* b = S->find("bar");
+        S->hand = {true, b, {0, 0}, {0.12, 0.020}};
+        sim::run(*S, 0.8);
+        return (b->x - b->x0) * 1000;
+    };
+    double solid = travel(rig(false)), hole = travel(rig(true));
+    std::printf("  (a peg pushed along: drawn inside a solid block %.0f mm (it starts overlapping, so they never touch), in the frame's hole %.1f mm)\n", solid, hole);
+    CHECK(solid > 20, "a peg drawn inside a solid part is left alone");
+    CHECK(hole > 2 && hole < 9, "a peg in the hole moves to the hole's edge (4 mm, a little more pushed hard) and stops there");
+    auto sl = carve::slices(rig(true).bodies[0]);
+    bool cut = !sl.empty();
+    for (auto& x : sl) cut = cut && x.outlines.size() == 1 && !x.cav.empty();
+    CHECK(cut, "every slab of the frame: one outline, the hole among its cuts");
+}
 static void meshEditing() {
     std::printf("\n== 3D mesh editing\n");
     auto box = []() { BodyDef b; b.id = "m"; b.pts = {{0, 0}, {40, 0}, {40, 20}, {0, 20}}; b.thick = 10; b.z = 0; fixShape(b); meshFromPart(b); return b.mesh; };
@@ -5023,12 +5172,56 @@ static void barrelRework() {
         Design e; CHECK(designFromJson(designToJson(d), e) && e.bodies[slide].nameAuto, "kept as named-from-its-job when saved");
     }
 }
+
+// (0.10.17) Heavy ordnance: recoilless rounds, rockets, explosive fills, cannon shot
+static void ordnanceTests() {
+    std::printf("Recoilless, rockets, explosives\n");
+    auto find = [](const std::string& n) { for (auto& c : cartridgePresets()) if (c.name == n) return c; return Cartridge(); };
+    Cartridge rr = find("84mm recoilless HE"), rk = find("66mm rocket HEAT"), bmg = find(".50 BMG");
+    CHECK(rr.kind == "recoilless" && rk.rocket() && bmg.velocity > 0, "the heavy presets are there");
+    double p = rr.payloadMass() / 1000.0 * rr.velocity;
+    VentShot shut = ventShot(rr, 0), open = ventShot(rr, rr.bulletDia), wide = ventShot(rr, rr.bulletDia * 1.4);
+    std::printf("  84 mm: shut %.0f N*s, vented %.1f, wide %.1f (shot %.0f); speed x%.2f / x%.2f; back-blast %.0f kJ\n",
+        shut.push, open.push, wide.push, p, open.velK, wide.velK, open.blastJ / 1000);
+    CHECK(std::fabs(shut.push - 2 * p) < 1e-6, "a shut recoilless breech kicks with about twice the shot's momentum");
+    CHECK(std::fabs(open.push) < 1e-6 && open.blastJ > 0, "a vent the bore's size cancels the recoil and blows out the back");
+    CHECK(wide.push < 0 && wide.velK < 1, "a bigger vent pushes the gun forward and the shot is slower");
+    VentShot rs = ventShot(rk, 0), ro = ventShot(rk, rk.baseDia);
+    CHECK(ro.push < 0.1 * rs.push && ro.vented > 0.99, "a rocket tube open at the back barely pushes");
+    CHECK(std::fabs(ventShot(bmg, 10).push - bmg.impulse()) < 1e-9 && ventShot(bmg, 10).blastJ == 0, "a case seals: a vent does nothing");
+    CHECK(rk.motorImpulse() > 100, "the motor's impulse");
+    Cartridge he = rr; he.fill = "he"; he.fillGrams = 8; Blast b8 = blastOf(he);
+    he.fillGrams = 64; Blast b64 = blastOf(he);
+    CHECK(std::fabs(b64.radius / b8.radius - 2) < 1e-9, "blast grows with the cube root of the charge");
+    CHECK(blastOf(bmg).radius == 0, "no fill, no blast");
+    // round trip: the heavy fields and the vent survive saving
+    Design d = loadPreset("blowback"); d.breech.cart = rk; d.breech.venturi = 70; d.breech.cart.tracer = true;
+    Design e; CHECK(designFromJson(designToJson(d), e), "saves and loads");
+    const Cartridge& c = e.breech.cart;
+    CHECK(e.breech.venturi == 70 && c.kind == "rocket" && c.fill == rk.fill && std::fabs(c.fillGrams - rk.fillGrams) < 1e-9
+          && std::fabs(c.motorGrams - rk.motorGrams) < 1e-9 && c.fins == rk.fins && c.tracer, "the rocket's motor, fins, fill and the vent are kept");
+    Design old = loadPreset("blowback"); Design o2; designFromJson(designToJson(old), o2);
+    for (const char* rn : {"84mm recoilless HE", "66mm rocket HEAT"}) {   // a plain tube: loaded from behind, fires, loads again
+        Design L = loadPreset(std::string("launcher:") + rn);
+        CHECK(openBack(L.breech), (std::string(rn) + ": the tube's back is open").c_str());
+        double kg = 0, mm = 0; bool trip = needsTripod(L, &kg, &mm);
+        std::printf("  %s tube: %.1f kg, %.0f mm\n", rn, kg, mm);
+        CHECK(!trip, "a hollow tube is light enough for the shoulder");
+        auto S = sim::build(L); sim::run(*S, 0.003);
+        int f1 = pullAndHold(*S, 0.2);
+        CHECK(f1 == 1, (std::string(rn) + ": the tube fires " + std::to_string(f1)).c_str());
+        CHECK(sim::handLoad(*S) && pullAndHold(*S, 0.2) == 1, (std::string(rn) + ": loaded again from behind and fires again").c_str());
+    }
+    CHECK(designToJson(o2).find("venturi") == std::string::npos && o2.breech.cart.fill.empty(), "older designs gain nothing");
+}
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
         if (o == "springs") controlsAndSprings(); else
         if (o == "across") acrossTest(); else
-        if (o == "mesh") { meshParts(); meshEditing(); }
+        if (o == "swing") swingTest(); else
+        if (o == "liveproblems") liveProblemTests(); else
+        if (o == "mesh") { meshParts(); meshEditing(); meshHoles(); }
         else if (o == "revolver") revolverCylinder();
         else if (o == "sidemags") sideMagazines();
         else if (o == "gas") gasPistol();
@@ -5070,10 +5263,13 @@ int main() {
         else if (o == "hand") handSkinTest();
         else if (o == "muzzle") muzzleLoaders();
         else if (o == "barrels") barrelRework();
+        else if (o == "ordnance") ordnanceTests();
         std::printf(failures ? "\n%d check(s) failed\n" : "\nAll checks passed\n", failures);
         return failures ? 1 : 0;
     }
     shotSounds();
+    ordnanceTests();
+    meshHoles();
     muzzleLoaders();
     barrelRework();
     handSkinTest();
@@ -5092,6 +5288,8 @@ int main() {
     multiPin(); feedTravel();
     controlsAndSprings();
     acrossTest();
+    swingTest();
+    liveProblemTests();
     feedAndCartridges();
     blowbackAndEditing();
     physicalPistol("blowback");

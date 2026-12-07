@@ -28,14 +28,46 @@ template <class T> static T opt(const json& j, const char* k, T def) {
 }
 
 // ---------------------------------------------------------------- cartridges
+static void cartHeavyToJson(const Cartridge& c, json& j);
 static json cartToJson(const Cartridge& c) {
-    return {{"name", c.name}, {"caseLen", c.caseLen}, {"rimDia", c.rimDia}, {"rimThick", c.rimThick}, {"baseDia", c.baseDia},
+    json j = {{"name", c.name}, {"caseLen", c.caseLen}, {"rimDia", c.rimDia}, {"rimThick", c.rimThick}, {"baseDia", c.baseDia},
             {"shoulderDia", c.shoulderDia}, {"shoulderAt", c.shoulderAt}, {"neckDia", c.neckDia}, {"bulletDia", c.bulletDia},
             {"oal", c.oal}, {"noseLen", c.noseLen}, {"bulletMass", c.bulletMass}, {"velocity", c.velocity}, {"rimmed", c.rimmed},
             {"nose", c.nose}, {"meplat", c.meplat}, {"tailLen", c.tailLen}, {"tailDia", c.tailDia}, {"seat", c.seat},
             {"custom", [&] { json a = json::array(); for (auto& q : c.custom) a.push_back({q.x, q.y}); return a; }()},
             {"massFromShape", c.massFromShape}, {"kind", c.kind}, {"projectiles", c.projectiles}, {"shotDia", c.shotDia},
             {"headLen", c.headLen}, {"hullColor", c.hullColor}};
+    cartHeavyToJson(c, j);
+    return j;
+}
+static void cartHeavyToJson(const Cartridge& c, json& j) {   // (0.10.17) only what's set
+    if (c.explosive()) { j["fill"] = c.fill; j["fillGrams"] = c.fillGrams; }
+    if (c.fuze != "impact") j["fuze"] = c.fuze;
+    if (c.fuzeTime > 0) j["fuzeTime"] = c.fuzeTime;
+    if (c.armAt > 0) j["armAt"] = c.armAt;
+    if (c.rocket()) j["motor"] = {{"grams", c.motorGrams}, {"burn", c.motorBurn}, {"delay", c.motorDelay}, {"isp", c.motorIsp}};
+    if (c.fins > 0) j["fins"] = {{"count", c.fins}, {"span", c.finSpan}, {"chord", c.finChord}};
+    if (c.tracer) j["tracer"] = true;
+    if (c.bodyColor) j["bodyColor"] = c.bodyColor;
+}
+static void cartHeavyFromJson(const json& j, Cartridge& c) {
+    c.fill = opt<std::string>(j, "fill", "");
+    if (fillIndex(c.fill) == 0) c.fill.clear();
+    c.fillGrams = std::max(0.0, opt<double>(j, "fillGrams", 0.0));
+    c.fuze = opt<std::string>(j, "fuze", "impact") == "time" ? "time" : "impact";
+    c.fuzeTime = std::clamp(opt<double>(j, "fuzeTime", 0.0), 0.0, 120.0);
+    c.armAt = std::clamp(opt<double>(j, "armAt", 0.0), 0.0, 500.0);
+    if (j.contains("motor") && j["motor"].is_object()) {
+        const json& m = j["motor"];
+        c.motorGrams = std::max(0.0, opt<double>(m, "grams", 0.0)); c.motorBurn = std::clamp(opt<double>(m, "burn", 0.5), 0.01, 30.0);
+        c.motorDelay = std::clamp(opt<double>(m, "delay", 0.0), 0.0, 10.0); c.motorIsp = std::clamp(opt<double>(m, "isp", 180.0), 20.0, 400.0);
+    }
+    if (j.contains("fins") && j["fins"].is_object()) {
+        const json& f = j["fins"];
+        c.fins = std::clamp(opt<int>(f, "count", 0), 0, 12); c.finSpan = std::max(0.0, opt<double>(f, "span", 0.0)); c.finChord = std::max(0.0, opt<double>(f, "chord", 0.0));
+    }
+    c.tracer = opt<bool>(j, "tracer", false);
+    c.bodyColor = opt<unsigned>(j, "bodyColor", 0u);
 }
 static Cartridge cartFromJson(const json& j) {
     Cartridge c;
@@ -60,6 +92,7 @@ static Cartridge cartFromJson(const json& j) {
     c.shotDia = std::clamp(opt<double>(j, "shotDia", 0.0), 0.0, 30.0);
     c.headLen = std::clamp(opt<double>(j, "headLen", 8.0), 0.0, 60.0);
     c.hullColor = opt<unsigned>(j, "hullColor", 0xB0302AFF);
+    cartHeavyFromJson(j, c);
     if (c.massFromShape) c.bulletMass = bulletShapeMass(c);
     return c;
 }
@@ -323,10 +356,62 @@ BodyHold holdOf(const Design& d, int h) {
     }
     return o;
 }
-static const char* KIND_IDS[] = {"centerfire", "rimfire", "shotshell", "caseless", "paper"};
-const char* cartKinds() { return "Centrefire\0Rimfire\0Shotshell\0Caseless\0Paper (percussion cap)\0"; }
-const char* cartKindId(int i) { return KIND_IDS[std::clamp(i, 0, 4)]; }
-int cartKindIndex(const std::string& id) { for (int i = 0; i < 5; i++) if (id == KIND_IDS[i]) return i; return 0; }
+static const char* KIND_IDS[] = {"centerfire", "rimfire", "shotshell", "caseless", "paper", "recoilless", "rocket"};
+const char* cartKinds() { return "Centrefire\0Rimfire\0Shotshell\0Caseless\0Paper (percussion cap)\0Recoilless\0Rocket\0"; }
+const char* cartKindId(int i) { return KIND_IDS[std::clamp(i, 0, 6)]; }
+int cartKindIndex(const std::string& id) { for (int i = 0; i < 7; i++) if (id == KIND_IDS[i]) return i; return 0; }
+static const char* FILL_IDS[] = {"", "he", "frag", "heat"};
+const char* fillNames() { return "Solid\0High explosive\0Fragmentation\0Shaped charge (anti-armour)\0"; }
+const char* fillId(int i) { return FILL_IDS[std::clamp(i, 0, 3)]; }
+int fillIndex(const std::string& id) { for (int i = 0; i < 4; i++) if (id == FILL_IDS[i]) return i; return 0; }
+double propellantJ(const Cartridge& c) {
+    // a gun turns about a third of its powder's energy into the projectile's; a recoilless round burns about two and a
+    // half times as much for the same speed (most goes out the back); a rocket's kick charge is small
+    double e = c.energy();
+    if (c.kind == "recoilless") return e * 7.5;
+    if (c.rocket()) return e * 2.0;
+    return e * 3.0;
+}
+VentShot ventShot(const Cartridge& c, double venturi) {
+    VentShot v;
+    double p = c.payloadMass() / 1000.0 * c.velocity;   // the projectile's momentum
+    double bore = std::max(0.1, c.rocket() ? std::max(c.baseDia, 0.1) : c.bulletDia);
+    double r = venturi > 0 ? (venturi / bore) * (venturi / bore) : 0;   // the vent's area against the bore's
+    if (c.kind == "recoilless") {
+        // closed: all that gas goes forward with the shot (about the projectile's own momentum again) and it kicks hard;
+        // a vent the bore's size lets the gas out the back fast enough to cancel the lot; bigger pushes the gun forward
+        // and bleeds the pressure, so the projectile is slower
+        double gas = 1.0;
+        v.push = r <= 1 ? p * (1 + gas) * (1 - r) : -0.3 * p * std::min(1.0, r - 1);   // too big: a gentle shove forward
+        v.velK = r <= 1 ? 1 + 0.08 * (1 - r) : std::max(0.45, 1 - 0.3 * (r - 1));
+        v.vented = std::min(1.0, r);
+    } else if (c.rocket()) {
+        // open at the back the motor's blast goes straight out: barely a push; shut, it has nowhere to go but forward
+        double open = std::min(1.0, r / 0.5);
+        v.push = p * (2.5 * (1 - open) + 0.05 * open);
+        v.velK = 1 + 0.3 * (1 - open);
+        v.vented = open;
+    } else if (c.kind == "caseless" || c.kind == "paper" || c.kind == "muzzle") {
+        // nothing seals the breech but the shut action: a hole behind the charge lets the gas out, and the shot is weak
+        double leak = std::min(1.0, r);
+        v.push = c.impulse() * (1 - 0.7 * leak);
+        v.velK = 1 - 0.8 * leak;
+        v.vented = leak;
+    } else {
+        v.push = c.impulse();   // a case seals the breech: the vent does nothing
+    }
+    v.blastJ = propellantJ(c) * v.vented;
+    return v;
+}
+Blast blastOf(const Cartridge& c) {
+    Blast b;
+    if (!c.explosive()) return b;
+    double k = std::cbrt(c.fillGrams);   // (blast scales with the cube root of the charge)
+    if (c.fill == "frag") { b.radius = 1.6 * k; b.damage = 45 * k; }
+    else if (c.fill == "heat") { b.radius = 0.45 * k; b.damage = 70 * k; b.pierce = 0.9; }
+    else { b.radius = 0.9 * k; b.damage = 60 * k; }
+    return b;
+}
 double spentCaseMass(const Cartridge& c) {
     const double brass = 0.0085, plastic = 0.00095;  // g per mm^3
     if (c.burnsAway()) return 0;
@@ -352,6 +437,7 @@ const std::vector<Cartridge>& cartridgePresets() {
     static std::vector<Cartridge> v = [] {
         auto shaped = [](Cartridge c, const char* nose, double tail = 0) { c.nose = nose; c.tailLen = tail; return c; };
         auto kinded = [](Cartridge c, const char* kind) { c.kind = kind; return c; };
+        auto heavy = [](Cartridge c, const char* fill, double grams) { c.fill = fill; c.fillGrams = grams; return c; };
         // 12 gauge, 2 3/4 inch: about 63.5 mm long once crimped, bore 18.5 mm
         auto shell = [](const char* n, unsigned col, double shotDia, int count, double vel, double slug = 0) {
             Cartridge c = mk(n, 63.5, 22.80, 1.50, 20.60, 20.60, 63.5, 20.60, 18.50, 63.5, 0, slug, vel, true);
@@ -374,6 +460,26 @@ const std::vector<Cartridge>& cartridgePresets() {
             kinded(shaped(mk("6mm caseless", 26.0, 9.50, 0.0, 9.50, 9.50, 26.0, 9.50, 6.00, 36.0, 10.0, 5.0, 880, false), "spitzer"), "caseless"),
             // (0.10.2) a paper cartridge for a breech-loader: a linen-paper tube of powder with the bullet tied in front
             kinded(shaped(mk(".52 paper", 38.0, 13.60, 0.0, 13.60, 13.60, 38.0, 13.60, 13.40, 60.0, 11.0, 30.8, 370, false), "round"), "paper"),
+            // (0.10.17) bigger weapons: cannon shells, a grenade, recoilless rounds and rockets (typical figures, rounded)
+            heavy(shaped(mk(".50 BMG", 99.0, 20.40, 2.00, 20.40, 18.80, 77.0, 14.20, 12.95, 138.0, 30.0, 42.0, 890, false), "spitzer", 6.0), "", 0),
+            heavy(shaped(mk("20x102mm HE", 102.0, 29.95, 2.00, 29.60, 27.30, 80.0, 21.80, 20.00, 168.0, 32.0, 100.0, 1030, false), "spitzer"), "he", 10),
+            heavy(shaped(mk("30mm cannon HE", 165.0, 42.0, 2.5, 41.5, 37.0, 128.0, 31.5, 30.0, 290.0, 60.0, 390.0, 1080, false), "spitzer"), "he", 49),
+            [&] { Cartridge c = heavy(shaped(mk("40mm grenade", 46.0, 43.0, 2.5, 41.5, 41.5, 46.0, 41.5, 40.0, 103.0, 24.0, 180.0, 76, true), "round"), "he", 32);
+                  c.armAt = 15; c.bodyColor = 0x7A8A3AFF; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("75mm field gun HE", 350.0, 101.0, 4.0, 90.0, 90.0, 350.0, 78.0, 75.0, 670.0, 120.0, 6200.0, 500, true), "spitzer"), "he", 650);
+                  c.bodyColor = 0x5D6340FF; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("37mm solid shot", 145.0, 50.0, 3.0, 46.0, 46.0, 145.0, 38.0, 37.0, 230.0, 40.0, 870.0, 880, true), "spitzer"), "", 0);
+                  c.tracer = true; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("84mm recoilless HE", 170.0, 92.0, 0.0, 90.0, 90.0, 170.0, 86.0, 84.0, 450.0, 110.0, 3100.0, 240, false), "round"), "he", 520);
+                  c.kind = "recoilless"; c.armAt = 20; c.bodyColor = 0x5D6340FF; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("57mm recoilless HEAT", 160.0, 64.0, 0.0, 62.0, 62.0, 160.0, 58.0, 57.0, 380.0, 90.0, 1250.0, 370, false), "spitzer"), "heat", 260);
+                  c.kind = "recoilless"; c.armAt = 15; c.bodyColor = 0x2E3A2EFF; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("66mm rocket HEAT", 480.0, 66.0, 0.0, 66.0, 66.0, 480.0, 66.0, 66.0, 650.0, 130.0, 1000.0, 145, false), "spitzer"), "heat", 300);
+                  c.kind = "rocket"; c.motorGrams = 110; c.motorBurn = 0.6; c.motorDelay = 0.05; c.fins = 6; c.armAt = 10; c.bodyColor = 0x4A5236FF; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("70mm rocket HE", 1060.0, 70.0, 0.0, 70.0, 70.0, 1060.0, 70.0, 70.0, 1400.0, 180.0, 10400.0, 45, false), "spitzer"), "he", 1050);
+                  c.kind = "rocket"; c.motorGrams = 2700; c.motorBurn = 1.1; c.motorIsp = 190; c.fins = 4; c.finSpan = 180; c.armAt = 100; c.bodyColor = 0x6B6E4AFF; return c; }(),
+            [&] { Cartridge c = heavy(shaped(mk("18mm hobby rocket", 70.0, 18.0, 0.0, 18.0, 18.0, 70.0, 18.0, 18.0, 150.0, 45.0, 40.0, 8, false), "spitzer"), "", 0);
+                  c.kind = "rocket"; c.motorGrams = 12; c.motorBurn = 1.2; c.motorIsp = 80; c.fins = 3; c.finSpan = 60; c.finChord = 40; c.bodyColor = 0xE04030FF; return c; }(),
         };
     }();
     return v;
@@ -527,7 +633,7 @@ void syncBarrels(Design& d) {
     ends(*bs[0], rear, muz);
     br.chamber = bs[0]->id; br.face = rear; br.hasFace = true; br.muzzle = muz; br.hasMuzzle = true;
     if (bs[0]->barrel.muzzle()) { br.breech = bs[0]->id; br.feedMode = "single"; br.physicalFeed = false; }
-    else if (br.breech == bs[0]->id) { br.breech.clear(); br.physicalFeed = true; }   // (made back into a breech-loading barrel)
+    else if (br.breech == bs[0]->id && !openBack(br)) { br.breech.clear(); br.physicalFeed = true; }   // (made back into a breech-loading barrel)
     br.cart = cartOf(*bs[0]); br.cartImpulse = true; applyCartridge(br);
     std::vector<ChamberDef> more;
     for (size_t k = 1; k < bs.size(); k++) {
@@ -580,7 +686,7 @@ BodyDef makeBarrelPart(V2 rear, V2 muzzle, const Cartridge& cartIn, int kind) {
     bool level = std::fabs(ang) < 3 || std::fabs(std::fabs(ang) - 180) < 3;
     if (level) { dy = 0; muzzle.y = rear.y; }
     b.layer = "ABC"; b.fixed = true; b.color = "#3f4654"; b.round = true; b.roundAxis = level ? 0 : 2;
-    b.barrel.on = true; b.barrel.cart = cartIn;
+    b.barrel.on = true; b.barrel.cart = cartIn; b.barrel.weighed = true;
     b.barrel.rifled = cartIn.kind != "shotshell";   // shot goes down a smooth bore; bullets, a rifled one
     if (kind == BK_RIFLED) b.barrel.rifled = true;
     if (kind == BK_SMOOTH) b.barrel.rifled = false;
@@ -709,7 +815,7 @@ void autoNameParts(Design& d) {
 void applyCartridge(BreechDef& b) {
     b.roundLen = b.cart.oal;
     b.roundDia = b.cart.headDia();
-    if (b.cartImpulse) b.impulse = std::round(b.cart.impulse() * 100) / 100;
+    if (b.cartImpulse) b.impulse = std::round(std::max(0.0, ventShot(b.cart, b.venturi).push) * 100) / 100;   // (a vent: what's left)
 }
 
 // ---------------------------------------------------------------- shapes
@@ -1569,6 +1675,7 @@ std::string designToJson(const Design& d, bool pretty) {
         if (b.bolt) jb["bolt"] = true;
         if (b.nameAuto) jb["nameAuto"] = true;
         if (b.acrossMin != 0 || b.acrossMax != 0) jb["across"] = {{"min", b.acrossMin}, {"max", b.acrossMax}, {"k", b.acrossK}};
+        if (b.swing.on) jb["swing"] = {{"at", {b.swing.at.x, b.swing.at.y}}, {"dir", b.swing.dir}, {"z", b.swing.z}, {"min", b.swing.min}, {"max", b.swing.max}, {"k", b.swing.k}};
         if (b.fcg) jb["fcg"] = true;
         if (b.glows) jb["glow"] = {{"color", b.glowColor}, {"light", b.glowLight}};
         if (b.heatSink) jb["heatSink"] = true;
@@ -1692,6 +1799,7 @@ std::string designToJson(const Design& d, bool pretty) {
         }
         if (b.barrel.on) {
             jb["barrel"] = {{"cartridge", cartToJson(b.barrel.cart)}, {"rifled", b.barrel.rifled}, {"twist", b.barrel.twist}, {"grooves", b.barrel.grooves}, {"muzzleEnd", b.barrel.muzzleEnd}};
+            if (b.barrel.weighed) jb["barrel"]["weighed"] = true;
             if (b.barrel.muzzle()) {   // (0.10.2) loaded from the muzzle
                 const BarrelDef& R = b.barrel;
                 jb["barrel"]["muzzle"] = {{"bore", R.bore}, {"powder", R.powder}, {"ball", R.ball}, {"shot", R.shot}, {"patch", R.patch}, {"paper", R.paper}};
@@ -1795,6 +1903,7 @@ std::string designToJson(const Design& d, bool pretty) {
         if (r.feedHelp != 1.0) jb["feedHelp"] = r.feedHelp;
         if (!r.nipple.empty()) jb["nipple"] = r.nipple;
         if (r.nippleSet) jb["nippleAt"] = v2j(r.nippleAt);
+        if (r.venturi > 0) jb["venturi"] = r.venturi;
         if (r.holdOpen) { jb["holdOpen"] = true; if (r.holdAt > 0) jb["holdAt"] = r.holdAt; if (r.holdReleaseMag) jb["holdReleaseMag"] = true; }
         if (!r.gas.empty()) {
             json g = json::array();
@@ -1970,6 +2079,14 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             b.acrossMin = std::min(0.0, opt<double>(ja, "min", 0.0)); b.acrossMax = std::max(0.0, opt<double>(ja, "max", 0.0));
             b.acrossK = std::max(0.0, opt<double>(ja, "k", 0.0));
         }
+        if (jb.contains("swing") && jb["swing"].is_object()) {
+            const auto& js = jb["swing"];
+            b.swing.on = true;
+            if (js.contains("at") && js["at"].is_array() && js["at"].size() == 2) b.swing.at = {js["at"][0].get<double>(), js["at"][1].get<double>()};
+            b.swing.dir = opt<double>(js, "dir", 0.0); b.swing.z = opt<double>(js, "z", 0.0);
+            b.swing.min = std::clamp(opt<double>(js, "min", 0.0), -180.0, 0.0); b.swing.max = std::clamp(opt<double>(js, "max", 90.0), 0.0, 180.0);
+            b.swing.k = std::max(0.0, opt<double>(js, "k", 0.0));
+        }
         b.fcg = opt<bool>(jb, "fcg", false);
         b.counter = opt<bool>(jb, "counter", false);
         b.heatSink = opt<bool>(jb, "heatSink", false);
@@ -2087,14 +2204,15 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
             b.barrel.twist = std::clamp(opt<double>(jr, "twist", 254.0), 50.0, 2000.0);
             b.barrel.grooves = std::clamp(opt<int>(jr, "grooves", 6), 2, 16);
             b.barrel.muzzleEnd = opt<int>(jr, "muzzleEnd", 1) < 0 ? -1 : 1;
+            b.barrel.weighed = opt<bool>(jr, "weighed", false);
             if (jr.contains("muzzle") && jr["muzzle"].is_object()) {
                 const auto& jm = jr["muzzle"];
                 b.barrel.kind = "muzzle";
-                b.barrel.bore = std::clamp(opt<double>(jm, "bore", 13.72), 2.0, 60.0);
-                b.barrel.powder = std::clamp(opt<double>(jm, "powder", 0.0), 0.0, 2000.0);
-                b.barrel.ball = std::clamp(opt<double>(jm, "ball", 0.0), 0.0, 60.0);
+                b.barrel.bore = std::clamp(opt<double>(jm, "bore", 13.72), 2.0, 250.0);
+                b.barrel.powder = std::clamp(opt<double>(jm, "powder", 0.0), 0.0, 200000.0);
+                b.barrel.ball = std::clamp(opt<double>(jm, "ball", 0.0), 0.0, 250.0);
                 b.barrel.shot = opt<std::string>(jm, "shot", "ball");
-                if (b.barrel.shot != "minie" && b.barrel.shot != "conical") b.barrel.shot = "ball";
+                if (b.barrel.shot != "minie" && b.barrel.shot != "conical" && b.barrel.shot != "iron" && b.barrel.shot != "shell") b.barrel.shot = "ball";
                 b.barrel.patch = opt<bool>(jm, "patch", true);
                 b.barrel.paper = opt<bool>(jm, "paper", false);
             }
@@ -2309,6 +2427,7 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         r.holdReleaseMag = opt<bool>(jb, "holdReleaseMag", false);
         r.feedHelp = std::clamp(opt<double>(jb, "feedHelp", 1.0), 0.0, 1.0);
         r.nipple = opt<std::string>(jb, "nipple", "");
+        r.venturi = std::max(0.0, opt<double>(jb, "venturi", 0.0));
         if (jb.contains("nippleAt") && jb["nippleAt"].is_array() && jb["nippleAt"].size() >= 2) { r.nippleAt = {jb["nippleAt"][0].get<double>(), jb["nippleAt"][1].get<double>()}; r.nippleSet = true; }
         if (jb.contains("gas") && jb["gas"].is_array())
             for (auto& jg : jb["gas"]) {
@@ -2719,7 +2838,32 @@ const std::vector<PresetInfo>& presetList() {
     return v;
 }
 
+// (tests and screenshots) a plain tube for a heavy round: a smooth barrel, a grip under it, the built-in trigger and
+// hammer, its back open as wide as the round (so it loads from behind and vents there)
+static Design plainLauncher(const std::string& round) {
+    Design d;
+    Cartridge c = cartridgePresets()[0];
+    for (auto& k : cartridgePresets()) if (k.name == round) c = k;
+    d.name = "Test launcher (" + c.name + ")";
+    double len = std::max(600.0, c.oal * 2.2);
+    BodyDef t = makeBarrelPart({0, 0}, {len, 0}, c, 1);
+    t.id = "tube"; t.name = "Tube"; t.fixed = true;
+    d.bodies.push_back(t);
+    double r = c.headDia() / 2 + 4;
+    BodyDef g; g.id = "grip"; g.name = "Grip"; g.fixed = true; g.thick = 30; g.material = "polymer";
+    double gx = len * 0.35;
+    g.pts = {{gx - 20, -r + 2}, {gx + 25, -r + 2}, {gx + 10, -r - 110}, {gx - 30, -r - 110}};
+    fixShape(g); d.bodies.push_back(g);
+    syncBarrels(d);
+    d.breech.breech = "tube"; d.breech.chamber = "tube";
+    d.breech.ignition = "button"; d.breech.hammer = "hammer"; d.breech.fireMode = "semi";
+    d.breech.venturi = c.headDia() + 0.5;
+    applyCartridge(d.breech);
+    return d;
+}
+
 Design loadPreset(const std::string& key) {
+    if (key.rfind("launcher:", 0) == 0) return plainLauncher(key.substr(9));
     if (key.rfind("energyfrom:", 0) == 0) return energyFromGun(loadPreset(key.substr(11)));   // (tests and screenshots) a gun made into an energy weapon
     if (key.rfind("energy", 0) == 0) {   // (tests and screenshots) the starting energy weapon, "energy:plasma" of a kind
         Design d = newEnergyWeapon();
@@ -2814,7 +2958,7 @@ bool needsTripod(const Design& d, double* kgOut, double* mmOut) {
     for (auto& b : d.bodies) {
         double a = 0;
         for (size_t i = 0; i < b.pts.size(); i++) { const V2& p = b.pts[i]; const V2& q = b.pts[(i + 1) % b.pts.size()]; a += p.x * q.y - q.x * p.y; }
-        kg += b.mass > 0 ? b.mass / 1000 : std::fabs(a / 2) * b.thick * densityOf(b);
+        (void)a; kg += roughMassKg(b);
         if (!b.magazine) for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
     }
     double mm = x1 > x0 ? x1 - x0 : 0;
@@ -2990,6 +3134,22 @@ const MaterialInfo& materialOf(const std::string& id) {
     return materials()[0];
 }
 double densityOf(const BodyDef& b) { return materialOf(b.material).density * 1e-6; }
+double boreVolume(const BodyDef& b) {
+    if (!b.barrel.on || !b.barrel.weighed || b.pts.size() < 3) return 0;
+    Cartridge c = barrelProfileCart(b.barrel);
+    double a = roundAxisAngle(b) * PI_ / 180, ux = std::cos(a), uy = std::sin(a), lo = 1e18, hi = -1e18;
+    for (auto& p : b.pts) { double s = p.x * ux + p.y * uy; lo = std::min(lo, s); hi = std::max(hi, s); }
+    double L = std::max(0.0, hi - lo), bore = b.barrel.muzzle() ? b.barrel.bore : c.bulletDia;
+    double ch = b.barrel.muzzle() ? 0 : std::min(L, c.caseLen), hd = std::max(bore, c.headDia());
+    return PI_ / 4 * (bore * bore * L + (hd * hd - bore * bore) * ch);
+}
+double roughMassKg(const BodyDef& b) {
+    if (b.mass > 0) return b.mass / 1000;
+    double a = 0;
+    for (size_t i = 0; i < b.pts.size(); i++) { const V2& p = b.pts[i]; const V2& q = b.pts[(i + 1) % b.pts.size()]; a += p.x * q.y - q.x * p.y; }
+    double v = std::fabs(a / 2) * b.thick * (b.round ? PI_ / 4 : 1.0);   // (a turned part fills a quarter-circle less of its box)
+    return std::max(v * 0.1, v - boreVolume(b)) * densityOf(b);
+}
 int wearKind(const std::string& m) {
     if (m == "" || m == "steel" || m == "iron" || m == "tungsten") return 0;
     if (m == "copper" || m == "brass" || m == "bronze" || m == "gunmetal" || m == "superconductor") return 1;

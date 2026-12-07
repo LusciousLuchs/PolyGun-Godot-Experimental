@@ -345,7 +345,34 @@ static bool convexLoop(const std::vector<V2>& p) {
 }
 std::vector<std::vector<V2>> hollowPieces(const BodyDef& b) {
     if (!hollowOn(b)) return {};
-    std::vector<V2> in = hollowInside(b);
+    return convexPieces(hollowInside(b));
+}
+// (0.10.17) a 3D part's cross-section: the loops that lie inside another loop an odd number of times are holes, not
+// solid. The holes go to the slab's cuts (in convex pieces, as the physics wants them); the rest stay its outlines.
+void splitHoles(std::vector<std::vector<V2>>& loops, std::vector<std::vector<V2>>& cav) {
+    if (loops.size() < 2) return;
+    auto inside = [](const std::vector<V2>& poly, V2 p) {
+        bool in = false;
+        for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
+            if (((poly[i].y > p.y) != (poly[j].y > p.y)) && p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) in = !in;
+        return in;
+    };
+    std::vector<std::vector<V2>> solid;
+    for (size_t i = 0; i < loops.size(); i++) {
+        if (loops[i].size() < 3) continue;
+        V2 m{0, 0};   // (a point just inside this loop's first edge, so a loop sharing corners with another still counts right)
+        for (auto& q : loops[i]) { m.x += q.x; m.y += q.y; }
+        m.x /= loops[i].size(); m.y /= loops[i].size();
+        V2 probe = loops[i][0];
+        probe = {probe.x + (m.x - probe.x) * 1e-3, probe.y + (m.y - probe.y) * 1e-3};
+        int depth = 0;
+        for (size_t j = 0; j < loops.size(); j++) if (j != i && loops[j].size() >= 3 && inside(loops[j], probe)) depth++;
+        if (depth % 2 == 0) solid.push_back(loops[i]);
+        else for (auto& piece : convexPieces(loops[i])) cav.push_back(piece);
+    }
+    if (!solid.empty()) loops = solid;
+}
+std::vector<std::vector<V2>> convexPieces(const std::vector<V2>& in) {
     if (in.size() < 3) return {};
     if (convexLoop(in)) return {in};
     // ear clipping into triangles, then neighbours merged while they stay convex (Hertel-Mehlhorn)
@@ -457,6 +484,7 @@ std::vector<Slice> slices(const BodyDef& b, int maxSlices) {
             double zm = (sl.z0 + sl.z1) / 2;
             sl.outlines = meshed ? meshSection(b.mesh, zm) : depthSection(b, zm);
             sl.cav = cutsAt(zm);
+            if (meshed) splitHoles(sl.outlines, sl.cav);   // (0.10.17) a hole through the mesh is a hole in the physics too
             if (sl.outlines.empty()) continue;
             // (0.8.57) the same shape as the slab before it (a straight-sided stretch, no cut changing): one slab, not
             // several identical ones: the physics checks every slab against every part it meets

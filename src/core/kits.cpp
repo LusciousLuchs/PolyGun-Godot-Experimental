@@ -39,6 +39,7 @@ void translateDesign(Design& d, double dx, double dy) {
     for (auto& b : d.bodies) {
         for (auto& p : b.pts) mv(p);
         for (auto& p : b.roundPath) mv(p);
+        if (b.swing.on) mv(b.swing.at);
         for (auto& p : b.depthRef) mv(p);
         for (auto& p : b.meshRef) mv(p);
         for (auto& p : b.markRef) mv(p);

@@ -35,11 +35,36 @@ struct Cartridge {
     double shotDia = 0;                 // shotshells: pellet size, mm. 0 = a slug (bulletMass)
     double headLen = 8;                 // shotshells: the height of the brass head, mm
     unsigned hullColor = 0xB0302AFF;    // shotshells: the hull's colour (RGBA)
+    // (0.10.17) Bigger weapons. Two more kinds:
+    //   recoilless  a case with a blow-out back: with a vent (BreechDef::venturi) behind it the gas goes out the back and
+    //               cancels the recoil; in a closed breech it's simply a big, hard-kicking round
+    //   rocket      the projectile carries its own motor: thrown out of the tube by `velocity` (a kick charge, or the
+    //               motor burning in the tube), then the motor pushes it on. Nothing is left behind to extract.
+    // A projectile can carry explosive (`fill`), set off by a fuze; any kind can (a cannon shell is an ordinary cased
+    // round with a fill). Defaults reproduce older cartridges: solid, no motor, no fins.
+    std::string fill;                   // "" solid, "he" high explosive, "frag" fragmentation (smaller blast, wider), "heat"
+                                        // shaped charge (small blast, goes through armour)
+    double fillGrams = 0;               // explosive, g (TNT)
+    std::string fuze = "impact";        // impact, time (goes off after fuzeTime even in the air)
+    double fuzeTime = 0;                // s; with an impact fuze, > 0 = it destroys itself then if it hasn't hit anything
+    double armAt = 0;                   // m: it doesn't go off closer than this (a dud that just thumps in)
+    double motorGrams = 0;              // rocket: propellant in the motor, g
+    double motorBurn = 0.5;             // rocket: s it burns
+    double motorDelay = 0;              // rocket: s after leaving the tube before it lights (0 = at once)
+    double motorIsp = 180;              // rocket: how hard its propellant pushes (seconds of specific impulse)
+    int fins = 0;                       // fins round the tail (3 or more keep it point first without spin)
+    double finSpan = 0, finChord = 0;   // fins: tip to tip across, mm (0: the body's width x 1.6), and their length along it
+    bool tracer = false;                // a burning base you can watch fly
+    unsigned bodyColor = 0;             // the projectile's paint (0: bare metal)
+    bool rocket() const { return kind == "rocket"; }
+    bool explosive() const { return !fill.empty() && fillGrams > 0; }
+    double finSpanMM() const { return finSpan > 0 ? finSpan : std::max(bulletDia, baseDia) * 1.6; }
+    double motorImpulse() const { return rocket() ? motorGrams / 1000.0 * motorIsp * 9.81 : 0; }   // N*s
     bool shot() const { return kind == "shotshell" && shotDia > 0; }
     double pelletMass() const { double r = shotDia / 20.0; return 4.18879 * r * r * r * 11.34; }  // g, a lead ball
     double payloadMass() const { return (shot() ? pelletMass() : bulletMass) * (projectiles < 1 ? 1 : projectiles); }  // g, all of it
     double headDia() const { return rimDia > baseDia ? rimDia : baseDia; }
-    bool burnsAway() const { return kind == "caseless" || kind == "paper" || kind == "muzzle"; }   // nothing left to extract
+    bool burnsAway() const { return kind == "caseless" || kind == "paper" || kind == "muzzle" || kind == "rocket"; }   // nothing left to extract
     bool capFired() const { return kind == "paper" || kind == "muzzle"; }                           // a percussion cap fires it
     double impulse() const { return payloadMass() / 1000.0 * velocity * 1.35; }  // N*s, payload plus a share for the gas
     double energy() const { return 0.5 * payloadMass() / 1000.0 * velocity * velocity; }  // J
@@ -122,6 +147,9 @@ struct BarrelDef {
     std::string shot = "ball";    // muzzle: ball (round), minie (hollow base, expands), conical (solid)
     bool patch = true;            // muzzle: a greased cloth patch round a round ball
     bool paper = false;           // muzzle: loaded from paper cartridges (powder and ball wrapped together: quicker)
+    // (0.10.17) its bore and chamber are taken out of its weight (a tube weighs what its walls do). New barrels; older
+    // blueprints kept their solid weight, so they behave as before. JSON `weighed` only when true.
+    bool weighed = false;
     bool muzzle() const { return on && kind == "muzzle"; }
 };
 struct P3d { double x, y, z; };
@@ -166,6 +194,8 @@ const std::vector<MaterialInfo>& materials();
 const MaterialInfo& materialOf(const std::string& id);   // unknown or "": steel
 struct BodyDef;
 double densityOf(const BodyDef& b);                      // kg per mm^3
+double boreVolume(const BodyDef& b);                     // (0.10.17) mm^3 of bore and chamber a weighed barrel loses (else 0)
+double roughMassKg(const BodyDef& b);                    // its weight from the drawing (typed mass, else outline x thickness, round ones as turned, less the bore)
 int wearKind(const std::string& material);   // how it wears: 0 rusts (steel, iron), 1 turns green (copper, brass, bronze), 2 dulls white
                                              // (aluminum, titanium...), 3 wood, 4 plastics and the rest, 5 glass
 double wearFriction(const BodyDef& b);       // how much more it grips for its rust and grime (1 = clean)
@@ -201,6 +231,19 @@ struct BodyDef {
     // slides across the gun (0.9.35): the whole welded piece can move sideways between these, in mm from where it's
     // drawn (both 0: it can't), with a spring pushing it back to where it's drawn (N/mm, 0: none)
     double acrossMin = 0, acrossMax = 0, acrossK = 0;
+    // swings out across the gun (0.10.17, Alpha 10): the whole welded piece turns about a hinge line lying in the side
+    // view (a swing-out crane, a side-folding stock, a flip-up cover), out of the side view toward you or away.
+    // Simplified, as the physics works in the side view: at home it's an ordinary part; swung out (past 1 degree) it is
+    // held where it was in the side view and stops colliding there, while its swing is stopped by any part its turned
+    // shape would run into (JSON swing only when on)
+    struct Swing {
+        bool on = false;
+        V2 at{0, 0};          // a point on the hinge line (design mm)
+        double dir = 0;       // the hinge line's direction in the side view (degrees, 0 = along the gun)
+        double z = 0;         // the hinge's depth (mm across the gun)
+        double min = 0, max = 90;   // how far it turns (degrees; + = the part's far-from-hinge side comes toward you)
+        double k = 0;         // spring back toward as drawn (N mm per degree; 0 = none)
+    } swing;
     bool nameAuto = false;               // (0.10.14) its name was given by the game from what it does ("Bolt (9x19mm)"), so it
                                          // follows along; typing a name clears it. "Part 7"-style names count as automatic too.
     bool bolt = false;                   // marked as a bolt (the panel's Bolt section): it closes the breech
@@ -467,9 +510,30 @@ struct BreechDef {
     std::string nipple;
     V2 nippleAt;
     bool nippleSet = false;
+    // (0.10.17) A vent behind the chamber (a recoilless gun's venturi, or a rocket tube left open at the back): mm across
+    // its narrowest point; 0 = a closed breech, as before. Only rounds whose gas can get out backwards use it
+    // (recoilless, rocket, caseless, paper); a brass case seals the breech whatever is behind it. JSON only when set.
+    double venturi = 0;
     bool fullAuto() const { return fireMode == "auto" || (autoFire && fireMode != "burst"); }
 };
 void applyCartridge(BreechDef& b);      // copy round size and impulse from the cartridge
+// (0.10.17) A shot with a vent behind it: what reaches the gun and the projectile.
+struct VentShot {
+    double push = 0;      // N*s the gun takes back (< 0: an over-sized vent pushes it forward)
+    double velK = 1;      // the projectile's speed against the round's own
+    double vented = 0;    // share of the propellant's gas that went out the back (0..1)
+    double blastJ = 0;    // the energy that went out the back with it (the back-blast)
+};
+VentShot ventShot(const Cartridge& c, double venturiMM);
+// the back is open wide enough for the round to go in that way (a rocket tube, a recoilless gun): loaded from behind any time
+inline bool openBack(const BreechDef& b) { return b.venturi > 0 && b.venturi + 0.5 >= b.cart.headDia(); }
+double propellantJ(const Cartridge& c);  // the propellant's energy, J (from the payload's energy and the kind of round)
+// (0.10.17) An explosion's reach: lethal radius (m) and damage at its centre, from the fill
+struct Blast { double radius = 0, damage = 0, pierce = 0; };   // pierce: share of armour it ignores
+Blast blastOf(const Cartridge& c);
+const char* fillNames();                 // "\0"-separated: Solid, High explosive, Fragmentation, Shaped charge
+const char* fillId(int i);
+int fillIndex(const std::string& id);
 // the selector's next position (wraps round); "" if it has none
 std::string nextSelector(const BreechDef& b);
 
@@ -872,6 +936,8 @@ void weldParts(Design& d, const std::string& a, const std::string& b);
 std::vector<std::string> addMechanism(Design& d, const std::string& kind, V2 at);
 struct MechProblem { std::string text; int part = -1, joint = -1; bool serious = false; };
 std::vector<MechProblem> mechanismProblems(const Design& d);
+// (0.10.17) the same from the running physics: the gun run untouched for a moment (liveproblems.cpp)
+std::vector<MechProblem> liveProblems(const Design& d, double seconds = 0.6);
 // Every part a joint holds (a pin: a, b and its further parts; "world" left out)
 std::vector<std::string> jointParts(const JointDef& j);
 // A part is gone: joints on it go, except a pin that still holds two or more parts, which just lets it go

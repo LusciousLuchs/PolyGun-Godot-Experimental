@@ -703,6 +703,10 @@ void testPanel() {
         ImGui::Dummy({0, 4 * CFG.uiScale});
         if (ImGui::Button("Put it back as drawn", {-1, 0})) restartTest();
         if (accentButton("Back to designing it", true, {-1, 0})) setMode(Mode::Build);
+        if (!A.design.attach.on) {   // (0.10.17) why it moves the way it does
+            ImGui::Dummy({0, 6 * CFG.uiScale});
+            liveCheckCard();
+        }
         ImGui::PopItemWidth(); ImGui::End(); return;
     }
     if (A.design.energy.on) {   // an energy weapon: its charge and battery, nothing of a real gun's

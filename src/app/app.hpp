@@ -175,10 +175,14 @@ struct App {
     char saveName[96] = "";              // the blueprint file it saves to; empty: named after the design
     V2 shapeStart{}; bool shaping = false;
     std::vector<int> selVs;              // selected vertices of the selected part
+    // (0.10.17, Alpha 10) more whole parts picked with the selected one (Shift-click, or a box in Part mode), by id: they
+    // move, copy, delete and take colour/material together; the selected part (sel) is the one the panel shows in full
+    std::vector<std::string> selMore;
     std::vector<V2> dragOrig;            // vertex positions when a vertex/edge drag started
     V2 dragMM{};                         // mouse position (mm) when it started
     bool boxing = false; Vector2 boxStart{};
     bool showCartDesigner = false;
+    bool showRound3D = false;          // (0.10.17) the round designer in 3D (edits editCart too)
     Cartridge editCart;
     std::vector<Cartridge> userCarts;
 };
@@ -211,6 +215,14 @@ float bodyDepth(const BodyDef& b);
 float bodyBias(int i);
 float bodyZ(int i);
 float bodyFront(int i);
+// (0.10.17) a part leaned out of the side view (tiltX/Y) is drawn turned about its middle: these take a point or way as
+// drawn (before the lean) to where it shows, and a ray back into the part's own drawing, so its corners and faces can be
+// picked and pushed where you see them
+bool leaned(int i);
+Vector3 leanW(int i, Vector3 w);
+Vector3 leanDir(int i, Vector3 v);
+Ray unleanRay(int i, Ray r);
+V2 mouseOnPart(int i);   // the mouse on the part's face toward you, in its own drawing (mm); mouseMM(bodyFront(i)) when not leaned
 std::string bname(const std::string& id);
 V2 curMM(const std::string& id, V2 p);
 float frontZ(const std::string& id);

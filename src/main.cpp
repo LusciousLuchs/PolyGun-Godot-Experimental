@@ -252,6 +252,10 @@ int main(int argc, char** argv) {
     bool direct = !menuArg && (!presetArg.empty() || !fittingArg.empty() || testArg || sideArg || fireArg || !demo.empty() || designerArg || !selectArg.empty() || relArg > 0 || pauseArg);
     if (direct) enterWorkshop(false);
     if (sideArg) sideView();
+    if (const char* pm = std::getenv("GUNSMITH_PICKMORE")) {   // (screenshots) more parts picked with --select's: ids, comma-separated
+        std::string s = pm; size_t a = 0;
+        while (a <= s.size()) { size_t b = s.find(',', a); if (b == std::string::npos) b = s.size(); if (b > a) A.selMore.push_back(s.substr(a, b - a)); a = b + 1; }
+    }
     if (!selectArg.empty()) { int i = A.design.bodyIndex(selectArg); if (i >= 0) { A.sel = {1, i, -1}; if (std::getenv("GUNSMITH_MARKBOLT")) A.design.bodies[i].bolt = true; if (std::getenv("GUNSMITH_ACROSSPART")) { A.design.bodies[i].acrossMin = -3; A.design.bodies[i].acrossMax = 6; A.design.bodies[i].acrossK = 0.4; } } }   // (screenshots) marked as a bolt
     if (const char* c = std::getenv("GUNSMITH_SELVS"); c && A.sel.kind == 1) {   // (screenshots) "v,v,...": pick these corners of the selected part
         A.selVs.clear(); A.selMode = 1; for (const char* q = c; q; q = std::strchr(q, ',')) { if (*q == ',') q++; A.selVs.push_back(std::atoi(q)); }
@@ -360,6 +364,11 @@ int main(int argc, char** argv) {
         (void)id; (void)w; (void)sd;
     }   // (screenshots, tests) an action kit dropped into the loaded gun
     if (designerArg) { A.editCart = A.design.breech.cart; A.showCartDesigner = true; }
+    if (const char* r3 = std::getenv("GUNSMITH_ROUND3D")) {   // (screenshots) the 3D round designer on a preset round ("1" = the gun's own)
+        A.editCart = A.design.breech.cart;
+        for (auto& c : cartridgePresets()) if (c.name == r3) A.editCart = c;
+        A.showRound3D = true;
+    }
     if (testArg || !demo.empty() || !fittingArg.empty()) setMode(Mode::Test);
     if (!fittingArg.empty()) { enterFitting(); if (fittingArg != "-") loadLoadout(fittingArg); }
     if (std::getenv("GUNSMITH_CLIPDEMO")) {   // (screenshots) stripper clips and a reload animation that strips one in over the action
@@ -458,6 +467,12 @@ int main(int argc, char** argv) {
         std::ifstream rin(rangeArg);
         if (rin) { std::stringstream ss; ss << rin.rdbuf(); designFromJson(ss.str(), rd); }
         glowSightsForShots(rd);
+        if (const char* rc = std::getenv("GUNSMITH_RANGECART")) {   // (tests) "round name[,vent mm]": the gun loaded with another round
+            std::string sp = rc, nm = sp.substr(0, sp.find(','));
+            for (auto& c : cartridgePresets()) if (c.name == nm) { rd.breech.cart = c; break; }
+            if (sp.find(',') != std::string::npos) rd.breech.venturi = std::atof(sp.c_str() + sp.find(',') + 1);
+            applyCartridge(rd.breech);
+        }
         gmap::Map rm = gmap::builtinRange();
         if (const char* mf = std::getenv("GUNSMITH_RANGEMAP")) {   // (screenshots) a map file instead of the practice range
             std::ifstream min(mf); std::stringstream ms; ms << min.rdbuf();
@@ -660,6 +675,7 @@ int main(int argc, char** argv) {
         }
         if (A.posing) drawPoseOverlay(); else { drawOverlay(); drawFitOverlay(); }
         if (A.mode == Mode::Test) DrawRectangleLinesEx({0, TOOLBAR_H, (float)A.vw, (float)A.vh}, 2, Color{238, 122, 32, 90});
+        round3dRender();   // (0.10.17) the round designer's 3D view, drawn before the panels
 
         rlImGuiBegin();
         editedAny = false;
@@ -668,7 +684,7 @@ int main(int argc, char** argv) {
         toolbar();
         toolRail();
         bottomDock();
-        if (A.mode == Mode::Test) testPanel(); else { buildPanel(); cartridgeDesigner(); refWindow(); sizeLabels(); }
+        if (A.mode == Mode::Test) testPanel(); else { buildPanel(); cartridgeDesigner(); round3dWindow(); refWindow(); sizeLabels(); }
         tutorialPanel();
         if (A.showTutorials) tutorialsWindow();
         else if (A.showPause || A.showSettings) pauseMenu();
@@ -697,6 +713,31 @@ int main(int argc, char** argv) {
                     A.S->hand = {true, &b, {0, 0}, {b.x0, b.y0 + 0.07}, true, b.zBuilt + std::atof(e) / 1000};
                     break;
                 }
+        }
+        if (const char* e = std::getenv("GUNSMITH_LIVECHECK"); e && *e && frame == 2) {   // (screenshots) these parts come loose (ids), then Wiggle
+            std::string ids = e;
+            for (size_t a = 0; a <= ids.size();) { size_t b = ids.find(',', a); if (b == std::string::npos) b = ids.size();
+                int i = A.design.bodyIndex(ids.substr(a, b - a)); if (i >= 0) A.design.bodies[i].fixed = false; a = b + 1; }
+            commit(); A.wiggle = true; setMode(Mode::Test);
+        }
+        if (const char* e = std::getenv("GUNSMITH_SWINGDEMO"); e && A.sel.kind == 1 && A.sel.idx >= 0) {   // (screenshots) "deg[,edge]": the selected part swung out
+            BodyDef& b = A.design.bodies[A.sel.idx];
+            if (frame == 2) {
+                if (std::getenv("GUNSMITH_SWINGWIGGLE")) A.wiggle = true;
+                double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+                for (auto& q : b.pts) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y); }
+                int edge = 0; double deg = 0; std::sscanf(e, "%lf,%d", &deg, &edge);
+                b.swing.on = true; b.swing.min = -180; b.swing.max = 180; b.fixed = false;
+                if (edge == 0) { b.swing.at = {(x0 + x1) / 2, y1}; b.swing.dir = 0; } else if (edge == 1) { b.swing.at = {(x0 + x1) / 2, y0}; b.swing.dir = 0; }
+                else if (edge == 2) { b.swing.at = {x1, (y0 + y1) / 2}; b.swing.dir = 90; } else { b.swing.at = {x0, (y0 + y1) / 2}; b.swing.dir = 90; }
+                b.swing.z = b.z + b.thick / 2;
+                commit(); if (A.mode == Mode::Test) restartTest();
+            }
+            if (frame >= 4 && A.S) for (auto& sb : A.S->bodies) if (sb.swDef && !sb.root) {
+                double deg = std::atof(e) * PI / 180;
+                if (!sb.swOut) { sb.swX = sb.x; sb.swY = sb.y; sb.swA = sb.a; }
+                sb.sw = deg; sb.swv = 0; sb.swOut = std::fabs(deg) > PI / 180;
+            }
         }
         if (const char* e = std::getenv("GUNSMITH_HOLDOPEN"); e && frame == 2) { A.design.breech.holdOpen = true; A.design.breech.holdAt = std::atof(e); commit(); }   // (screenshots)
         if (const char* e = std::getenv("GUNSMITH_ARMPOINT"); e && frame == 3) {   // (screenshots) pick a point: "kind,i,v" (2 = a track's path point)

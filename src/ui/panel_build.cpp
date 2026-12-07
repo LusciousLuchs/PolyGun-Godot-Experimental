@@ -836,6 +836,38 @@ static int holderOf(const Design& D, int me) {
         }
     return best;
 }
+// (0.10.17, Alpha 10) "why is it unstable" from the running physics: the gun run untouched for a moment and what
+// its parts did, in plain words (core liveProblems), with a button to each part or joint
+void liveCheckCard() {
+    static std::vector<MechProblem> found;
+    static size_t ranAt = (size_t)-1;   // the history length it was run at (the design changed since: run it again)
+    static bool ran = false;
+    bool stale = ran && ranAt != A.hist.size();
+    static bool autoRun = std::getenv("GUNSMITH_LIVECHECK") != nullptr;   // (screenshots) run it at once
+    if (autoRun) { autoRun = false; found = liveProblems(A.design); ranAt = A.hist.size(); ran = true; stale = false; }
+    if (ImGui::Button(ran && !stale ? ICON_FA_ROTATE "  Run it again" : ICON_FA_PLAY "  Run it and see what's unstable", {-1, 0})) {
+        found = liveProblems(A.design);
+        ranAt = A.hist.size(); ran = true; stale = false;
+    }
+    if (tipHover()) ImGui::SetTooltip("Runs the gun for a moment, untouched (nothing fired, nobody holding it), and tells you what its\n"
+                                      "parts actually did: what shakes and against what, what falls or drifts away, which pins and\n"
+                                      "tracks are pulled apart, and what's drawn inside something else.");
+    if (!ran) return;
+    if (stale) { ImGui::TextDisabled("The design has changed since: run it again."); return; }
+    if (found.empty()) { ImGui::TextColored(colGood(), ICON_FA_CHECK "  Everything stays put: nothing unstable."); return; }
+    int i = 0;
+    for (auto& pr : found) {
+        ImGui::PushID(9500 + i++);
+        ImGui::PushStyleColor(ImGuiCol_Text, pr.serious ? ImVec4(1.f, 0.45f, 0.35f, 1) : ImVec4(1.f, 0.72f, 0.3f, 1));
+        ImGui::TextWrapped("%s  %s", pr.serious ? ICON_FA_TRIANGLE_EXCLAMATION : ICON_FA_CIRCLE_INFO, pr.text.c_str());
+        ImGui::PopStyleColor();
+        bool go = false; Sel to{};
+        if (pr.joint >= 0 && pr.joint < (int)A.design.joints.size()) { if (ImGui::SmallButton("Pick that joint")) { go = true; to = {2, pr.joint, -1}; } }
+        else if (pr.part >= 0 && pr.part < (int)A.design.bodies.size()) { if (ImGui::SmallButton("Pick that part")) { go = true; to = {1, pr.part, -1}; } }
+        if (go) { if (A.mode != Mode::Build) setMode(Mode::Build); A.sel = to; A.selVs.clear(); }
+        ImGui::PopID();
+    }
+}
 static void motionSection(BodyDef& b) {
     auto& D = A.design;
     if (b.magazine) return;   // (a magazine moves in its well: the Magazine tab)
@@ -894,6 +926,7 @@ static void motionSection(BodyDef& b) {
         }
     }
     if (!any) ImGui::TextDisabled("Loose: nothing holds it yet (it will fall on the bench).");
+    if (ImGui::TreeNodeEx("Is it stable? (runs the physics)", ImGuiTreeNodeFlags_SpanAvailWidth)) { liveCheckCard(); ImGui::TreePop(); }
     // set it up in a click
     float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     int h = holderOf(D, me);
@@ -1008,6 +1041,50 @@ static void motionSection(BodyDef& b) {
             if (pNumU("Spring back", b.acrossK, 0.05, Q::SpringRate, 2, "A spring pushing it back to where it's drawn (0: it stays where it's put).")) b.acrossK = std::max(0.0, b.acrossK);
             if (piece.size() > 1) ImGui::TextDisabled("Everything welded to it slides with it.");
             if (b.rollOn) warn("A part that turns on the bore can't also slide across.");
+        }
+    }
+    // (0.10.17, Alpha 10) swinging out across the gun about a hinge: a swing-out crane, a side-folding stock, a cover
+    {
+        double x0b = 1e9, x1b = -1e9, y0b = 1e9, y1b = -1e9;
+        for (auto& q : b.pts) { x0b = std::min(x0b, q.x); x1b = std::max(x1b, q.x); y0b = std::min(y0b, q.y); y1b = std::max(y1b, q.y); }
+        auto hinge = [&](int edge, int side) {   // edge 0 bottom, 1 top, 2 front, 3 back; side 0 near, 1 middle, 2 far
+            auto& g = b.swing;
+            if (edge == 0) { g.at = {(x0b + x1b) / 2, y1b}; g.dir = 0; }
+            else if (edge == 1) { g.at = {(x0b + x1b) / 2, y0b}; g.dir = 0; }
+            else if (edge == 2) { g.at = {x1b, (y0b + y1b) / 2}; g.dir = 90; }
+            else { g.at = {x0b, (y0b + y1b) / 2}; g.dir = 90; }
+            g.z = b.z + (side == 0 ? b.thick / 2 : side == 2 ? -b.thick / 2 : 0);
+        };
+        if (tileButton(ICON_FA_DOOR_OPEN, "Swings out", w2, b.swing.on)) {
+            b.swing.on = !b.swing.on;
+            if (b.swing.on) { hinge(0, 0); b.swing.min = 0; b.swing.max = 90; b.swing.k = 0; unfix(); if (b.rollOn) b.rollOn = false; }
+            A.nextLabel = b.swing.on ? b.name + " swings out" : b.name + " stops swinging out";
+            commit();
+            return;
+        }
+        if (tipHover()) ImGui::SetTooltip("It turns out of the side view about a hinge (a swing-out crane, a side-folding stock, a flip-up cover).\n"
+                                          "It stops against any part its turned shape would run into. Swung out, it's held where it is and\n"
+                                          "parts pass it by (the physics works in the side view: a simplified treatment).\n"
+                                          "On the bench: drag it with Shift held, or turn the mouse wheel while dragging.");
+        if (b.swing.on) {
+            auto& g = b.swing;
+            int edge = std::fabs(g.dir) < 45 || std::fabs(std::fabs(g.dir) - 180) < 45 ? (g.at.y > (y0b + y1b) / 2 ? 0 : 1) : (g.at.x > (x0b + x1b) / 2 ? 2 : 3);
+            int side = g.z > b.z + 0.25 ? 0 : g.z < b.z - 0.25 ? 2 : 1;
+            const char* edges[] = {"Its bottom edge", "Its top edge", "Its front edge", "Its back edge"};
+            const char* sides[] = {"Near side", "Middle", "Far side"};
+            int e2 = edge, s2 = side;
+            prop("Hinge along", "The edge the hinge runs along. Moving or turning the part takes the hinge with it.");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::Combo("##swedge", &e2, edges, 4)) { hinge(e2, side); editedAny = true; }
+            prop("Hinge on the", "Which face of the part the hinge sits on (near: the side you see).");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::Combo("##swside", &s2, sides, 3)) { hinge(edge, s2); editedAny = true; }
+            double tw = g.max, aw = -g.min;
+            if (pNum("Toward you (degrees)", tw, 1, "%.0f", "How far it turns out toward the near side.")) { g.max = std::clamp(tw, 0.0, 180.0); editedAny = true; }
+            if (pNum("Away from you (degrees)", aw, 1, "%.0f", "How far it turns out toward the far side.")) { g.min = -std::clamp(aw, 0.0, 180.0); editedAny = true; }
+            if (pNum("Spring back (N mm per degree)", g.k, 0.1, "%.2f", "A spring turning it back to where it's drawn (0: it stays where it's put).")) { g.k = std::max(0.0, g.k); editedAny = true; }
+            if (piece.size() > 1) ImGui::TextDisabled("Everything welded to it swings with it.");
+            if (b.acrossMin != 0 || b.acrossMax != 0) warn("A part that swings out can't also slide across: the swing wins.");
         }
     }
     // (0.9.8, the owner's: rotating barrels, "parts on cam tracks that allow rotation") turning about the bore, by a
@@ -1453,6 +1530,69 @@ static bool mirrorSection(BodyDef& b) {
     return false;
 }
 
+// (0.10.17, Alpha 10) several whole parts picked: what can be done to them all at once
+static void pickedCard() {
+    auto& D = A.design;
+    std::vector<int> ps = pickedParts();
+    if (ps.size() < 2) return;
+    ImGui::PushFont(gFontBold, 16.0f); ImGui::Text("%d parts picked", (int)ps.size()); ImGui::PopFont();
+    muted("Drag any of them in the view to move them all. Shift-click a part to add it or take it out; a box on empty space picks every part inside.");
+    {
+        std::string names;
+        for (size_t k = 0; k < ps.size() && k < 8; k++) names += (k ? ", " : "") + D.bodies[ps[k]].name;
+        if (ps.size() > 8) names += ", ...";
+        ImGui::TextWrapped("%s", names.c_str());
+    }
+    BodyDef& first = D.bodies[ps[0]];
+    Color c = hexColor(first.color);
+    float col[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
+    prop("Colour", "Paints every picked part.");
+    if (ImGui::ColorEdit3("##mcol", col, ImGuiColorEditFlags_NoInputs)) { for (int k : ps) D.bodies[k].color = colorHex(col); editedAny = true; }
+    prop("Made of", "Every picked part made of this.");
+    const MaterialInfo& mt = materialOf(first.material);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##mmat", mt.name)) {
+        for (auto& m : materials()) {
+            if (m.space && !D.energy.on) continue;
+            if (ImGui::Selectable(m.name, &m == &mt)) { for (int k : ps) D.bodies[k].material = std::string(m.id) == "steel" ? "" : m.id; editedAny = true; }
+        }
+        ImGui::EndCombo();
+    }
+    int nf = 0; for (int k : ps) nf += D.bodies[k].fixed;
+    bool fx = nf == (int)ps.size();
+    if (ImGui::Checkbox(nf > 0 && !fx ? "Fixed (some are)" : "Fixed (part of the frame)", &fx)) { for (int k : ps) D.bodies[k].fixed = fx; editedAny = true; }
+    if (!D.layers.empty()) {
+        prop("Layer", "Moves every picked part (and what's welded to it) into this layer.");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##mlayer", "Move them to...")) {
+            std::vector<EdLayer> ls = D.layers;
+            if (std::none_of(ls.begin(), ls.end(), [](const EdLayer& l) { return l.id == 0; })) ls.insert(ls.begin(), EdLayer{});
+            for (auto& l : ls) if (ImGui::Selectable(l.name.c_str())) { for (int k : pickedPieces()) D.bodies[k].edLayer = l.id; editedAny = true; }
+            ImGui::EndCombo();
+        }
+    }
+    float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    if (ImGui::Button("Weld them together", {bw, 0})) {
+        for (size_t k = 1; k < ps.size(); k++) weldParts(D, D.bodies[ps[0]].id, D.bodies[ps[k]].id);
+        A.nextLabel = "Welded " + std::to_string(ps.size()) + " parts";
+        editedAny = true;
+    }
+    if (tipHover()) ImGui::SetTooltip("One solid piece: they move as one.");
+    ImGui::SameLine();
+    if (ImGui::Button("Unweld them", {bw, 0})) {
+        std::vector<std::string> ids; for (int k : ps) ids.push_back(D.bodies[k].id);
+        for (auto& id : ids) unweld(D, id);
+        editedAny = true;
+    }
+    if (ImGui::Button("Copy them", {bw, 0})) duplicateSel();
+    ImGui::SameLine();
+    if (accentButton("Delete them", false, {bw, 0})) deleteSel();
+    if (ImGui::Button("Just this one", {-1, 0})) A.selMore.clear();
+    if (tipHover()) ImGui::SetTooltip("Keep only %s picked.", first.name.c_str());
+    ImGui::Separator();
+    ImGui::Dummy({0, 4 * S()});
+    muted(("The settings below are " + first.name + "'s.").c_str());
+}
 static void inspectPart(BodyDef& b) {
     auto& D = A.design;
     const bool all = CFG.panelAll || A.tutLesson >= 0;   // every setting (tutorials point at them), else the everyday ones
@@ -2002,17 +2142,19 @@ static void inspectPart(BodyDef& b) {
             }
             ImGui::SameLine();
             ImGui::SetNextItemWidth(-1);
-            if (numFieldU("##mlboremm", R.bore, 0.05, Q::Length, 2)) { R.bore = std::clamp(R.bore, 2.0, 60.0); refitBarrel(b, before); editedAny = true; }
-            int sh = R.shot == "minie" ? 1 : R.shot == "conical" ? 2 : 0;
-            prop("Projectile", "Round ball: light, cheap, quick to load with a patch.\nMinie ball: a hollow-based conical bullet that goes down loose and flares into the rifling when it fires.\nConical: a solid bullet, heavier, pressed into the rifling.");
-            if (ImGui::Combo("##mlshot", &sh, "Round ball\0Minie ball\0Conical bullet\0")) { R.shot = sh == 1 ? "minie" : sh == 2 ? "conical" : "ball"; editedAny = true; }
+            if (numFieldU("##mlboremm", R.bore, 0.05, Q::Length, 2)) { R.bore = std::clamp(R.bore, 2.0, 250.0); refitBarrel(b, before); editedAny = true; }
+            int sh = R.shot == "minie" ? 1 : R.shot == "conical" ? 2 : R.shot == "iron" ? 3 : R.shot == "shell" ? 4 : 0;
+            prop("Projectile", "Round ball: light, cheap, quick to load with a patch.\nMinie ball: a hollow-based conical bullet that goes down loose and flares into the rifling when it fires.\nConical: a solid bullet, heavier, pressed into the rifling.\n"
+                               "Iron round shot: a cannon's cast-iron ball. It rolls down loose and never grips rifling; the charge is about a third of its weight.\n"
+                               "Explosive shell: a hollow iron ball full of powder, lit by its fuse as it fires: it bursts where it lands.");
+            if (ImGui::Combo("##mlshot", &sh, "Round ball\0Minie ball\0Conical bullet\0Iron round shot (cannon)\0Explosive shell (cannon)\0")) { R.shot = sh == 1 ? "minie" : sh == 2 ? "conical" : sh == 3 ? "iron" : sh == 4 ? "shell" : "ball"; editedAny = true; }
             if (R.shot == "ball") pCheck("Patched", R.patch, "A greased cloth patch round the ball: it takes the rifling and seals the bore. Without one a\nround ball rattles down a smooth bore (a musket) or has to be bigger than the bore to grip.");
             if (pCheck("Paper cartridges", R.paper, "Powder and ball wrapped together in paper: bite it open, pour, ram the ball and paper down. Quicker than a flask and a loose ball.")) editedAny = true;
             bool autoBall = R.ball <= 0;
             double bd = muzzle::ballDia(R);
             prop("Ball across", "The projectile's diameter. Soft lead: a little bigger than the bore still goes down (it rams harder),\nmost of a millimetre over won't start. Smaller rattles: gas blows past it and it goes wide.");
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
-            if (numFieldU("##mlball", bd, 0.02, Q::Length, 2)) { R.ball = std::clamp(bd, 1.0, 60.0); editedAny = true; }
+            if (numFieldU("##mlball", bd, 0.02, Q::Length, 2)) { R.ball = std::clamp(bd, 1.0, 250.0); editedAny = true; }
             ImGui::SameLine();
             if (ImGui::Checkbox("Usual", &autoBall)) { R.ball = autoBall ? 0 : bd; editedAny = true; }
             muzzle::Fit f = muzzle::fitOf(R);
@@ -2025,7 +2167,7 @@ static void inspectPart(BodyDef& b) {
             double gr = muzzle::grains(R, L);
             prop("Powder", "Grains of black powder a load. More is faster, but each grain gives less; three times the usual bursts the barrel.");
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
-            if (ImGui::DragScalar("##mlpowder", ImGuiDataType_Double, &gr, 0.5f, nullptr, nullptr, "%.0f gr")) { R.powder = std::clamp(gr, 1.0, 2000.0); editedAny = true; }
+            if (ImGui::DragScalar("##mlpowder", ImGuiDataType_Double, &gr, 0.5f, nullptr, nullptr, "%.0f gr")) { R.powder = std::clamp(gr, 1.0, 200000.0); editedAny = true; }
             ImGui::SameLine();
             if (ImGui::SmallButton(TextFormat("Usual (%.0f)", usual))) { R.powder = 0; editedAny = true; }
             double m = muzzle::ballMass(R), v = muzzle::velocity(R, gr, m, L) * f.loss;
@@ -2944,6 +3086,30 @@ static void firingTab() {
         tutAnchor("firing:cartridge");
         if (tipHover()) ImGui::SetTooltip("Open the cartridge designer");
         muted("%s at %s, %s", fmtQ(Q::BulletMass, br.cart.payloadMass()).c_str(), fmtQ(Q::Velocity, br.cart.velocity).c_str(), fmtQ(Q::Energy, br.cart.energy()).c_str());
+        if (ImGui::Button("Design it in 3D", {-1, 0})) { A.editCart = br.cart; A.showRound3D = true; }
+        if (tipHover()) ImGui::SetTooltip("The round designer: the round turned in 3D, cut away to show inside, with handles to drag.\nRockets, recoilless rounds, shells with explosive in them, fins and fuzes.");
+        {   // (0.10.17) a vent behind the chamber: a recoilless gun, a rocket tube open at the back
+            const Cartridge& c = br.cart;
+            bool vents = c.kind == "recoilless" || c.rocket() || c.kind == "caseless" || c.kind == "paper";
+            if (vents || br.venturi > 0) {
+                double bore = c.rocket() ? c.baseDia : c.bulletDia;
+                bool open = br.venturi > 0;
+                if (pCheck(c.rocket() ? "Open at the back" : "Vent behind the chamber", open,
+                           "A hole behind the round for the gas to escape: a recoilless gun's venturi, or a rocket tube left open.\n"
+                           "As wide as the bore cancels the recoil. Narrower, it kicks; wider, the shot is slower and the gun is pushed forward.\n"
+                           "Whatever's behind it gets the blast, and a wall close behind you throws it back at you.\n"
+                           "A brass case seals the breech: the vent does nothing for ordinary rounds.")) {
+                    br.venturi = open ? std::max(1.0, bore) : 0; editedAny = true;
+                }
+                if (br.venturi > 0) {
+                    if (pNumU("Vent across", br.venturi, 0.5, Q::Length, 1, "Its narrowest point.")) { br.venturi = std::max(0.5, br.venturi); editedAny = true; }
+                    VentShot v = ventShot(c, br.venturi);
+                    double full = ventShot(c, 0).push;
+                    muted("Recoil %s of %s shut; speed %.0f%%; back-blast %s", fmtQ(Q::Impulse, v.push).c_str(), fmtQ(Q::Impulse, full).c_str(), v.velK * 100, fmtQ(Q::Energy, v.blastJ).c_str());
+                }
+                if (br.cartImpulse) applyCartridge(br);
+            }
+        }
         pCheck("Recoil from it", br.cartImpulse, "Works the recoil impulse out from the bullet and powder gas.");
         if (br.cartImpulse) applyCartridge(br);
         else pNumU("Recoil impulse", br.impulse, 0.1, Q::Impulse);
@@ -4242,7 +4408,7 @@ void buildPanel() {
             if (A.tool == Tool::Scale) scaleToolPanel();
             if (A.tool == Tool::Mesh) meshToolPanel();
             if (A.tool == Tool::Measure || (A.measureKeep && A.measured)) measureToolPanel();
-            if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size()) inspectPart(D.bodies[A.sel.idx]);
+            if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size()) { pickedCard(); if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size()) inspectPart(D.bodies[A.sel.idx]); }
             else if (A.sel.kind == 2 && A.sel.idx < (int)D.joints.size()) inspectJoint(D.joints[A.sel.idx]);
             else {
                 ImGui::Dummy({0, 8 * S()});

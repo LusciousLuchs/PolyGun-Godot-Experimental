@@ -50,7 +50,8 @@ std::string caliberName(double mm) {
     if (h >= 100) std::snprintf(b, sizeof b, "%.2f", h / 100.0); else std::snprintf(b, sizeof b, ".%02d", h);
     return b;
 }
-const char* shotName(const std::string& s) { return s == "minie" ? "Minie ball" : s == "conical" ? "conical bullet" : "round ball"; }
+const char* shotName(const std::string& s) { return s == "minie" ? "Minie ball" : s == "conical" ? "conical bullet" : s == "iron" ? "iron round shot" : s == "shell" ? "explosive shell" : "round ball"; }
+static bool ironShot(const BarrelDef& b) { return b.shot == "iron" || b.shot == "shell"; }   // (0.10.17) a cannon's: cast iron, doesn't swage
 
 double plugLength(const BarrelDef& b) { return std::max(6.0, b.bore * 0.9); }
 bool boreEnds(const BodyDef& b, V2& face, V2& muz) {
@@ -70,22 +71,27 @@ double usualGrains(const BarrelDef& b, double L) {
     double cal = b.bore / 0.254;                                        // hundredths of an inch
     double k = 0.8 + 0.5 * std::clamp((L - 150) / 450, 0.0, 1.0);      // a pistol about 0.8 grain per hundredth, a long gun 1.3
     if (b.shot != "ball") k *= 0.85;                                    // heavy conicals take a lighter charge
+    if (ironShot(b)) return std::max(5.0, std::round(ballMass(b) / 3 / GRAIN));   // a cannon: about a third of the shot's weight
     return std::max(5.0, std::round(cal * k));
 }
 double grains(const BarrelDef& b, double L) { return b.powder > 0 ? b.powder : usualGrains(b, L); }
 static bool wrapped(const BarrelDef& b) { return b.shot == "ball" && (b.patch || b.paper); }   // a patch (or the cartridge's paper) round it
 double ballDia(const BarrelDef& b) {
     if (b.ball > 0) return b.ball;
+    if (ironShot(b)) return b.bore * 0.97;                                // a cannon's windage: the shot rolls down loose
     if (b.shot == "minie") return std::max(1.0, b.bore - 0.08);           // goes down loose; its hollow base flares into the grooves
     if (b.shot == "conical") return b.bore + 0.05;                        // soft lead: a touch over, pressed in by the muzzle
     if (wrapped(b)) return std::max(1.0, b.bore - 0.25);                  // the patch takes up the rest
     return b.rifled ? b.bore + 0.05 : std::max(1.0, b.bore - 0.4);        // bare: swaged into a rifle; a loose musket ball
 }
-static double shotLen(const BarrelDef& b, double d) { return b.shot == "minie" ? 2.2 * d : b.shot == "conical" ? 2.0 * d : d; }
+static double shotLen(const BarrelDef& b, double d) {
+    if (ironShot(b)) return d; return b.shot == "minie" ? 2.2 * d : b.shot == "conical" ? 2.0 * d : d; }
 double ballMass(const BarrelDef& b) {
     double d = ballDia(b) / 10, r = d / 2;   // cm
     if (b.shot == "minie") return PI * r * r * shotLen(b, d) * 0.52 * LEAD;     // the hollow base and the grooves
     if (b.shot == "conical") return PI * r * r * shotLen(b, d) * 0.62 * LEAD;   // the rounded nose
+    if (b.shot == "iron") return 4.0 / 3.0 * PI * r * r * r * 7.2;               // cast iron
+    if (b.shot == "shell") return 4.0 / 3.0 * PI * r * r * r * 7.2 * 0.62;      // hollow, with its powder inside
     return 4.0 / 3.0 * PI * r * r * r * LEAD;
 }
 Fit fitOf(const BarrelDef& b) {
@@ -93,19 +99,20 @@ Fit fitOf(const BarrelDef& b) {
     double d = ballDia(b), eff = d + (wrapped(b) ? 0.5 : 0);
     f.over = eff - b.bore;
     // soft lead gives: up to most of a millimetre over still goes (the grooves take some more), it just rams hard
-    double limit = b.rifled ? 0.95 : 0.75;
+    double limit = ironShot(b) ? 0.02 : b.rifled ? 0.95 : 0.75;   // (iron gives nothing: it fits or it doesn't)
     f.goes = f.over <= limit;
     f.rams = 1 + 2.5 * std::max(0.0, f.over);
     double w = std::max(0.0, -f.over), wl = b.shot == "minie" ? std::max(0.0, w - 0.6) : w;   // a Minie's skirt seals up to 0.6
+    if (ironShot(b)) wl = std::max(0.0, w - b.bore * 0.03) + 0.1 * std::min(w, b.bore * 0.03) / std::max(0.1, b.bore * 0.03);   // a wad and the usual windage: a little lost
     f.loss = std::max(0.35, 1 - 0.6 * wl);
-    if (!b.rifled) f.grips = false;
+    if (!b.rifled || ironShot(b)) f.grips = false;
     else if (b.shot == "minie") f.grips = w <= 0.6;
     else if (b.shot == "conical") f.grips = f.over >= -0.1;
     else f.grips = wrapped(b) ? f.over >= -0.1 : f.over >= 0;
     if (f.grips) f.spread = 0.0012;
-    else if (b.shot == "ball") f.spread = 0.006;   // a round ball from a smooth bore (or one the rifling doesn't take): a musket's
+    else if (b.shot == "ball" || ironShot(b)) f.spread = 0.006;   // a round ball from a smooth bore (or one the rifling doesn't take): a musket's
     else f.spread = 0.02;                          // a long bullet not spun: it tumbles
-    f.spread += 0.01 * w;
+    f.spread += 0.01 * (ironShot(b) ? std::max(0.0, w - b.bore * 0.03) : w);   // (a cannon's usual windage isn't sloppiness)
     char buf[200];
     if (!f.goes) std::snprintf(buf, sizeof buf, "%.2f mm too big for the bore: it won't start down it.", f.over);
     else if (f.over > 0.5) std::snprintf(buf, sizeof buf, "Very tight (%.2f mm over): soft lead, so it goes, but it takes a lot of ramming.", f.over);
@@ -134,8 +141,11 @@ Cartridge loadOf(const BodyDef& bar) {
     c.rimDia = c.baseDia = c.shoulderDia = c.neckDia = b.bore; c.rimThick = 0; c.rimmed = false; c.shoulderAt = c.caseLen;
     c.bulletDia = d;
     c.oal = c.caseLen + shotLen(b, d);
-    c.nose = b.shot == "ball" ? "ball" : "round";
-    c.noseLen = b.shot == "ball" ? d : 0.7 * d;
+    c.nose = b.shot == "ball" || ironShot(b) ? "ball" : "round";
+    c.noseLen = b.shot == "ball" || ironShot(b) ? d : 0.7 * d;
+    if (b.shot == "shell") {   // its powder burst, lit by a fuse as it fires (it goes off when it lands, or in the air if it flies long)
+        c.fill = "he"; c.fillGrams = ballMass(b) * 0.05 * 0.5; c.fuzeTime = 4; c.bodyColor = 0x2A2A2CFF;
+    } else if (b.shot == "iron") c.bodyColor = 0x34343AFF;
     c.bulletMass = ballMass(b);
     c.velocity = velocity(b, gr, c.bulletMass, L) * fitOf(b).loss;
     c.projectiles = 1;

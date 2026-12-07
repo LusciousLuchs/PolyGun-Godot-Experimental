@@ -50,7 +50,11 @@ using gmap::V3;
 double segSeg(V3 p1, V3 q1, V3 p2, V3 q2, double* tOut);   // the closest two segments come (below)
 
 namespace {
-struct Bullet { V3 p, v; double k = 0, travelled = 0, life = 0; double mass = 0.008; int npc = -1; double dmg = 0; double dia = 0.009; int ek = 0; Color col{}; };   // ek: an energy shot (1 plasma, 2 bolt), no drop, glowing in col   // dia: the bullet's, m (how far it gets through wood)   // dmg: an NPC gun's set damage to you (0: by energy)   // npc: fired by that NPC (-1: by you)
+struct Bullet { V3 p, v; double k = 0, travelled = 0, life = 0; double mass = 0.008; int npc = -1; double dmg = 0; double dia = 0.009; int ek = 0; Color col{};
+    // (0.10.17) bigger projectiles: a rocket's motor, an explosive fill and its fuze, a tracer, what it looks like in the air
+    double thrust = 0, burn = 0, delay = 0, mdot = 0;   // N, s left burning, s before it lights, kg/s
+    Blast blast; double fuzeT = 0, arm = 0;             // goes off on a hit past `arm` m, or at fuzeT s in the air (0: never)
+    bool tracer = false; double len = 0; Color body{}; float puffT = 0; };   // ek: an energy shot (1 plasma, 2 bolt), no drop, glowing in col   // dia: the bullet's, m (how far it gets through wood)   // dmg: an NPC gun's set damage to you (0: by energy)   // npc: fired by that NPC (-1: by you)
 struct Impact { V3 p, n; bool steel = false; double r = 0.005; int tgt = -1; };   // tgt: a hole in a moving target (p is then from its middle)
 struct Target { V3 c, n; double size = 0.6; V3 base; double travel = 0, speed = 0, phase = 0; };   // travel > 0: it slides side to side
 
@@ -107,6 +111,11 @@ struct Range {
     std::vector<Bullet> bullets;
     bool beamOn = false; V3 beamA, beamB; bool beamHit = false; float beamScorch = 0;   // an energy weapon's beam this frame
     std::vector<Impact> impacts;
+    // (0.10.17) explosions and smoke: a blast's fireball, puffs of smoke and dust (rocket trails, back-blast, blasts)
+    struct Boom { V3 p; float t = 0, r = 1; };
+    struct Puff { V3 p, v; float t = 0, life = 1, size = 0.2f; Color c{}; };
+    std::vector<Boom> booms;
+    std::vector<Puff> puffs;
     std::vector<Target> targets;
     int shots = 0;
     bool stripWhenOpen = false;          // R with stripper clips on a shut action: the clip goes in as soon as it's open
@@ -330,6 +339,117 @@ static void getOnTripod(int i) {   // the gun on its head, you down behind it at
 }
 V3 gunToMap(V2 mm, float zDraw) { return vr(Vector3Transform(W3(mm, zDraw), R.G)); }
 
+// ---------------------------------------------------------------- (0.10.17) explosions, back-blast, smoke
+static void puff(V3 p, V3 v, float life, float size, Color c) {
+    if (R.puffs.size() > 1500) R.puffs.erase(R.puffs.begin(), R.puffs.begin() + 300);
+    R.puffs.push_back({p, v, 0, life, size, c});
+}
+// how much of a blast reaches a point: a wall or a shut door between them takes most of it
+static double blastReach(V3 from, V3 to) {
+    V3 d = to - from;
+    double L = gmap::len(d);
+    if (L < 0.05) return 1;
+    d = d * (1 / L);
+    gmap::Hit h = gmap::rayMap(R.map, from, d, L - 0.05, true);
+    double dt = doors::ray(R.map, from, d, L - 0.05);
+    return h.brush >= 0 || dt >= 0 ? 0.25 : 1.0;
+}
+void explodeAt(V3 at, V3 n, const Blast& bl) {
+    if (bl.radius <= 0) return;
+    V3 c0 = at + n * 0.1;   // (just off the surface it hit)
+    for (auto& act : R.actors) {
+        if (act.dead) continue;
+        V3 c = act.body.feet + V3{0, npcai::height(act) / 2, 0};
+        double d = gmap::len(c - c0);
+        if (d >= bl.radius) continue;
+        double dmg = bl.damage * std::pow(1 - d / bl.radius, 1.3) * blastReach(c0, c);
+        if (npcai::hurt(act, dmg, c - c0)) { R.feed = "Killed the " + act.def.name + " (blast)"; R.feedT = 3; }
+    }
+    if (!R.dead) {
+        V3 me = R.pl.feet + V3{0, R.pl.eye * 0.6, 0};
+        double d = gmap::len(me - c0);
+        if (d < bl.radius) {
+            double dmg = bl.damage * std::pow(1 - d / bl.radius, 1.3) * blastReach(c0, me);
+            R.health -= armor::absorb(R.armor, dmg); R.hurtT = 0.6;
+        }
+        double shake = std::min(1.0, bl.radius * 2 / std::max(1.0, d));   // felt further off than it hurts
+        R.kickYaw += rnd((float)(0.03 * shake)); R.kickVel += 0.4 * shake;
+    }
+    for (auto& p : R.props) {   // and it throws things about
+        V3 c = p.e.pos + (p.lo + p.hi) * 0.5, o = c - c0;
+        double d = gmap::len(o);
+        if (d > bl.radius * 1.5 || d < 1e-3) continue;
+        double dv = bl.damage * 0.04 * (1 - d / (bl.radius * 1.5)) / std::sqrt(std::max(0.2, p.mass));
+        p.v = p.v + gmap::norm(o + V3{0, 0.5, 0}) * dv; p.rest = false;
+    }
+    R.booms.push_back({c0, 0, (float)bl.radius});
+    for (int i = 0; i < 10; i++) {   // the smoke left hanging
+        V3 dv{rnd(1.f), 0.6 + std::fabs(rnd(1.f)), rnd(1.f)};
+        puff(c0 + dv * (bl.radius * 0.1), dv * (0.6 + bl.radius * 0.25), 3.5f + rnd(1.f), (float)(0.25 + bl.radius * 0.08), Color{70, 66, 60, 255});
+    }
+    R.impacts.push_back({at, n, false, std::clamp(bl.radius * 0.12, 0.05, 1.2)});   // a scorch mark
+    A.flash = std::max(A.flash, 0.1f);
+    double d = gmap::len(at - R.pl.feet);
+    playShotMix(shotMix(4000 + bl.damage * 40, 300, 60), (float)std::clamp(8.0 / (d + 6), 0.1, 1.0));
+    npcai::hear(R.actors, at, 80);
+}
+// a bullet that's stopped: an explosive one goes off (if it had flown far enough to arm)
+static void bulletEnds(Bullet& b, V3 at, V3 n) {
+    b.life = -1;
+    if (b.blast.radius <= 0) return;
+    if (b.travelled < b.arm) { if (b.npc < 0) { R.lastHit = "A dud: it hadn't flown far enough to arm"; R.lastHitT = 2.5; } return; }
+    explodeAt(at, n, b.blast);
+}
+// the gas out the back of a recoilless gun or a rocket tube: it hurts whoever's behind, and you if a wall is too close
+static void backBlast(V3 back, V3 dir, double J) {
+    double L = 2 + 3 * std::cbrt(J / 1000);   // how far behind it's dangerous, m
+    V3 rear = dir * -1.0;
+    for (auto& act : R.actors) {
+        if (act.dead) continue;
+        V3 c = act.body.feet + V3{0, npcai::height(act) / 2, 0}, o = c - back;
+        double d = gmap::len(o);
+        if (d > L || d < 0.05 || gmap::dot(o * (1 / d), rear) < 0.85) continue;
+        double dmg = 160 * (1 - d / L) * blastReach(back, c);
+        if (npcai::hurt(act, dmg, o)) { R.feed = "Killed the " + act.def.name + " (back-blast)"; R.feedT = 3; }
+    }
+    gmap::Hit h = gmap::rayMap(R.map, back, rear, 2.0, true);
+    if (h.brush >= 0 && !R.dead) {   // it bounces off a wall right behind you
+        double hurt = std::min(60.0, 25 * (1 - h.t / 2.0) * std::sqrt(J / 20000));
+        if (hurt > 0.5) {
+            R.health -= armor::absorb(R.armor, hurt); R.hurtT = 0.5;
+            R.lastHit = "The back-blast bounced off the wall behind you"; R.lastHitT = 3;
+        }
+    }
+    int n = std::clamp((int)(4 + L), 4, 24);
+    for (int i = 0; i < n; i++) {
+        V3 v = rear * (4 + L * 0.8 * std::fabs(rnd(1.f))) + V3{rnd(1.5f), rnd(0.8f) + 0.4, rnd(1.5f)};
+        puff(back, v, 2.0f + rnd(0.6f), 0.18f + (float)L * 0.012f, Color{150, 140, 120, 255});
+    }
+}
+static void stepBooms(double dt) {
+    for (auto& b : R.booms) b.t += (float)dt;
+    R.booms.erase(std::remove_if(R.booms.begin(), R.booms.end(), [](const Range::Boom& b) { return b.t > 0.6f; }), R.booms.end());
+    for (auto& p : R.puffs) { p.t += (float)dt; p.p = p.p + p.v * dt; p.v = p.v * std::exp(-dt * 1.6) + V3{0, 0.25 * dt, 0}; }
+    R.puffs.erase(std::remove_if(R.puffs.begin(), R.puffs.end(), [](const Range::Puff& p) { return p.t > p.life; }), R.puffs.end());
+}
+static void drawBooms() {
+    if (R.puffs.empty() && R.booms.empty()) return;
+    rlDisableDepthMask();
+    for (auto& p : R.puffs) {   // smoke and dust: grey balls, growing as they fade
+        float u = p.t / p.life, a = (1 - u) * (1 - u) * 0.55f;
+        DrawSphereEx(rv(p.p), p.size * (1 + 2.5f * u), 5, 7, Color{p.c.r, p.c.g, p.c.b, (unsigned char)(255 * a)});
+    }
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (auto& b : R.booms) {   // the fireball: quick, bright, gone
+        float u = b.t / 0.6f, r = b.r * 0.35f * std::sqrt(std::min(1.f, b.t / 0.12f));
+        unsigned char a = (unsigned char)(255 * (1 - u) * (1 - u));
+        DrawSphereEx(rv(b.p), r, 8, 10, Color{255, (unsigned char)(200 - 120 * u), (unsigned char)(90 - 80 * u), a});
+        DrawSphereEx(rv(b.p), r * 0.55f, 6, 8, Color{255, 250, 220, a});
+    }
+    EndBlendMode();
+    rlEnableDepthMask();
+}
+
 void fireBullets(int chamber) {
     const auto& br = A.design.breech;
     const std::string& chb = chamber == 0 ? br.chamber : br.more[chamber - 1].chamber;
@@ -345,10 +465,15 @@ void fireBullets(int chamber) {
     int n = std::max(1, cart.projectiles);
     double mass = (cart.shot() ? cart.pelletMass() : cart.bulletMass) / 1000.0;
     double dia = (cart.shot() ? cart.shotDia : cart.bulletDia) / 1000.0;
-    double cd = cart.shot() ? 0.47 : 0.30;
+    double cd = cart.shot() ? 0.47 : cart.explosive() || cart.rocket() ? 0.36 : 0.30;
+    // (0.10.17) fins: they keep it point first without spin, and drag it a little more
+    double bodyDia = cart.rocket() ? cart.baseDia : cart.bulletDia;
+    bool finned = cart.fins >= 3 && cart.finSpanMM() >= 1.15 * bodyDia;
+    if (cart.fins > 0) cd += 0.12 * std::clamp(cart.finSpanMM() / std::max(1.0, bodyDia) - 1, 0.0, 2.0);
+    VentShot vs = ventShot(cart, br.venturi);
     double k = 0.5 * 1.2 * cd * 3.14159 * dia * dia / 4 / std::max(1e-4, mass);
     float spread = n > 1 ? 0.025f : 0.0008f;   // pellets open into a pattern; a bullet goes nearly where it's pointed
-    double velK = 1, v0 = cart.velocity;
+    double velK = vs.velK, v0 = cart.velocity;
     bool ml = false;   // (0.10.2) a muzzle load: whatever was down the bore (no ball, two balls, a double charge)
     if (A.S) {
         double mv, mg; int nb;
@@ -364,7 +489,9 @@ void fireBullets(int chamber) {
         if (A.S->barrelRuined) { spread += 0.05f; velK = 0.7; }
     }
     // the barrel's rifling: a bullet spun too slowly (or not at all) tumbles, goes wide and slows; shot spreads more if spun
-    if (ci >= 0 && A.design.bodies[ci].barrel.on && !ml) {   // (a muzzle load's fit already gave its spread)
+    if (finned) { if (cart.rocket()) spread += 0.003f; }   // (a rocket's motor never pushes quite straight)
+    else if (cart.rocket() && !(ci >= 0 && A.design.bodies[ci].barrel.on && A.design.bodies[ci].barrel.rifled)) { spread += 0.06f; k *= 3; }   // nothing keeps it straight
+    if (!finned && ci >= 0 && A.design.bodies[ci].barrel.on && !ml) {   // (a muzzle load's fit already gave its spread)
         const BarrelDef& bd = A.design.bodies[ci].barrel;
         if (cart.shot()) { if (bd.rifled) spread *= 1.6f; }
         else if (!(cart.kind == "shotshell" && !bd.rifled)) {
@@ -385,16 +512,30 @@ void fireBullets(int chamber) {
     }
     for (int i = 0; i < n; i++) {
         V3 d = gmap::norm(dir + side * rnd(spread) + upv * rnd(spread));
-        R.bullets.push_back({m, d * (v0 * velK), k, 0, 0, mass, -1, 0, dia});
+        Bullet b{m, d * (v0 * velK), k, 0, 0, mass, -1, 0, dia};
+        if (cart.rocket() && cart.motorGrams > 0) {
+            b.burn = cart.motorBurn; b.delay = cart.motorDelay;
+            b.thrust = cart.motorImpulse() / std::max(0.01, cart.motorBurn);
+            b.mdot = cart.motorGrams / 1000 / std::max(0.01, cart.motorBurn);
+        }
+        if (cart.explosive()) { b.blast = blastOf(cart); b.arm = cart.armAt; b.fuzeT = cart.fuzeTime; }
+        b.tracer = cart.tracer;
+        if (bodyDia >= 15 || cart.explosive() || cart.rocket()) {   // big enough to see in the air
+            b.len = (cart.rocket() ? cart.oal : bulletLength(cart)) / 1000;
+            b.body = cart.bodyColor ? GetColor(cart.bodyColor) : cart.explosive() ? Color{88, 94, 62, 255} : Color{150, 110, 70, 255};
+        }
+        R.bullets.push_back(b);
         if (std::getenv("GUNSMITH_RANGEDBG")) std::printf("bullet from %.2f %.2f %.2f dir %.3f %.3f %.3f v %.0f\n", m.x, m.y, m.z, d.x, d.y, d.z, cart.velocity);
     }
-    // recoil: the cartridge's push against the gun's weight, felt less in the shoulder than in one hand
-    double v = cart.impulse() * (A.S ? A.S->shotPower : 1.0) / std::max(0.3, R.mass);
+    // recoil: the cartridge's push against the gun's weight, felt less in the shoulder than in one hand (what a vent behind
+    // the chamber leaves of it: a recoilless gun hardly moves, and an over-sized vent even pushes it forward)
+    double v = vs.push * (A.S ? A.S->shotPower : 1.0) / std::max(0.3, R.mass);
+    if (vs.vented > 0.02 && vs.blastJ > 0) backBlast(back, dir, vs.blastJ);
     double feel = (R.twoHands ? 0.9 : 1.7) * (R.rested ? 0.6 : 1.0) * (R.deployed ? 0.15 : 1.0)   // (rested on a bipod: the ground takes some)
                 * (R.pl.stance == gmap::Stance::Prone ? 0.7 : R.pl.stance == gmap::Stance::Crouch ? 0.85 : 1.0);   // (down low: steadier)
     R.kickVel += v * feel * 0.045 * R.recoilK * R.riseK;   // (a brake: less kick; a compensator: less climb)
     R.kickYaw += rnd((float)(v * feel * 0.006 * R.recoilK));
-    R.kickBack = std::min(0.08, R.kickBack + v * 0.006 * R.recoilK);
+    R.kickBack = std::clamp(R.kickBack + v * 0.006 * R.recoilK, -0.03, 0.08);
     R.shots++;
     if (gDemo.on) gDemo.shots++;
 }
@@ -749,6 +890,23 @@ void stepBullets(double dt) {
         for (int s = 0; s < sub && b.life >= 0; s++) {
             double sp = gmap::len(b.v);
             V3 acc = b.ek && b.ek != 3 ? V3{0, 0, 0} : V3{0, -9.81, 0} - b.v * (b.k * sp);   // (energy shots fly straight; a railgun's slug doesn't)
+            if (b.thrust > 0 && b.burn > 0) {   // (0.10.17) a rocket's motor: once it's lit, it pushes along its way, lighter as it burns
+                if (b.delay > 0) b.delay -= h;
+                else {
+                    acc = acc + b.v * (b.thrust / std::max(1e-3, b.mass) / std::max(1.0, sp));
+                    double m0 = b.mass;
+                    b.mass = std::max(m0 * 0.2, m0 - b.mdot * h);
+                    b.k *= m0 / b.mass;   // (the same drag on less mass)
+                    b.burn -= h;
+                    b.puffT -= (float)h;
+                    if (b.puffT <= 0) { b.puffT = 0.02f; puff(b.p, b.v * -0.05 + V3{rnd(0.3f), rnd(0.3f) + 0.2, rnd(0.3f)}, 2.2f + rnd(0.5f), 0.07f + (float)b.dia * 1.2f, Color{200, 196, 188, 255}); }
+                }
+            }
+            if (b.fuzeT > 0 && b.life >= b.fuzeT) {   // a time fuze (or its self-destruct): it goes off where it is
+                if (b.travelled >= b.arm) explodeAt(b.p, gmap::norm(b.v * -1.0), b.blast);
+                b.life = -1;
+                break;
+            }
             V3 nv = b.v + acc * h;
             V3 step = (b.v + nv) * (0.5 * h);
             double L = gmap::len(step);
@@ -779,7 +937,8 @@ void stepBullets(double dt) {
                         R.lastHitT = 2;
                         if (killed) { R.feed = "Killed the " + act.def.name; R.feedT = 3; }
                         R.impacts.push_back({b.p + step * bestS, gmap::norm(-step), false, 0.006});
-                        b.life = -1;
+                        b.travelled += L * bestS;
+                        bulletEnds(b, b.p + step * bestS, gmap::norm(-step));
                         break;
                     }
                 }
@@ -794,7 +953,8 @@ void stepBullets(double dt) {
                         double v2 = gmap::len(b.v);
                         double dmg = b.dmg > 0 ? b.dmg : 0.5 * b.mass * v2 * v2 / 60;   // (an NPC's gun hurts you less than its bullet's energy would say: a game, not a simulation)
                         R.health -= armor::absorb(R.armor, dmg); R.hurtT = 0.35;
-                        b.life = -1;
+                        b.travelled += L * sAlong;
+                        bulletEnds(b, b.p + step * sAlong, gmap::norm(-step));
                         break;
                     }
                 }
@@ -812,7 +972,8 @@ void stepBullets(double dt) {
                         double thick = pen::DOOR_THICK / std::max(0.05, std::fabs(gmap::dot(n, dir)));
                         if ((!b.ek || b.ek == 3) && throughWood(b, b.p + dir * doorT, dir, thick)) continue;
                     } else { R.lastHit = "Ding! (a steel door)"; R.lastHitT = 1.2; }
-                    b.life = -1;
+                    b.travelled += doorT;
+                    bulletEnds(b, b.p + dir * doorT, dir * -1.0);
                     break;
                 }
                 if (hit.brush >= 0) {
@@ -850,18 +1011,19 @@ void stepBullets(double dt) {
                     if (pen::woodLike(mn) && (!b.ek || b.ek == 3)) {   // wood: through it if it's thin enough, out the other side slower
                         V3 dir = step * (1 / L);
                         double thick = pen::brushExit(R.map.brushes[hit.brush], at, dir);
-                        if (throughWood(b, at, dir, thick)) {
+                        if (b.blast.radius <= 0 && throughWood(b, at, dir, thick)) {   // (an explosive one goes off on it)
                             R.impacts.push_back({at + dir * thick, dir, false, 0.005});   // (the hole it leaves coming out)
                             b.travelled += hit.t;
                             continue;
                         }
                     }
-                    b.life = -1;
+                    b.travelled += hit.t;
+                    bulletEnds(b, at, hit.n);
                     break;
                 }
             }
             b.p = b.p + step; b.v = nv; b.travelled += L; b.life += h;
-            if (b.life > 4 || b.p.y < -50) b.life = -1;
+            if (b.life > (b.blast.radius > 0 || b.thrust > 0 || b.len > 0 ? 40 : 4) || b.p.y < -50) b.life = -1;
         }
     }
     R.bullets.erase(std::remove_if(R.bullets.begin(), R.bullets.end(), [](const Bullet& b) { return b.life < 0; }), R.bullets.end());
@@ -1155,7 +1317,7 @@ static void placeNpcs() {
 static void restartLevel() {
     gmap::playerSpawn(R.pl, R.map);
     R.health = 100; R.dead = false; R.deadT = 0; R.hurtT = 0;
-    R.bullets.clear();
+    R.bullets.clear(); R.booms.clear(); R.puffs.clear();
     placeNpcs();
     if (R.carry >= 0) R.holstered = R.carryWasHolstered;
     placeProps();
@@ -1336,7 +1498,7 @@ bool rangeDemoOver() {
 void leaveRange() {
     if (gDemo.on) { gDemo.on = false; if (gDemo.done) gDemo.done(std::min(gDemo.hits, 999), gDemo.shots); gDemo.done = nullptr; }
     EnableCursor();
-    R.bullets.clear(); R.impacts.clear(); R.cases.clear();
+    R.bullets.clear(); R.impacts.clear(); R.cases.clear(); R.booms.clear(); R.puffs.clear();
     R.inv.clear(); R.ground.clear(); R.actors.clear(); R.cur = -1; R.spawnerOpen = false;
     A.fitItems = gBenchFit; gBenchFit.clear();   // (the bench gun's attachments back with it)
     mapRestoreLook();
@@ -1828,6 +1990,7 @@ void rangeUpdate(float dt, bool modal) {
         }
     }
     stepBullets(dt);
+    stepBooms(dt);
     stepCases((float)dt);
     stepProps((float)dt);
     R.lastHitT = std::max(0.f, R.lastHitT - dt);
@@ -2047,8 +2210,36 @@ static void drawRangeThings() {
     for (size_t i = 0; i < R.ground.size(); i++)   // guns lying on the floor, a shelf, a table
         drawDesignModel("ground:" + std::to_string(i), R.ground[i].d, gunItemMatrix(R.ground[i].d, R.ground[i].pos, R.ground[i].yaw));
     drawProps();
-    // bullets in flight: a faint streak
-    for (auto& b : R.bullets) DrawLine3D(rv(b.p), rv(b.p - b.v * 0.004), Color{255, 236, 190, 120});
+    // bullets in flight: a faint streak; big ones (shells, rockets) drawn as themselves; tracers and lit motors glowing
+    for (auto& b : R.bullets) {
+        double sp = gmap::len(b.v);
+        V3 d = b.v * (1 / std::max(1e-6, sp));
+        if (b.len > 0) {
+            float r = (float)std::max(0.004, b.dia / 2);
+            DrawCylinderEx(rv(b.p - d * b.len), rv(b.p - d * (b.len * 0.3)), r, r, 10, b.body);
+            DrawCylinderEx(rv(b.p - d * (b.len * 0.3)), rv(b.p), r, r * 0.2f, 10, b.body);
+        } else DrawLine3D(rv(b.p), rv(b.p - b.v * 0.004), Color{255, 236, 190, 120});
+    }
+    bool glow = false;
+    for (auto& b : R.bullets) glow = glow || b.tracer || (b.thrust > 0 && b.burn > 0 && b.delay <= 0);
+    if (glow) {
+        BeginBlendMode(BLEND_ADDITIVE);
+        rlDisableDepthMask();
+        for (auto& b : R.bullets) {
+            double sp = gmap::len(b.v);
+            V3 d = b.v * (1 / std::max(1e-6, sp));
+            V3 tail = b.p - d * b.len;
+            if (b.thrust > 0 && b.burn > 0 && b.delay <= 0) {   // the motor's flame
+                float r = (float)std::max(0.01, b.dia * 0.6);
+                DrawCylinderEx(rv(tail), rv(tail - d * (b.dia * 6 + 0.15)), r, 0.002f, 8, Color{255, 170, 70, 220});
+                DrawSphereEx(rv(tail), r * 1.4f, 6, 8, Color{255, 230, 160, 200});
+            }
+            if (b.tracer) DrawCylinderEx(rv(tail), rv(tail - d * std::min(6.0, std::min(b.travelled, sp * 0.02))), 0.012f, 0.004f, 6, Color{255, 90, 50, 230});
+        }
+        rlEnableDepthMask();
+        EndBlendMode();
+    }
+    drawBooms();
 }
 
 // a reticle at screen point c, k pixels a milliradian
@@ -2100,6 +2291,8 @@ static std::vector<Lamp> gunLamps() {
         };
         int n = 0;
         for (auto& b : R.bullets) if (b.ek && n < 4) { lamp(b.p, b.col, b.ek == 1 ? 3.f : 1.2f, b.ek == 1 ? 6.f : 3.f); n++; }
+        for (auto& b : R.booms) if (n < 6) { float u = 1 - b.t / 0.6f; lamp(b.p, Color{255, 170, 90, 255}, 30 * u * u * b.r, 4 + b.r * 3); n++; }   // (0.10.17) blasts light the place up
+        for (auto& b : R.bullets) if (n < 6 && ((b.thrust > 0 && b.burn > 0 && b.delay <= 0) || b.tracer)) { lamp(b.p, Color{255, 150, 70, 255}, 1.5f, 5.f); n++; }
         if (R.beamOn) lamp(R.beamB, energy::colorOf(A.design), 2.5f, 4.f);
     }
     if (A.flash > 0 && A.design.energy.on) {   // an energy weapon's muzzle glows its own colour

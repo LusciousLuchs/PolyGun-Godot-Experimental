@@ -8,6 +8,8 @@
 #include "app/settings.hpp"
 #include "app/view.hpp"
 #include "app/gfx.hpp"
+#include "carve.hpp"
+#include "raymath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -171,6 +173,53 @@ float bodyZ(int i) { return (float)A.design.bodies[i].z * U + bodyBias(i); }    
 float bodyFront(int i) {   // the face toward you: handles sit on it, so a part can be shaped from either side
     float c = bodyZ(i), h = bodyDepth(A.design.bodies[i]) / 2;
     return A.cam.position.z >= c ? c + h : c - h;
+}
+namespace {
+bool leanRot(int i, float Rw[3][3], Vector3& c) {
+    if (i < 0 || i >= (int)A.design.bodies.size()) return false;
+    const BodyDef& b = A.design.bodies[i];
+    if (!carve::tilted(b) || meshShaped(b)) return false;
+    double R[3][3]; carve::tiltMatrix(b, R);
+    const double f[3] = {1, -1, 1};   // (the world's y is up, the design's down)
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) Rw[r][k] = (float)(f[r] * R[r][k] * f[k]);
+    c = W3(centroidOf(b), bodyZ(i));
+    return true;
+}
+}  // namespace
+bool leaned(int i) { float R[3][3]; Vector3 c; return leanRot(i, R, c); }
+Vector3 leanDir(int i, Vector3 v) {
+    float R[3][3]; Vector3 c;
+    if (!leanRot(i, R, c)) return v;
+    return {R[0][0] * v.x + R[0][1] * v.y + R[0][2] * v.z, R[1][0] * v.x + R[1][1] * v.y + R[1][2] * v.z, R[2][0] * v.x + R[2][1] * v.y + R[2][2] * v.z};
+}
+Vector3 leanW(int i, Vector3 w) {
+    float R[3][3]; Vector3 c;
+    if (!leanRot(i, R, c)) return w;
+    Vector3 q = Vector3Subtract(w, c);
+    return Vector3Add(c, {R[0][0] * q.x + R[0][1] * q.y + R[0][2] * q.z, R[1][0] * q.x + R[1][1] * q.y + R[1][2] * q.z, R[2][0] * q.x + R[2][1] * q.y + R[2][2] * q.z});
+}
+Ray unleanRay(int i, Ray r) {
+    float R[3][3]; Vector3 c;
+    if (!leanRot(i, R, c)) return r;
+    auto back = [&](Vector3 v) { return Vector3{R[0][0] * v.x + R[1][0] * v.y + R[2][0] * v.z, R[0][1] * v.x + R[1][1] * v.y + R[2][1] * v.z, R[0][2] * v.x + R[1][2] * v.y + R[2][2] * v.z}; };
+    Ray o;
+    o.position = Vector3Add(c, back(Vector3Subtract(r.position, c)));
+    o.direction = back(r.direction);
+    return o;
+}
+V2 mouseOnPart(int i) {
+    if (!leaned(i)) return mouseMM(bodyFront(i));
+    static V2 last{0, 0};
+    Ray r = unleanRay(i, mouseRay());
+    float z = bodyFront(i);
+    if (std::fabs(r.direction.z) < 0.05f) return last;
+    float t = (z - r.position.z) / r.direction.z;
+    if (t <= 0) return last;
+    Vector3 w = Vector3Add(r.position, Vector3Scale(r.direction, t));
+    V2 p = toMM(w);
+    if (!std::isfinite(p.x) || !std::isfinite(p.y)) return last;
+    last = p;
+    return p;
 }
 std::string bname(const std::string& id) {
     if (id.empty() || id == "world") return "Ground";
