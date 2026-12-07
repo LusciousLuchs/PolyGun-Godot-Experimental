@@ -301,6 +301,7 @@ static void animSection() {
         bool busy = gAutoJob.valid();
         static const char* SL[] = {"work_action", "reload", "reload_empty", "inspect", "clear_jam"};
         ImGui::SeparatorText("Made for you");
+        tutAnchor("anim:auto");
         float w = ImGui::GetContentRegionAvail().x;
         for (const char* s : SL) {
             ImGui::PushID(s);
@@ -348,6 +349,7 @@ static void animSection() {
         auto vers = animVersions(D, A.animSlot);
         if (std::find(vers.begin(), vers.end(), A.animSlot) == vers.end()) A.animSlot = vers.front();
         prop("Version", "Make a few versions of this animation and the game picks one at random each time\n(versions with no keys are left out). Each is edited on its own timeline.");
+        tutAnchor("anim:versions");
         for (size_t i = 0; i < vers.size(); i++) {
             ImGui::PushID((int)i);
             if (accentButton(std::to_string(i + 1).c_str(), vers[i] == A.animSlot, {26 * CFG.uiScale, 0})) { A.animSlot = vers[i]; A.animT = 0; A.animPreview = false; }

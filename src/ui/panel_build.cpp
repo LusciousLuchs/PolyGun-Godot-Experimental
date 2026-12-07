@@ -838,6 +838,7 @@ static int holderOf(const Design& D, int me) {
 }
 // (0.10.17, Alpha 10) "why is it unstable" from the running physics: the gun run untouched for a moment and what
 // its parts did, in plain words (core liveProblems), with a button to each part or joint
+int gLiveChecks = 0;   // (the tutorial watches for a run)
 void liveCheckCard() {
     static std::vector<MechProblem> found;
     static size_t ranAt = (size_t)-1;   // the history length it was run at (the design changed since: run it again)
@@ -847,7 +848,7 @@ void liveCheckCard() {
     if (autoRun) { autoRun = false; found = liveProblems(A.design); ranAt = A.hist.size(); ran = true; stale = false; }
     if (ImGui::Button(ran && !stale ? ICON_FA_ROTATE "  Run it again" : ICON_FA_PLAY "  Run it and see what's unstable", {-1, 0})) {
         found = liveProblems(A.design);
-        ranAt = A.hist.size(); ran = true; stale = false;
+        ranAt = A.hist.size(); ran = true; stale = false; gLiveChecks++;
     }
     if (tipHover()) ImGui::SetTooltip("Runs the gun for a moment, untouched (nothing fired, nobody holding it), and tells you what its\n"
                                       "parts actually did: what shakes and against what, what falls or drifts away, which pins and\n"
@@ -871,7 +872,7 @@ void liveCheckCard() {
 static void motionSection(BodyDef& b) {
     auto& D = A.design;
     if (b.magazine) return;   // (a magazine moves in its well: the Magazine tab)
-    if (!section("How it moves", true)) return;
+    if (!tutAnchorAfter(section("How it moves", true), "motion:section")) return;
     int me = D.bodyIndex(b.id);
     auto piece = weldedWith(D, me);
     std::vector<std::string> ids;
@@ -926,7 +927,7 @@ static void motionSection(BodyDef& b) {
         }
     }
     if (!any) ImGui::TextDisabled("Loose: nothing holds it yet (it will fall on the bench).");
-    if (ImGui::TreeNodeEx("Is it stable? (runs the physics)", ImGuiTreeNodeFlags_SpanAvailWidth)) { liveCheckCard(); ImGui::TreePop(); }
+    if (tutAnchorAfter(ImGui::TreeNodeEx("Is it stable? (runs the physics)", ImGuiTreeNodeFlags_SpanAvailWidth), "motion:stable")) { liveCheckCard(); ImGui::TreePop(); }
     // set it up in a click
     float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     int h = holderOf(D, me);
@@ -951,7 +952,7 @@ static void motionSection(BodyDef& b) {
     }
     if (tipHover()) ImGui::SetTooltip(b.fixed ? "It stops being part of the frame, so it can move (give it a way to move below)." : "It becomes part of the frame: it doesn't move (receivers, frames, grips).");
     ImGui::SameLine();
-    if (tileButton(ICON_FA_ARROWS_LEFT_RIGHT, "Slides", w2, hasTrack)) {
+    if (tutAnchorAfter(tileButton(ICON_FA_ARROWS_LEFT_RIGHT, "Slides", w2, hasTrack), "motion:slides")) {
         double travel = std::clamp((x1 - x0) * 0.5, 5.0, 80.0);
         JointDef j; j.type = "track"; j.a = b.id; j.b = hid; j.p = {std::round(c.x * 2) / 2, std::round(c.y * 2) / 2};
         j.path = {j.p, {j.p.x - travel, j.p.y}};
@@ -963,7 +964,7 @@ static void motionSection(BodyDef& b) {
         return;
     }
     if (tipHover()) ImGui::SetTooltip("It slides back and forth in a slot in %s (slides, bolts, carriers, triggers that slide).\nThe slot starts where it is and runs back; drag its dots to change it.", hname.c_str());
-    if (tileButton(ICON_FA_ROTATE, "Turns on a pin", w2, hasPin)) {
+    if (tutAnchorAfter(tileButton(ICON_FA_ROTATE, "Turns on a pin", w2, hasPin), "motion:pin")) {
         JointDef j; j.type = "pin"; j.a = b.id; j.b = hid; j.p = {std::round(c.x * 2) / 2, std::round(c.y * 2) / 2};
         unfix();
         D.joints.push_back(j); A.sel = {2, (int)D.joints.size() - 1, -1};
@@ -1008,7 +1009,7 @@ static void motionSection(BodyDef& b) {
         }
         ImGui::EndPopup();
     }
-    if (tileButton(ICON_FA_WAVE_SQUARE, "Springs back", w2, hasSpring)) {
+    if (tutAnchorAfter(tileButton(ICON_FA_WAVE_SQUARE, "Springs back", w2, hasSpring), "motion:spring")) {
         JointDef j; j.type = "spring"; j.a = b.id; j.b = hid;
         j.pa = {x0, c.y}; j.pb = {x0 - 15, c.y};
         j.rest = 22; j.k = 1; j.kind = "coil"; j.coilDia = 6; j.wire = 0.8; j.turns = 5;
@@ -1055,7 +1056,7 @@ static void motionSection(BodyDef& b) {
             else { g.at = {x0b, (y0b + y1b) / 2}; g.dir = 90; }
             g.z = b.z + (side == 0 ? b.thick / 2 : side == 2 ? -b.thick / 2 : 0);
         };
-        if (tileButton(ICON_FA_DOOR_OPEN, "Swings out", w2, b.swing.on)) {
+        if (tutAnchorAfter(tileButton(ICON_FA_DOOR_OPEN, "Swings out", w2, b.swing.on), "motion:swing")) {
             b.swing.on = !b.swing.on;
             if (b.swing.on) { hinge(0, 0); b.swing.min = 0; b.swing.max = 90; b.swing.k = 0; unfix(); if (b.rollOn) b.rollOn = false; }
             A.nextLabel = b.swing.on ? b.name + " swings out" : b.name + " stops swinging out";
@@ -1624,8 +1625,8 @@ static void inspectPart(BodyDef& b) {
             if (tipHover()) ImGui::SetTooltip("Makes this part separate again. The rest stay welded together.");
         }
     }
-    if (section("Size and place", true)) sizePlaceRows(b);
-    if (!all && !b.round && !b.magazine && !meshShaped(b) && section("Corners and edges", true)) quickShapeRows(b);
+    if (tutAnchorAfter(section("Size and place", true), "part:size")) sizePlaceRows(b);
+    if (!all && !b.round && !b.magazine && !meshShaped(b) && tutAnchorAfter(section("Corners and edges", true), "part:corners")) quickShapeRows(b);
     if (section("Part", true)) {
         if (!D.layers.empty()) {   // which editor layer it's in
             prop("Layer", "The editor layer it's in (the Layers tab hides or locks whole layers).");
@@ -1662,9 +1663,11 @@ static void inspectPart(BodyDef& b) {
                         if (b.fcg && !wasFcg) for (auto& o : D.bodies) if (&o != &b) o.fcg = false;   // (one per gun)
                         if (b.fcg && D.breech.ignition == "striker") D.breech.ignition = "button";       // (the built-in hammer fires it now)
                     }
+                    tutAnchor("part:fcg");
                 }
                 flag("Ammo counter", b.counter, "This part is a display showing the rounds left (an energy weapon's shots left), in glowing digits on its sides.\n"
                                                          "Make it a flat, dark part where you want the numbers.");
+                tutAnchor("part:counter");
             }
             flag("Heat sink", b.heatSink, "Its surface sheds three times as much heat: for a barrel that's fired hard, or an energy weapon\n(where heat is the whole fight). Best in a material that carries heat well (aluminum, graphene).");
             if (D.energy.on && D.energy.kind == "rail") flag("Magnet coil", b.magnet, "A railgun's coil along the rails: each one makes it more efficient (a faster slug).");
@@ -2556,7 +2559,7 @@ static void outlineTab() {
         return a.find(f) != std::string::npos;
     };
     ImGui::BeginChild("##outline", {0, 0});
-    if (section("Mirror planes", !D.mirrorPlanes.empty())) planesEditor();   // (0.10.9)
+    if (tutAnchorAfter(section("Mirror planes", !D.mirrorPlanes.empty()), "parts:planes")) planesEditor();   // (0.10.9)
     if (section("Parts", true)) {
         for (size_t i = 0; i < D.bodies.size(); i++) {
             auto& b = D.bodies[i];
@@ -3087,6 +3090,7 @@ static void firingTab() {
         if (tipHover()) ImGui::SetTooltip("Open the cartridge designer");
         muted("%s at %s, %s", fmtQ(Q::BulletMass, br.cart.payloadMass()).c_str(), fmtQ(Q::Velocity, br.cart.velocity).c_str(), fmtQ(Q::Energy, br.cart.energy()).c_str());
         if (ImGui::Button("Design it in 3D", {-1, 0})) { A.editCart = br.cart; A.showRound3D = true; }
+        tutAnchor("firing:round3d");
         if (tipHover()) ImGui::SetTooltip("The round designer: the round turned in 3D, cut away to show inside, with handles to drag.\nRockets, recoilless rounds, shells with explosive in them, fins and fuzes.");
         {   // (0.10.17) a vent behind the chamber: a recoilless gun, a rocket tube open at the back
             const Cartridge& c = br.cart;
@@ -3101,6 +3105,7 @@ static void firingTab() {
                            "A brass case seals the breech: the vent does nothing for ordinary rounds.")) {
                     br.venturi = open ? std::max(1.0, bore) : 0; editedAny = true;
                 }
+                tutAnchor("firing:vent");
                 if (br.venturi > 0) {
                     if (pNumU("Vent across", br.venturi, 0.5, Q::Length, 1, "Its narrowest point.")) { br.venturi = std::max(0.5, br.venturi); editedAny = true; }
                     VentShot v = ventShot(c, br.venturi);
@@ -3115,7 +3120,7 @@ static void firingTab() {
         else pNumU("Recoil impulse", br.impulse, 0.1, Q::Impulse);
         if (CFG.stats != StatsDetail::Minimal) { pNum("Pressure time", br.dur, 0.1, "%.2f ms", "How long the chamber pressure pushes on the breech."); br.dur = std::max(0.05, br.dur); }
     }
-    if (section("Sights", false)) {
+    if (tutAnchorAfter(section("Sights", false), "firing:sights")) {
         // (0.9.41, the owner's: "a sight line setting with an offset, so guns can have offset sights (the Bren, the Chauchat)")
         auto& sg = D.sights;
         bool on = sg.on;
@@ -3207,7 +3212,7 @@ static void firingTab() {
         }
         gOpenBolt = false;
     }
-    if (section("Bolt catch", br.holdOpen)) {
+    if (tutAnchorAfter(section("Bolt catch", br.holdOpen), "firing:boltcatch")) {
         pCheck("Holds open when empty", br.holdOpen, "A built-in bolt catch: once the magazine is empty, the bolt or slide is caught open on its way back.\n"
                                                     "Let it go with the slide release, by pulling it back a little and letting go, or (if ticked below) by a loaded magazine going in.\n"
                                                     "Or draw your own catch: a part pressed by \"The empty magazine's follower\" (Controls).");
@@ -3747,6 +3752,7 @@ static void magazineTab() {
             if (ImGui::Button(TextFormat(ICON_FA_BOX_ARCHIVE "  Make %s a magazine", b.name.empty() ? "the selected part" : b.name.c_str()), {-1, 0})) {
                 makeRemovableMag(b); A.nextLabel = "Made " + b.name + " a magazine"; editedAny = true;
             }
+            tutAnchor("mag:make");
         } else muted("To add one: draw its outline (or a part to hold the rounds), select it, and make it a magazine here.");
         return;
     }
@@ -4198,7 +4204,7 @@ static void selectModeStrip() {
     for (int k = 0; k < 4; k++) {
         if (k) ImGui::SameLine(0, sp);
         bool on = A.tool == Tool::Select && !A.rotateMode && A.selMode == k;
-        if (tileButton(ms[k].icon, ms[k].name, w, on)) {
+        if (tutAnchorAfter(tileButton(ms[k].icon, ms[k].name, w, on), (std::string("sel:") + ms[k].name).c_str())) {
             A.tool = Tool::Select; A.rotateMode = false; A.selMode = k;
             A.selEdges.clear(); A.selFaces.clear(); A.selVs.clear();
             if (k > 0 && A.sel.kind != 1) toast(std::string("Click a part first, then pick its ") + (k == 1 ? "points." : k == 2 ? "edges." : "faces."));
@@ -4232,7 +4238,7 @@ static void lookTab() {
     ImGui::PushFont(gFontBold, 16.0f); ImGui::TextUnformatted((b.name.empty() ? std::string("This part") : b.name).c_str()); ImGui::PopFont();
     if (piece.size() > 1) muted("One of a welded piece of %d parts: the buttons marked Whole piece do them all.", (int)piece.size());
 
-    if (section("Colour", true)) {
+    if (tutAnchorAfter(section("Colour", true), "look:colour")) {
         Color c = hexColor(b.color);
         float col[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
         prop("Colour", "The part's paint. A finish picture is tinted by it.");
@@ -4243,7 +4249,7 @@ static void lookTab() {
         if (piece.size() > 1 && ImGui::Button("Paint the whole piece this colour", {-1, 0})) { for (int k : piece) D.bodies[k].color = b.color; editedAny = true; }
     }
 
-    if (section("Material", true)) {
+    if (tutAnchorAfter(section("Material", true), "look:material")) {
         prop("Made of", "What the part is made of. It sets how heavy the part is (and so how the gun kicks and how fast its parts move),\nhow it slides against other parts, and what it costs to make in career mode.");
         if (ImGui::BeginCombo("##material", mt.name)) {
             for (auto& m : materials()) {
@@ -4312,7 +4318,7 @@ static void lookTab() {
         }
     }
 
-    if (section("Rust and grime", b.wear > 0)) {   // (0.9.30) a neglected gun, a customer's gun in for cleaning, or just a style
+    if (tutAnchorAfter(section("Rust and grime", b.wear > 0), "look:wear")) {   // (0.9.30) a neglected gun, a customer's gun in for cleaning, or just a style
         static const char* HOW[6] = {"Steel rusts: brown blotches, pits, scratches through to bare metal. Rust also makes it grip harder.",
                                      "Copper and its alloys darken and go green. A little grippier.",
                                      "Aluminum and titanium go dull with a white bloom, and scratch.",
@@ -4358,7 +4364,7 @@ static void lookTab() {
         if (ImGui::Button("Smooth every part##sha", {w2, 0})) { double v = b.shade > 0 ? b.shade : 40; for (auto& q : D.bodies) q.shade = v; editedAny = true; }
     }
 
-    if (!b.magazine && section("Glow", b.glows)) {
+    if (!b.magazine && tutAnchorAfter(section("Glow", b.glows), "look:glow")) {
         pCheck("It glows", b.glows, "Tritium, glow paint: it shines by itself in its own colour, day or night: tritium sight dots, glow paint, lit strips.\n"
                                     "It also casts a little light round it in the dark (on the range).");
         if (b.glows) {
@@ -4427,10 +4433,10 @@ void buildPanel() {
             ImGui::BeginChild("##look", {0, 0}); lookTab(); ImGui::EndChild(); ImGui::EndTabItem();
         } else tutAnchor("tab:Look");
         if (D.energy.on) {   // an energy weapon: how it shoots, instead of a firing system
-            bool enOpen = ImGui::BeginTabItem("Energy", nullptr, tabFlag(2));
+            bool enOpen = ImGui::BeginTabItem("Energy", nullptr, tabFlag(2)); tutAnchor("tab:Energy");
             if (enOpen) { curTab = 2; ImGui::BeginChild("##energy", {0, 0}); energyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         } else if (D.attach.on) {   // an attachment: what it is and how it mounts, instead of a firing system
-            bool attOpen = ImGui::BeginTabItem("Attachment", nullptr, tabFlag(2));
+            bool attOpen = ImGui::BeginTabItem("Attachment", nullptr, tabFlag(2)); tutAnchor("tab:Attachment");
             if (attOpen) {
                 curTab = 2; ImGui::BeginChild("##attach", {0, 0}); attachmentTab();
                 if (magAttach && section("Magazine", true)) magazineTab();   // (0.10.9: its own Mag tab before; one place, as a gun's Operation tab)
@@ -4442,7 +4448,7 @@ void buildPanel() {
         }
         bool outOpen = ImGui::BeginTabItem("Parts###Outline", nullptr, tabFlag(1)); tutAnchor("tab:Outline");
         if (outOpen) { curTab = 1; outlineTab(); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { curTab = 3; ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+        if (tutAnchorAfter(ImGui::BeginTabItem("Layers", nullptr, tabFlag(3)), "tab:Layers")) { curTab = 3; ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
     ImGui::PopItemWidth();

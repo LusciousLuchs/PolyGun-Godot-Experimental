@@ -9,6 +9,7 @@ extern bool editedAny;  // set when a panel widget changed the design this frame
 // common.cpp
 void markEdit();
 void liveCheckCard();   // (0.10.17) run the gun for a moment and say what's unstable (panel_build.cpp)
+extern int gLiveChecks;   // how many times "Is it stable?" has been run (the tutorials watch it)
 // the owner's artwork (ui/art.cpp)
 enum class Art { TitleSplash, MenuBackground, MenuLogo };
 Texture2D artTexture(Art a);

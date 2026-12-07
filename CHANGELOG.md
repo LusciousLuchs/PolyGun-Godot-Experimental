@@ -8,6 +8,18 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.18-alpha
+
+### Tutorials, rewritten
+- Every lesson now matches the editor as it is today: Block, Push/pull and Move, Points, Edges and Faces, the bottom bar, the Look and Operation tabs.
+- **28 lessons**, sorted under headings: Start here, Building, Making it fire, Working actions, Testing and playing, Bigger and stranger, Maps.
+- New lessons: **Shaping parts**, **Joining parts and making them move** (with Wiggle and Is it stable?), **More building tools**, **Layers and reference pictures**, **Colours, materials and finishes**, **Sights**, **The firing range**, **Attachments**, **Launchers, rockets and cannons**, **Muzzle loaders** and **Energy weapons**.
+- The older lessons are rewritten: feeding and magazines, extraction, fire control, locking the breech, the test bench, animations (with Made for you and versions) and the level editor (flying the camera, arrows, rotating, corners).
+- Lessons about firing start with a barrel already on the frame, so there's something to set up.
+- More steps tick themselves off when you do them, and the glowing outline points at the right button.
+- The lesson list shows each lesson's whole description (long ones were cut off).
+- Fixed: the working-action lessons showed "\n" in their text.
+
 ## 0.10.17-alpha
 
 ### Bigger weapons

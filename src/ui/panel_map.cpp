@@ -135,6 +135,7 @@ void mapToolbar() {
     for (auto& t : tools) {
         if (!shown(t.t)) continue;
         if (iconBtn(t.icon, t.tip, ME.tool == t.t && !(t.t == MTool::Select && (ME.rotateMode || ME.cornerMode)))) { ME.tool = t.t; ME.clipPts.clear(); ME.rotateMode = ME.cornerMode = false; }
+        tutAnchor(TextFormat("maptool:%d", (int)t.t));   // (the map lesson points at tools by their number in MTool)
         if (t.t == MTool::Select) {   // Rotate: Select with rotation rings, as in the gun designer; Corners: drag the block's corners
             gap(3);
             if (iconBtn(ICON_FA_ARROWS_ROTATE, "Rotate: rings round the selection. Drag a ring to turn blocks (or a thing) about that axis. Ctrl: 15 degree steps", ME.tool == MTool::Select && ME.rotateMode)) {

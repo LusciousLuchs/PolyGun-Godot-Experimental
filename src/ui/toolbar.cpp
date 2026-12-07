@@ -324,6 +324,7 @@ void toolRail() {
                                           {ICON_FA_FIRE_FLAME_CURVED "  Rifled musket", "Closed by a breech plug, loaded from the muzzle, rifled: a Minie ball goes down loose and\nflares into the grooves when it fires. Starts at .58; any bore you like."}};
         for (int k = 0; k < 4; k++) {
             if (accentButton(kinds[k][0], A.barrelKind == k)) A.barrelKind = k;
+            tutAnchor("barrel:kinds");
             if (tipHover()) ImGui::SetTooltip("%s", kinds[k][1]);
         }
         ImGui::End();
@@ -334,6 +335,7 @@ void toolRail() {
         ImGui::Begin("##circleway", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoMove);
         ImGui::TextDisabled("Circle");
         if (accentButton(ICON_FA_GRIP_LINES "  Lengthwise", A.circleLong && !A.circleTube)) { A.circleLong = true; A.circleTube = false; }
+        tutAnchor("circle:ways");
         if (tipHover()) ImGui::SetTooltip("Drag out its side view: round along its longer side (rods, pins, firing pins)");
         if (accentButton(ICON_FA_RING "  Tube", A.circleLong && A.circleTube)) { A.circleLong = true; A.circleTube = true; }
         if (tipHover()) ImGui::SetTooltip("A round tube lengthwise: a hole down its middle, end to end (barrel shrouds, spring tubes, magazine tubes)");
@@ -425,6 +427,7 @@ void toolbar() {
         if (tipHover()) ImGui::SetTooltip("Try the moving parts where you're building: drag any part and it moves as its pins, slots and\n"
                                           "springs allow. It's empty and nothing fires: the Test bench is for that. Designer goes back to building.");
         ImGui::SameLine(0, 2);
+        tutAnchor("mode:wiggle");
         if (accentButton("Test bench", !b && !A.wiggle, {0, sz})) {
             if (b) setMode(Mode::Test);
             else if (A.wiggle) { A.wiggle = false; restartTest(); }   // (from Wiggle: built again, loaded)
@@ -445,6 +448,7 @@ void toolbar() {
         gap(12);
         gap(4);
         if (accentButton(ICON_FA_PLUG "  Attachments", A.fitting, {0, sz})) { if (A.fitting) { leaveFitting(); A.running = true; } else { if (A.posing) leavePose(); restartTest(); enterFitting(); } }
+        tutAnchor("bench:fitting");
         if (tipHover()) ImGui::SetTooltip("Fit attachments from your Attachments folder to this gun's rails and attachment points.\nThey aren't part of the gun's blueprint: save them as a loadout.");
         gap(12);
         if (A.posing || A.fitting) goto rightSide;
@@ -503,6 +507,7 @@ void bottomDock() {
         ImGui::EndDisabled();
         ImGui::SameLine(0, 2);
         if (iconButton(ICON_FA_CLOCK_ROTATE_LEFT, "History: every step you've made, in words. Click one to go back to just after it.")) ImGui::OpenPopup("##history");
+        tutAnchor("dock:history");
         historyPopup();
         dockDivider();
         {   // what dragging the selected part does: move it, turn it (rings), or scale it (a box)
@@ -511,6 +516,7 @@ void bottomDock() {
             tutAnchor("tool:Select");
             ImGui::SameLine(0, 2);
             if (iconButton(ICON_FA_ROTATE, "Rotate: rings round the selected part. Drag a ring to turn it about that axis (Ctrl: 15 degree steps):\nthe blue one turns it in the side view, red and green lean it toward or away from you.", rt)) { A.tool = Tool::Select; A.rotateMode = true; }
+            tutAnchor("tool:Rotate");
             ImGui::SameLine(0, 2);
             if (iconButton(ICON_FA_MAXIMIZE, "Scale: a box round the selected part. Drag a corner to make it bigger or smaller (Shift: stretch freely),\nor an edge to stretch it one way. Ctrl scales about its middle. Pins, slots and springs on it go with it.\nOr type exact sizes in its panel. With corners picked, only those corners are scaled.", sc)) { A.tool = Tool::Scale; A.rotateMode = false; }
             tutAnchor("tool:Scale");
@@ -526,6 +532,7 @@ void bottomDock() {
         dockDivider();
         if (gShowRefs) ImGui::PushStyleColor(ImGuiCol_Button, colAccent());
         if (iconButton(ICON_FA_IMAGE, "Reference pictures: a photo of the real thing to trace over")) gShowRefs = !gShowRefs;
+        tutAnchor("dock:refs");
         if (gShowRefs) ImGui::PopStyleColor();
         ImGui::SameLine();
     } else {
