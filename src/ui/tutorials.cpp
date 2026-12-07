@@ -418,7 +418,7 @@ static const std::vector<Lesson>& lessons() {
     {"operating", "Locking the breech", "Why strong rounds need the breech locked, and one way to do it.", "blank", {
         Step("Blowback", "Small rounds can use blowback: a heavy slide and spring hold the breech shut. Strong rounds need it locked for a moment."),
         Step("A locking barrel", "One way: the barrel locks into the slide, and they recoil together for the first few millimetres. Then a fixed pin, riding in a slot in the barrel, pulls the barrel down and unlocks it. No special joint: just shapes."),
-        Step("Turning bolts", "Rifles often turn the bolt to lock it. The Bolt tab sets how far it turns, its lugs and its handle, or makes it a straight pull.").at("tab:Bolt"),
+        Step("Turning bolts", "Rifles often turn the bolt to lock it. The Bolt section of the Operation tab sets how far it turns, its lugs and its handle, or makes it a straight pull.").at("tab:Firing"),
         Step("Gas", "A locked breech needs something to open it after the shot. Firing > Gas drills a port in the bore: the gas behind the bullet pushes a part you drew (a piston, or the carrier itself) until it has moved its stroke. Give that part a spring to bring it back, and let it unlock the breech.").at("firing:gas").onTab(2),
     }},
     {"bench", "The test bench", "Work the gun by hand, load it, fire it, clear jams.", "blank", {
@@ -483,7 +483,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Bolt", "Draw the bolt behind it and untick Fixed.").builds("boltaction", "bolt", "Draw the bolt"),
         Step("Bolt track", "A track for the bolt, a little longer than the round.").builds("boltaction", "track", "Add a track").at("tool:Track"),
         Step("Operation tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control. Feeding: one round at a time by hand.").builds("boltaction", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
-        Step("Make it a turn bolt", "Tick Bolt on the bolt, then in the Bolt tab make it a turn bolt: it gets a handle, turns 90 degrees, and locks while it's down. The Bolt tab also sets its lugs and how far it turns.").builds("boltaction", "turnbolt", "Make it a turn bolt").at("tab:Bolt"),
+        Step("Make it a turn bolt", "Tick Bolt on the bolt, then in the Operation tab's Bolt section make it a turn bolt: it gets a handle, turns 90 degrees, and locks while it's down. That section also sets its lugs and how far it turns.").builds("boltaction", "turnbolt", "Make it a turn bolt").at("tab:Firing"),
         Step("Fire, work it, load it", "Fire on the bench. Then work it: drag the handle up and back (or press B), drop a round in (R), and push it home.").check(fired, "Fire on the test bench").at("mode:test|fire"),
     }},
     {"act_gas", "Working actions: gas operated", "Gas from the bore pushes a rod that unlocks and drives the bolt.", "blank", {
@@ -504,7 +504,7 @@ static const std::vector<Lesson>& lessons() {
         Step("Bolt head", "Draw the bolt behind it and untick Fixed.").builds("gasrotating", "bolt", "Draw the bolt"),
         Step("Bolt track", "A track for the bolt, a little longer than the round.").builds("gasrotating", "track", "Add a track").at("tool:Track"),
         Step("Operation tab", "Breech face on the bolt, muzzle at the barrel's end, the barrel as the chamber, built-in fire control.").builds("gasrotating", "breech", "Set up the Operation tab").onTab(2).at("tab:Firing"),
-        Step("The carrier", "Tick Bolt on it, then in the Bolt tab make it a straight pull with a turning head. That draws a bolt body (the carrier) round the back of the bolt, with a cam slot that turns the head. Make the carrier heavier (about 280 g) and take its damping off: gas drives it now, not a hand.").builds("gasrotating", "straightpull", "Make the carrier").at("tab:Bolt"),
+        Step("The carrier", "Tick Bolt on it, then in the Operation tab's Bolt section make it a straight pull with a turning head. That draws a bolt body (the carrier) round the back of the bolt, with a cam slot that turns the head. Make the carrier heavier (about 280 g) and take its damping off: gas drives it now, not a hand.").builds("gasrotating", "straightpull", "Make the carrier").at("tab:Firing"),
         Step("Recoil spring", "A spring from the carrier (not the head) to the frame behind it.").builds("gasrotating", "spring", "Add a spring").at("tool:Spring"),
         Step("The gas port", "Firing > Gas: a port far up the bore (180 mm), and the carrier as the piston.").builds("gasrotating", "port", "Drill the port").onTab(2).at("firing:gas"),
         Step("Fire it", "Fire on the bench: the carrier moves, the head turns out of its lugs, both run back, and coming home the head turns shut again.").check(fired, "Fire on the test bench").at("mode:test|fire"),

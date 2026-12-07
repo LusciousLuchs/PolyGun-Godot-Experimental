@@ -55,6 +55,7 @@ static void muted(const char* fmt, ...) {
 }
 static void warn(const char* t) { ImGui::PushTextWrapPos(0); ImGui::TextColored(colBad(), "%s", t); ImGui::PopTextWrapPos(); }
 int gPanelTab = -1;
+static bool gOpenBolt = false;   // (0.10.15) a "More about the bolt" button: open the Operation tab's Bolt section
 static bool careerNoEnergy() { return inCareer() && !CAREER.neon(); }   // a gunsmith career: no energy weapons
 static bool careerNoGuns() { return inCareer() && CAREER.neon(); }        // a Neon career: no real guns
 static void loadDesign(const Design& nd, const std::string& msg);
@@ -1568,7 +1569,7 @@ static void inspectPart(BodyDef& b) {
                         pNumU("Handle length", b.handle, 1, Q::Length, -1, "Draws a bolt handle you can grab and drag on the bench. 0 for none.");
                     }
                 }
-                if (ImGui::Button(ICON_FA_KEY "  More in the Bolt tab: lugs, handle, straight pulls", {-1, 0})) gPanelTab = 5;
+                if (ImGui::Button(ICON_FA_KEY "  More about the bolt: lugs, handle, straight pulls", {-1, 0})) { gPanelTab = 2; gOpenBolt = true; }
             }
             if (b.counter) counterSettings(b);
             if (!D.energy.on) {   // (an energy weapon needs no fire control)
@@ -2729,6 +2730,7 @@ static void attachmentTab() {
 }
 
 static void magazineTab();
+static void boltTab();
 static void feedHelpRow();
 // (0.10.14, the owner's: "drop downs for the bolt/breech pieces and have the cartridge listed next to them") a
 // chamber's row: what closes its breech (bolts and breech parts first, each with the cartridges it closes already), and
@@ -3028,6 +3030,16 @@ static void firingTab() {
         }
         feedHelpRow();
         pCheck("Starts loaded", br.loaded, "Begin each test with a round in the chamber.");
+    }
+    {   // (0.10.15, the owner's: "why is the Bolt tab still separate from the Operation tab?")
+        bool anyBolt = false;
+        for (auto& b : D.bodies) if (!b.fixed && !b.magazine && (b.rollOn || b.bolt || (br.on && br.breech == b.id))) anyBolt = true;
+        if (gOpenBolt) { ImGui::SetNextItemOpen(true); }
+        if (section("Bolt", anyBolt)) {
+            if (gOpenBolt) { ImGui::SetScrollHereY(0.0f); gOpenBolt = false; }
+            boltTab();
+        }
+        gOpenBolt = false;
     }
     if (section("Bolt catch", br.holdOpen)) {
         pCheck("Holds open when empty", br.holdOpen, "A built-in bolt catch: once the magazine is empty, the bolt or slide is caught open on its way back.\n"
@@ -4199,7 +4211,8 @@ void buildPanel() {
     // (0.10.9, the owner's friend) tabs: Part (what it is, how it moves, size, mirror), Look (colour, material, finish,
     // wear, glow), Operation (barrel, cartridge, feeding and the magazine, fire control, gas, sights), Bolt, Parts, Layers
     const bool magAttach = D.attach.on && D.attach.job == "magazine";
-    if (gPanelTab == 4 && !D.energy.on) gPanelTab = 2;   // (the magazine is in Operation, or an attachment's Attachment tab, now)   // (the magazine is in Operation now)
+    if (gPanelTab == 4 && !D.energy.on) gPanelTab = 2;
+    if (gPanelTab == 5 && !D.attach.on && !D.energy.on) { gPanelTab = 2; gOpenBolt = true; }   // (the Bolt tab is a section of Operation now, 0.10.15)
     if (A.mode == Mode::Build) selectModeStrip();
     static int curTab = 0;
     if (ImGui::BeginTabBar("##designtabs", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
@@ -4245,7 +4258,6 @@ void buildPanel() {
             bool fireOpen = ImGui::BeginTabItem("Operation###Firing", nullptr, tabFlag(2)); tutAnchor("tab:Firing");
             if (fireOpen) { curTab = 2; ImGui::BeginChild("##firing", {0, 0}); firingTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         }
-        if (!D.attach.on && !D.energy.on && ImGui::BeginTabItem("Bolt", nullptr, tabFlag(5))) { curTab = 5; ImGui::BeginChild("##bolt", {0, 0}); boltTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
         bool outOpen = ImGui::BeginTabItem("Parts###Outline", nullptr, tabFlag(1)); tutAnchor("tab:Outline");
         if (outOpen) { curTab = 1; outlineTab(); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Layers", nullptr, tabFlag(3))) { curTab = 3; ImGui::BeginChild("##layers", {0, 0}); layersTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
