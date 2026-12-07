@@ -200,6 +200,8 @@ struct BodyDef {
     // slides across the gun (0.9.35): the whole welded piece can move sideways between these, in mm from where it's
     // drawn (both 0: it can't), with a spring pushing it back to where it's drawn (N/mm, 0: none)
     double acrossMin = 0, acrossMax = 0, acrossK = 0;
+    bool nameAuto = false;               // (0.10.14) its name was given by the game from what it does ("Bolt (9x19mm)"), so it
+                                         // follows along; typing a name clears it. "Part 7"-style names count as automatic too.
     bool bolt = false;                   // marked as a bolt (the panel's Bolt section): it closes the breech
     int edLayer = -1;                    // the editor layer it's in (Design::layers id; 0 = Main). -1: new, not placed yet
                                          // (the designer puts it in the layer you're working on). Editing only: no physics
@@ -912,6 +914,25 @@ std::string boltActionKind(const Design& d, int bolt);     // "turn", "straight"
 // Does nothing in a design without barrel parts (older blueprints keep their placed breech face and muzzle).
 bool barrelEnds(const BodyDef& b, V2& rear, V2& muzzle);
 void syncBarrels(Design& d);
+// (0.10.14, the owner's: "smoothbore musket, rifled musket, smoothbore bored through and rifled bored through") the Barrel
+// tool's kinds. Bored through: open at the back and chambered for a cartridge, loaded from the breech. Musket: closed by a
+// breech plug, loaded from the muzzle (core/muzzle.cpp).
+enum BarrelKind { BK_RIFLED = 0, BK_SMOOTH = 1, BK_MUSKET = 2, BK_RIFLED_MUSKET = 3 };
+const char* barrelKindName(int k);
+int barrelKindOf(const BarrelDef& b);
+BodyDef makeBarrelPart(V2 rear, V2 muzzle, const Cartridge& cart, int kind);   // the Barrel tool's part (no id or name)
+void setBarrelKind(BodyDef& b, int kind);              // made into another kind (bore and outline follow)
+Cartridge barrelProfileCart(const BarrelDef& b);       // what its outline is sized round (a musket: its bore and plug)
+// after its cartridge or bore changed: the outline the tool drew for the old one is redrawn for the new one; a shape of
+// the player's own is only thickened where the chamber or bore would break through its wall (a 12 gauge chamber cut in
+// a 9 mm barrel used to take the whole barrel away)
+bool refitBarrel(BodyDef& b, const BarrelDef& before);
+// (0.10.14, the owner's: "dynamic naming of specific parts like the bolt or magazine") what a part is called from what
+// it does ("" = nothing special), and the renaming of parts whose names are automatic
+std::string roleName(const Design& d, const BodyDef& b);
+bool defaultPartName(const std::string& n);            // "Part 7", "Part 7 copy"
+void autoNameParts(Design& d);
+std::vector<std::string> cartsClosedBy(const Design& d, const std::string& part);   // the cartridges of the chambers a part closes
 int barrelCount(const Design& d);
 struct PresetInfo { const char* key; const char* label; };
 const std::vector<PresetInfo>& presetList();

@@ -1464,8 +1464,9 @@ static void inspectPart(BodyDef& b) {
     {
         char buf[128];
         std::snprintf(buf, sizeof buf, "%s", b.name.c_str());
-        if (ImGui::InputTextWithHint("##pname", "Name this part", buf, sizeof buf)) { b.name = buf; editedAny = true; }
-        if (tipHover()) ImGui::SetTooltip("The part's name: shown when you point at it, in the Outline, and in joint and firing settings.");
+        if (ImGui::InputTextWithHint("##pname", "Name this part", buf, sizeof buf)) { b.name = buf; b.nameAuto = false; editedAny = true; }
+        if (tipHover()) ImGui::SetTooltip(b.nameAuto ? "Named from what it does (it follows along: a new cartridge or magazine size renames it).\nType a name of your own to keep it."
+                                                     : "The part's name: shown when you point at it, in the Outline, and in joint and firing settings.");
     }
 
     motionSection(b);   // (0.9.32, the owner's: how it moves at the top)
@@ -1973,13 +1974,17 @@ static void inspectPart(BodyDef& b) {
 
     if (b.barrel.on && section("Barrel", true)) {
         auto& R = b.barrel;
-        {   // (0.10.2) loaded from the breech (a cartridge) or from the muzzle (powder and ball)
-            int ml = R.muzzle() ? 1 : 0;
-            prop("Loaded from", "The breech: a cartridge goes into its chamber.\nThe muzzle: powder, then a ball (or a paper cartridge holding both), rammed down the bore\nonto a breech plug, fired by a percussion cap on a nipple. Any bore you like.");
-            if (ImGui::Combo("##mlkind", &ml, "The breech (a cartridge)\0The muzzle (powder and ball)\0")) {
-                R.kind = ml ? "muzzle" : "";
-                if (ml) R.bore = std::round(R.cart.bulletDia * 100) / 100;   // (the bore it had)
-                editedAny = true;
+        const BarrelDef before = R;   // (0.10.14: a changed cartridge or bore refits the outline round it)
+        {   // (0.10.14) one of four: bored through (a cartridge, from the breech) or a musket (from the muzzle), rifled or not
+            int kind = barrelKindOf(R);
+            prop("Kind", "Bored through: open at the back and chambered for a cartridge, loaded from the breech.\n"
+                         "Musket: closed by a breech plug, loaded from the muzzle: powder, then a ball (or a paper cartridge),\n"
+                         "rammed down the bore, fired by a percussion cap on a nipple. Any bore you like.\n"
+                         "Rifled: spiral grooves spin the bullet so it flies point first. Smoothbore: for shot, slugs and round balls.");
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##bkind", barrelKindName(kind))) {
+                for (int k = 0; k < 4; k++) if (ImGui::Selectable(barrelKindName(k), kind == k)) { setBarrelKind(b, k); A.nextLabel = std::string("Made it a ") + barrelKindName(k); editedAny = true; }
+                ImGui::EndCombo();
             }
         }
         if (R.muzzle()) {
@@ -1991,12 +1996,12 @@ static void inspectPart(BodyDef& b) {
             ImGui::SetNextItemWidth(bw);
             if (ImGui::BeginCombo("##mlbore", cur.c_str())) {
                 for (auto& c : muzzle::calibers())
-                    if (ImGui::Selectable(TextFormat("%s  (%.2f mm)", c.name, c.mm), std::fabs(R.bore - c.mm) < 0.01)) { R.bore = c.mm; editedAny = true; }
+                    if (ImGui::Selectable(TextFormat("%s  (%.2f mm)", c.name, c.mm), std::fabs(R.bore - c.mm) < 0.01)) { R.bore = c.mm; refitBarrel(b, before); editedAny = true; }
                 ImGui::EndCombo();
             }
             ImGui::SameLine();
             ImGui::SetNextItemWidth(-1);
-            if (numFieldU("##mlboremm", R.bore, 0.05, Q::Length, 2)) { R.bore = std::clamp(R.bore, 2.0, 60.0); editedAny = true; }
+            if (numFieldU("##mlboremm", R.bore, 0.05, Q::Length, 2)) { R.bore = std::clamp(R.bore, 2.0, 60.0); refitBarrel(b, before); editedAny = true; }
             int sh = R.shot == "minie" ? 1 : R.shot == "conical" ? 2 : 0;
             prop("Projectile", "Round ball: light, cheap, quick to load with a patch.\nMinie ball: a hollow-based conical bullet that goes down loose and flares into the rifling when it fires.\nConical: a solid bullet, heavier, pressed into the rifling.");
             if (ImGui::Combo("##mlshot", &sh, "Round ball\0Minie ball\0Conical bullet\0")) { R.shot = sh == 1 ? "minie" : sh == 2 ? "conical" : "ball"; editedAny = true; }
@@ -2046,16 +2051,13 @@ static void inspectPart(BodyDef& b) {
         } else {
         prop("Chambered for", "The cartridge its chamber is cut for. Each barrel can take its own.");
         if (ImGui::BeginCombo("##bcart", R.cart.name.c_str())) {
-            for (auto& c : cartridgePresets()) if (ImGui::Selectable(c.name.c_str(), R.cart.name == c.name)) { R.cart = c; editedAny = true; }
+            for (auto& c : cartridgePresets()) if (ImGui::Selectable(c.name.c_str(), R.cart.name == c.name)) { R.cart = c; refitBarrel(b, before); editedAny = true; }
             if (!A.userCarts.empty()) ImGui::Separator();
-            for (auto& c : A.userCarts) if (ImGui::Selectable((c.name + "##ub").c_str(), R.cart.name == c.name)) { R.cart = c; editedAny = true; }
+            for (auto& c : A.userCarts) if (ImGui::Selectable((c.name + "##ub").c_str(), R.cart.name == c.name)) { R.cart = c; refitBarrel(b, before); editedAny = true; }
             ImGui::EndCombo();
         }
         muted("Bore %s, chamber %s deep.", fmtQ(Q::Length, R.cart.bulletDia, 2).c_str(), fmtQ(Q::Length, R.cart.caseLen, 1).c_str());
         }   // (a breech-loading barrel's cartridge)
-        int bore = R.rifled ? 0 : 1;
-        prop("Bore", "Rifled: spiral grooves spin the bullet, which keeps it flying point first.\nSmoothbore: for shot (pellets spread more from rifling) and for slugs made for it.\nWhat it does to accuracy comes with the firing range.");
-        if (ImGui::Combo("##rifling", &bore, "Rifled\0Smoothbore\0")) { R.rifled = bore == 0; editedAny = true; }
         if (R.rifled) {
             double inches = R.twist / 25.4;
             if (pNum("Twist", inches, 0.5, "1 turn in %.1f\"", "How far the bullet travels down the bore for one turn of the rifling. Faster twists (fewer inches) suit longer, heavier bullets.")) R.twist = std::clamp(inches, 2.0, 80.0) * 25.4;
@@ -2728,6 +2730,73 @@ static void attachmentTab() {
 
 static void magazineTab();
 static void feedHelpRow();
+// (0.10.14, the owner's: "drop downs for the bolt/breech pieces and have the cartridge listed next to them") a
+// chamber's row: what closes its breech (bolts and breech parts first, each with the cartridges it closes already), and
+// its cartridge beside it
+static bool breechPick(const char* id, std::string& part, float w) {
+    auto& D = A.design;
+    bool ch = false;
+    ImGui::SetNextItemWidth(w);
+    std::string cur = part.empty() ? std::string("Pick what closes it") : bname(part);
+    if (ImGui::BeginCombo(id, cur.c_str())) {
+        for (int pass = 0; pass < 2; pass++) {
+            bool any = false;
+            for (auto& b : D.bodies) {
+                if (b.magazine || b.barrel.on) continue;
+                std::vector<std::string> cs = cartsClosedBy(D, b.id);
+                bool first = b.bolt || !cs.empty();
+                if (first != (pass == 0)) continue;
+                if (pass == 1 && !any) { ImGui::Separator(); any = true; }
+                if (ImGui::Selectable((b.name + "##bp" + b.id).c_str(), part == b.id)) { part = b.id; ch = true; }
+                std::string more;
+                for (auto& c : cs) if (b.name.find(c) == std::string::npos) more += (more.empty() ? "" : ", ") + c;
+                if (!more.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", more.c_str()); }
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ch) editedAny = true;
+    return ch;
+}
+static bool cartPick(const char* id, Cartridge& c, float w, bool* own = nullptr, const Cartridge* first = nullptr) {
+    bool ch = false;
+    ImGui::SetNextItemWidth(w);
+    std::string cur = own && !*own && first ? "= " + first->name : c.name;
+    if (ImGui::BeginCombo(id, cur.c_str())) {
+        if (own && first) {
+            if (ImGui::Selectable(("The same as the first (" + first->name + ")").c_str(), !*own)) { *own = false; ch = true; }
+            ImGui::Separator();
+        }
+        auto pick = [&](const Cartridge& p, const char* tag) {
+            if (ImGui::Selectable((p.name + tag).c_str(), (!own || *own) && c.name == p.name)) { c = p; if (own) *own = true; ch = true; }
+        };
+        for (auto& p : cartridgePresets()) pick(p, "##cp");
+        if (!A.userCarts.empty()) ImGui::Separator();
+        for (auto& p : A.userCarts) pick(p, "##cu");
+        ImGui::EndCombo();
+    }
+    if (tipHover()) ImGui::SetTooltip("The cartridge this chamber is cut for. Each chamber can take its own (a rifle over a shotgun,\na pistol with a shotgun barrel under it); a magazine feeds the first chamber.");
+    if (ch) editedAny = true;
+    return ch;
+}
+// captions over a full-width row of two dropdowns (the breech part, then its cartridge)
+static float twoCaptions(const char* a, const char* b, const char* tip) {
+    float w = ImGui::GetContentRegionAvail().x, sp = ImGui::GetStyle().ItemSpacing.x, x0 = ImGui::GetCursorPosX();
+    ImGui::TextDisabled("%s", a);
+    if (tip && tipHover()) ImGui::SetTooltip("%s", tip);
+    ImGui::SameLine(x0 + w * 0.55f + sp / 2);
+    ImGui::TextDisabled("%s", b);
+    return w * 0.55f - sp / 2;
+}
+// the first chamber's cartridge changed: barrels and fitted magazines follow
+static void firstCartridge(const Cartridge& c) {
+    auto& D = A.design;
+    auto& br = D.breech;
+    br.cart = c; br.cartImpulse = true; applyCartridge(br);
+    for (auto& b : D.bodies) if (b.barrel.on) { BarrelDef before = b.barrel; if (!b.barrel.muzzle()) { b.barrel.cart = c; refitBarrel(b, before); } break; }   // (with barrels: the first one's)
+    for (size_t i = 0; i < D.bodies.size(); i++) if (D.bodies[i].magazine && D.bodies[i].gen.on) generateMagazine(D, (int)i);
+    editedAny = true;
+}
 static void firingTab() {
     auto& D = A.design;
     auto& br = D.breech;
@@ -2758,17 +2827,31 @@ static void firingTab() {
     bool hasWell = std::any_of(D.joints.begin(), D.joints.end(), [](const JointDef& j) { return j.type == "magwell"; });
     const bool barrels = barrelCount(D) > 0;
     if (barrels && section("Barrels", true)) {  // drawn with the Barrel tool: chambers and muzzles come from them
-        muted("Each barrel has its chamber and muzzle built in. Pick what closes each one's breech (a bolt, a slide, a standing breech).");
+        muted("Each barrel has its chamber and muzzle built in, and can take its own cartridge. Pick what closes each one's breech.");
         int k = 0;
-        for (auto& b : D.bodies) {
+        for (size_t bi = 0; bi < D.bodies.size(); bi++) {
+            BodyDef& b = D.bodies[bi];
             if (!b.barrel.on) continue;
             ImGui::PushID(k);
             ImGui::PushFont(gFontBold, 15.0f); ImGui::Text("%s", b.name.c_str()); ImGui::PopFont();
-            ImGui::SameLine(); ImGui::TextDisabled("%s, %s", b.barrel.cart.name.c_str(), b.barrel.rifled ? "rifled" : "smoothbore");
-            if (k == 0) { pBody("Closed by", br.breech, false); if (br.breech.empty()) warn("Pick the part that closes this breech."); }
-            else if (k - 1 < (int)br.more.size()) {
-                if (pBody("Closed by", br.more[k - 1].breech, false)) commit();
-                pCheck("Loaded at the start", br.more[k - 1].loaded);
+            ImGui::SameLine(); ImGui::TextDisabled("%s", barrelKindName(barrelKindOf(b.barrel)));
+            if (ImGui::IsItemClicked()) { A.sel = {1, (int)bi, -1}; A.selVs.clear(); }
+            bool ml = b.barrel.muzzle();
+            if (k == 0 || k - 1 < (int)br.more.size()) {
+                std::string& part = k == 0 ? br.breech : br.more[k - 1].breech;
+                if (ml) { prop("Closed by"); muted("Its own breech plug (loaded from the muzzle)."); }
+                else {
+                    float w1 = twoCaptions("Closed by", "Cartridge", "What closes this barrel's breech, and the cartridge its chamber is cut for.");
+                    if (breechPick("##brk", part, w1)) commit();
+                    ImGui::SameLine();
+                    BarrelDef before = b.barrel;
+                    if (cartPick("##bcart", b.barrel.cart, -1)) {
+                        refitBarrel(b, before);
+                        if (k == 0) firstCartridge(b.barrel.cart);
+                    }
+                    if (part.empty()) warn("Pick the part that closes this breech.");
+                }
+                if (k > 0) pCheck("Loaded at the start", br.more[k - 1].loaded);
             }
             ImGui::PopID();
             k++;
@@ -2782,8 +2865,13 @@ static void firingTab() {
     if (!barrels && !br.hasFace) warn("Click where the cartridge head sits against the breech to finish setting it up.");
     if (!barrels && section("Breech and barrel", true)) {
         muted("Tip: the Barrel tool (on the left) draws a barrel with its chamber, bore and muzzle built in.");
-        pBody("Breech", br.breech, false);
-        if (tipHover()) ImGui::SetTooltip("The bolt or slide: the part whose face holds the cartridge.");
+        {
+            float w1 = twoCaptions("Closed by (the breech)", "Cartridge", "The bolt or slide: the part whose face holds the cartridge, and the cartridge beside it.");
+            breechPick("##brk0", br.breech, w1);
+            ImGui::SameLine();
+            Cartridge c = br.cart;
+            if (cartPick("##cart0", c, -1)) firstCartridge(c);
+        }
         pBody("Chamber", br.chamber, true);
         tutAnchor("firing:chamber");
         if (tipHover()) ImGui::SetTooltip("The barrel, or whatever holds the chamber.");
@@ -2795,7 +2883,7 @@ static void firingTab() {
     }
     if (!barrels && section("Chambers", !br.more.empty())) {
         muted(br.more.empty() ? "One chamber. Add more for a double, a volley gun, a pepperbox: each gets its own breech face and muzzle."
-                              : "Every chamber takes the same cartridge. The magazine, if any, feeds the first.");
+                              : "Each chamber can take its own cartridge. The magazine, if any, feeds the first.");
         int drop = -1;
         float w2 = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
         for (size_t k = 0; k < br.more.size(); k++) {
@@ -2803,8 +2891,13 @@ static void firingTab() {
             ImGui::PushID((int)k);
             ImGui::PushFont(gFontBold, 15.0f); ImGui::Text("Chamber %d", (int)k + 2); ImGui::PopFont();
             if (c.breech.empty()) c.breech = br.breech;
-            pBody("Breech##more", c.breech, false);
-            if (tipHover()) ImGui::SetTooltip("The part whose face closes this chamber. It can be the same as the first chamber's.");
+            {
+                float w1 = twoCaptions("Closed by", "Cartridge", "The part whose face closes this chamber (it can be the same as the first chamber's), and its cartridge.");
+                breechPick("##brkm", c.breech, w1);
+                ImGui::SameLine();
+                if (!c.ownCart) c.cart = br.cart;
+                cartPick("##cartm", c.cart, -1, &c.ownCart, &br.cart);
+            }
             pBody("Chamber##more", c.chamber, true);
             if (ImGui::Button("Place breech face##more", {w2, 0})) { setTool(Tool::Face); A.chamberEdit = (int)k; }
             ImGui::SameLine(); if (ImGui::Button("Place muzzle##more", {w2, 0})) { setTool(Tool::Muzzle); A.chamberEdit = (int)k; }
@@ -2838,12 +2931,7 @@ static void firingTab() {
         float bw = 30 * S();
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ImGui::GetStyle().ItemSpacing.x);
         if (ImGui::BeginCombo("##cart", br.cart.name.c_str())) {
-            auto pick = [&](const Cartridge& c) {
-                br.cart = c; br.cartImpulse = true; applyCartridge(br);
-                for (auto& b : D.bodies) if (b.barrel.on) { b.barrel.cart = c; break; }   // (with barrels: the first one's)
-                for (size_t i = 0; i < D.bodies.size(); i++) if (D.bodies[i].magazine && D.bodies[i].gen.on) generateMagazine(D, (int)i);
-                editedAny = true;
-            };
+            auto pick = [&](const Cartridge& c) { firstCartridge(c); };
             for (auto& c : cartridgePresets()) if (ImGui::Selectable(c.name.c_str(), br.cart.name == c.name)) pick(c);
             if (!A.userCarts.empty()) ImGui::Separator();
             for (auto& c : A.userCarts) if (ImGui::Selectable((c.name + "##u").c_str(), br.cart.name == c.name)) pick(c);

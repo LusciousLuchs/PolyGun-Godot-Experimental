@@ -211,19 +211,28 @@ static std::vector<std::vector<csg::Poly>> partCutters(const BodyDef& d, V2 c) {
         // chamber's walls are the cartridge physics' business, not the solid's)
         const Cartridge& ct = d.barrel.cart;
         double L = std::hypot(muz.x - rear.x, muz.y - rear.y);
+        // (0.10.14) never wider than the barrel itself: a 12 gauge chamber cut in a 9 mm barrel took the whole part away.
+        // (The panel refits the outline when the cartridge changes; this keeps older blueprints showing.)
+        double most = 1e9, mostBore = 1e9;
+        if (d.round) {
+            carve::RoundAxis rx = carve::roundAxis(d);
+            double rmin = rx.R;
+            for (auto& p : outlineOf(d)) { double v = std::fabs(rx.dir.x * (p.y - rx.o.y) - rx.dir.y * (p.x - rx.o.x)); if (v > 0.5) rmin = std::min(rmin, v); }
+            most = std::max(0.5, 2 * rx.R - 1.0); mostBore = std::max(0.5, 2 * rmin - 1.0);
+        }
         V2 u{(muz.x - rear.x) / L, (muz.y - rear.y) / L};
         if (d.barrel.muzzle()) {   // (0.10.2) loaded from the muzzle: one bore, closed by the breech plug, no chamber
             V2 face, m2;
             muzzle::boreEnds(d, face, m2);
             CarveDef bo; bo.shape = "circle"; bo.at = muz; bo.atZ = 0; bo.dx = -u.x; bo.dy = -u.y; bo.dz = 0;
-            bo.w = bo.h = d.barrel.bore; bo.depth = std::max(1.0, std::hypot(muz.x - face.x, muz.y - face.y));
+            bo.w = bo.h = std::min(mostBore, d.barrel.bore); bo.depth = std::max(1.0, std::hypot(muz.x - face.x, muz.y - face.y));
             cuts.push_back(bo);
             goto cylinder;
         }
         CarveDef ch; ch.shape = "circle"; ch.at = rear; ch.atZ = 0; ch.dx = u.x; ch.dy = u.y; ch.dz = 0;
-        ch.w = ch.h = std::max(ct.baseDia, ct.shoulderDia) + 0.4; ch.depth = ct.caseLen;
+        ch.w = ch.h = std::min(most, std::max(ct.baseDia, ct.shoulderDia) + 0.4); ch.depth = ct.caseLen;
         cuts.push_back(ch);
-        CarveDef bo = ch; bo.at = muz; bo.dx = -u.x; bo.dy = -u.y; bo.w = bo.h = ct.bulletDia; bo.depth = std::max(1.0, L - ct.caseLen + 0.5);
+        CarveDef bo = ch; bo.at = muz; bo.dx = -u.x; bo.dy = -u.y; bo.w = bo.h = std::min(mostBore, ct.bulletDia); bo.depth = std::max(1.0, L - ct.caseLen + 0.5);
         cuts.push_back(bo);
         // (the rifling is drawn as a spiral along the bore: see drawRifling)
     }

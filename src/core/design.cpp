@@ -542,6 +542,165 @@ void syncBarrels(Design& d) {
     }
     br.more = more;
 }
+// ---- (0.10.14) barrel kinds, refitting, names from what parts do
+const char* barrelKindName(int k) {
+    static const char* n[] = {"Rifled, bored through", "Smoothbore, bored through", "Smoothbore musket", "Rifled musket"};
+    return n[std::clamp(k, 0, 3)];
+}
+int barrelKindOf(const BarrelDef& b) {
+    if (b.muzzle()) return b.rifled ? BK_RIFLED_MUSKET : BK_MUSKET;
+    return b.rifled ? BK_RIFLED : BK_SMOOTH;
+}
+Cartridge barrelProfileCart(const BarrelDef& b) {
+    Cartridge c = b.cart;
+    if (b.muzzle()) { c.baseDia = c.rimDia = c.shoulderDia = b.bore + 4; c.bulletDia = b.bore; c.caseLen = 40; }   // (a thick breech end, like a musket's flats)
+    return c;
+}
+static const double MUSKET_BORE = 17.53, RIFLED_MUSKET_BORE = 14.73;   // .69 (a smoothbore musket), .58 (a rifled musket)
+static void barrelOutline(BodyDef& b, V2 rear, V2 muzzle, const Cartridge& cart) {   // thick over the chamber, slimmer beyond
+    double dx = muzzle.x - rear.x, dy = muzzle.y - rear.y, L = std::hypot(dx, dy);
+    if (L < 1e-6) return;
+    V2 u{dx / L, dy / L}, n{-u.y, u.x};
+    double rc = cart.headDia() / 2 + 4, rm = std::min(rc, std::max(cart.bulletDia / 2 + 3.5, rc * 0.55)), lc = cart.caseLen + 8;
+    auto at = [&](double s, double r) { return V2{rear.x + u.x * s + n.x * r, rear.y + u.y * s + n.y * r}; };
+    if (L > lc + 20) b.pts = {at(0, rc), at(lc, rc), at(lc + 15, rm), at(L, rm), at(L, -rm), at(lc + 15, -rm), at(lc, -rc), at(0, -rc)};
+    else b.pts = {at(0, rc), at(L, rc), at(L, -rc), at(0, -rc)};
+    b.rad.assign(b.pts.size(), 0.0); b.bulge.assign(b.pts.size(), 0.0);
+    b.thick = 2 * rc;
+}
+BodyDef makeBarrelPart(V2 rear, V2 muzzle, const Cartridge& cartIn, int kind) {
+    BodyDef b;
+    double dx = muzzle.x - rear.x, dy = muzzle.y - rear.y;
+    double ang = std::atan2(dy, dx) * 180 / PI_;
+    bool level = std::fabs(ang) < 3 || std::fabs(std::fabs(ang) - 180) < 3;
+    if (level) { dy = 0; muzzle.y = rear.y; }
+    b.layer = "ABC"; b.fixed = true; b.color = "#3f4654"; b.round = true; b.roundAxis = level ? 0 : 2;
+    b.barrel.on = true; b.barrel.cart = cartIn;
+    b.barrel.rifled = cartIn.kind != "shotshell";   // shot goes down a smooth bore; bullets, a rifled one
+    if (kind == BK_RIFLED) b.barrel.rifled = true;
+    if (kind == BK_SMOOTH) b.barrel.rifled = false;
+    if (kind == BK_MUSKET || kind == BK_RIFLED_MUSKET) {
+        b.barrel.kind = "muzzle";
+        b.barrel.rifled = kind == BK_RIFLED_MUSKET;
+        b.barrel.bore = b.barrel.rifled ? RIFLED_MUSKET_BORE : MUSKET_BORE;
+        if (b.barrel.rifled) { b.barrel.shot = "minie"; b.barrel.twist = 72 * 25.4; b.barrel.grooves = 3; }   // (a Minie ball down a slow twist)
+    }
+    barrelOutline(b, rear, muzzle, barrelProfileCart(b.barrel));
+    fixShape(b);
+    carve::RoundAxis ax = carve::roundAxis(b);
+    b.barrel.muzzleEnd = dx * ax.dir.x + dy * ax.dir.y >= 0 ? 1 : -1;
+    return b;
+}
+bool refitBarrel(BodyDef& b, const BarrelDef& before) {
+    if (!b.barrel.on || b.pts.size() < 3 || !b.mesh.v.empty()) return false;
+    BodyDef old = b; old.barrel = before;
+    V2 r, m;
+    if (!barrelEnds(old, r, m)) return false;
+    Cartridge oc = barrelProfileCart(before), nc = barrelProfileCart(b.barrel);
+    {   // the outline the Barrel tool drew for the old one: drawn again for the new one
+        BodyDef was = b; barrelOutline(was, r, m, oc);
+        bool same = was.pts.size() == b.pts.size();
+        for (size_t i = 0; same && i < b.pts.size(); i++) same = std::fabs(was.pts[i].x - b.pts[i].x) < 0.05 && std::fabs(was.pts[i].y - b.pts[i].y) < 0.05;
+        for (size_t i = 0; same && i < b.rad.size(); i++) same = b.rad[i] < 0.01 && (i >= b.bulge.size() || std::fabs(b.bulge[i]) < 0.01);
+        if (same) {
+            if (std::fabs(oc.headDia() - nc.headDia()) < 1e-6 && std::fabs(oc.bulletDia - nc.bulletDia) < 1e-6 && std::fabs(oc.caseLen - nc.caseLen) < 1e-6) return false;
+            barrelOutline(b, r, m, nc);
+            return true;
+        }
+    }
+    // a shape of the player's own: only thickened where the chamber or the bore would come through its wall
+    carve::RoundAxis ax = carve::roundAxis(b);
+    V2 u{m.x - r.x, m.y - r.y};
+    double L = std::hypot(u.x, u.y);
+    if (L < 1e-6) return false;
+    u = {u.x / L, u.y / L};
+    const double WALL = 1.2;
+    bool ml = b.barrel.muzzle();
+    double chamberR = std::max(nc.baseDia, nc.shoulderDia) / 2 + 0.2, boreR = (ml ? b.barrel.bore : nc.bulletDia) / 2, deep = ml ? 0 : nc.caseLen;
+    bool moved = false;
+    double most = 0;
+    for (auto& p : b.pts) {
+        double s = (p.x - r.x) * u.x + (p.y - r.y) * u.y;
+        double v = ax.dir.x * (p.y - ax.o.y) - ax.dir.y * (p.x - ax.o.x);
+        double need = (s < deep + 1 ? chamberR : boreR) + WALL;
+        most = std::max(most, need);
+        if (std::fabs(v) >= need || std::fabs(v) < 1e-6) continue;
+        double k = (need - std::fabs(v)) * (v > 0 ? 1 : -1);
+        p.x += -ax.dir.y * k; p.y += ax.dir.x * k;
+        moved = true;
+    }
+    if (b.thick < 2 * most) { b.thick = 2 * most; moved = true; }
+    return moved;
+}
+void setBarrelKind(BodyDef& b, int kind) {
+    if (!b.barrel.on || barrelKindOf(b.barrel) == kind) return;
+    BarrelDef before = b.barrel;
+    auto& R = b.barrel;
+    bool ml = kind == BK_MUSKET || kind == BK_RIFLED_MUSKET;
+    if (ml && !R.muzzle()) {   // to a musket: the bore it had (a cartridge barrel's), or the usual for that kind of musket
+        R.kind = "muzzle";
+        R.bore = std::round(R.cart.bulletDia * 100) / 100;
+        if (R.bore < 7) R.bore = kind == BK_RIFLED_MUSKET ? RIFLED_MUSKET_BORE : MUSKET_BORE;
+    }
+    if (!ml) R.kind.clear();
+    R.rifled = kind == BK_RIFLED || kind == BK_RIFLED_MUSKET;
+    if (kind == BK_RIFLED_MUSKET && R.shot == "ball" && !before.rifled) R.shot = "minie";
+    if (kind == BK_MUSKET && R.shot == "minie") R.shot = "ball";
+    refitBarrel(b, before);
+}
+bool defaultPartName(const std::string& n) {
+    if (n.empty()) return true;
+    if (n.rfind("Part ", 0) != 0 || n.size() < 6) return false;
+    size_t i = 5;
+    while (i < n.size() && std::isdigit((unsigned char)n[i])) i++;
+    return i > 5 && (i == n.size() || n.compare(i, std::string::npos, " copy") == 0);
+}
+std::vector<std::string> cartsClosedBy(const Design& d, const std::string& part) {
+    std::vector<std::string> out;
+    if (!d.breech.on || part.empty()) return out;
+    auto add = [&](const std::string& n) { if (std::find(out.begin(), out.end(), n) == out.end()) out.push_back(n); };
+    auto nameOf = [&](const std::string& chamber, const Cartridge& c) {
+        int i = d.bodyIndex(chamber);
+        if (i >= 0 && d.bodies[i].barrel.muzzle()) return muzzle::caliberName(d.bodies[i].barrel.bore) + " ball";
+        return c.name;
+    };
+    if (d.breech.breech == part) add(nameOf(d.breech.chamber, d.breech.cart));
+    for (auto& c : d.breech.more) if (c.breech == part) add(nameOf(c.chamber, c.ownCart ? c.cart : d.breech.cart));
+    return out;
+}
+std::string roleName(const Design& d, const BodyDef& b) {
+    auto join = [](const std::vector<std::string>& v) { std::string s; for (auto& x : v) s += (s.empty() ? "" : ", ") + x; return s; };
+    if (b.barrel.on) {
+        int n = 0;
+        for (auto& o : d.bodies) { if (&o == &b) break; if (o.barrel.on) n++; }
+        std::string what = b.barrel.muzzle() ? muzzle::caliberName(b.barrel.bore) + (b.barrel.rifled ? " rifled musket" : " musket")
+                                             : b.barrel.cart.name + (!b.barrel.rifled && b.barrel.cart.kind != "shotshell" ? ", smoothbore" : "");
+        return (n ? "Barrel " + std::to_string(n + 1) : std::string("Barrel")) + " (" + what + ")";
+    }
+    if (b.magazine && d.breech.on)
+        return std::string(b.magFixed ? "Built-in magazine" : "Magazine") + " (" + std::to_string(b.magCap) + " rounds, " + d.breech.cart.name + ")";
+    std::vector<std::string> cs = cartsClosedBy(d, b.id);
+    if (!cs.empty()) return std::string(b.fixed && !b.bolt ? "Breech block" : "Bolt") + " (" + join(cs) + ")";
+    if (b.bolt) return "Bolt";
+    return "";
+}
+void autoNameParts(Design& d) {
+    std::set<std::string> taken;
+    for (auto& b : d.bodies) if (!b.nameAuto && !defaultPartName(b.name)) taken.insert(b.name);
+    for (size_t i = 0; i < d.bodies.size(); i++) {
+        BodyDef& b = d.bodies[i];
+        if (!b.nameAuto && !defaultPartName(b.name)) continue;
+        std::string r = roleName(d, b);
+        if (r.empty()) {   // it no longer does that job: back to a plain name
+            if (b.nameAuto) { b.name = "Part " + std::to_string(i + 1); b.nameAuto = false; }
+            continue;
+        }
+        std::string n = r;
+        for (int k = 2; taken.count(n); k++) n = r + " " + std::to_string(k);
+        taken.insert(n);
+        b.name = n; b.nameAuto = true;
+    }
+}
 void applyCartridge(BreechDef& b) {
     b.roundLen = b.cart.oal;
     b.roundDia = b.cart.headDia();
@@ -1403,6 +1562,7 @@ std::string designToJson(const Design& d, bool pretty) {
                    {"thick", b.thick}, {"z", b.z}, {"color", b.color}, {"damp", b.damp}, {"ghost", b.ghost}};
         if (b.smooth > 0) jb["smooth"] = b.smooth;
         if (b.bolt) jb["bolt"] = true;
+        if (b.nameAuto) jb["nameAuto"] = true;
         if (b.acrossMin != 0 || b.acrossMax != 0) jb["across"] = {{"min", b.acrossMin}, {"max", b.acrossMax}, {"k", b.acrossK}};
         if (b.fcg) jb["fcg"] = true;
         if (b.glows) jb["glow"] = {{"color", b.glowColor}, {"light", b.glowLight}};
@@ -1798,6 +1958,7 @@ bool designFromJson(const std::string& text, Design& out, std::string* err) {
         b.ghost = opt<bool>(jb, "ghost", b.fixed);
         b.smooth = std::clamp(opt<double>(jb, "smooth", 0.0), 0.0, 1.0);
         b.bolt = opt<bool>(jb, "bolt", false);
+        b.nameAuto = opt<bool>(jb, "nameAuto", false);
         if (jb.contains("across") && jb["across"].is_object()) {
             const auto& ja = jb["across"];
             b.acrossMin = std::min(0.0, opt<double>(ja, "min", 0.0)); b.acrossMax = std::max(0.0, opt<double>(ja, "max", 0.0));

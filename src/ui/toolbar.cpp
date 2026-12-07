@@ -317,10 +317,11 @@ void toolRail() {
         ImGui::SetNextWindowBgAlpha(0.88f);
         ImGui::Begin("##barrelkind", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoMove);
         ImGui::TextDisabled("Barrel");
-        static const char* kinds[4][2] = {{ICON_FA_RING "  Rifled", "Chambered for a cartridge, rifled: spins the bullet so it flies point first"},
-                                          {ICON_FA_CIRCLE "  Smooth bore", "Chambered for a cartridge, no rifling: for shot and slugs"},
-                                          {ICON_FA_GRIP_LINES "  Bored through", "A plain tube with a hole right through it: no chamber, nothing fires from it"},
-                                          {ICON_FA_FIRE "  Musket", "Loaded from the muzzle: powder, then a ball (or a paper cartridge), rammed home,\nfired by a percussion cap. Any bore you like; a slightly big ball still goes (soft lead)."}};
+        // (0.10.14, the owner's: "smoothbore musket, rifled musket, smoothbore bored through and rifled bored through")
+        static const char* kinds[4][2] = {{ICON_FA_RING "  Rifled, bored through", "Bored right through and chambered at the back for a cartridge, loaded from the breech.\nRifled: spiral grooves spin the bullet so it flies point first."},
+                                          {ICON_FA_CIRCLE "  Smoothbore, bored through", "Bored right through and chambered at the back for a cartridge, loaded from the breech.\nNo rifling: for shot and slugs."},
+                                          {ICON_FA_FIRE "  Smoothbore musket", "Closed by a breech plug, loaded from the muzzle: powder, then a ball (or a paper cartridge),\nrammed home, fired by a percussion cap. Starts at .69; any bore you like. A slightly big ball still goes (soft lead)."},
+                                          {ICON_FA_FIRE_FLAME_CURVED "  Rifled musket", "Closed by a breech plug, loaded from the muzzle, rifled: a Minie ball goes down loose and\nflares into the grooves when it fires. Starts at .58; any bore you like."}};
         for (int k = 0; k < 4; k++) {
             if (accentButton(kinds[k][0], A.barrelKind == k)) A.barrelKind = k;
             if (tipHover()) ImGui::SetTooltip("%s", kinds[k][1]);

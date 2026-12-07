@@ -483,31 +483,8 @@ V2 measureSnap(V2 w) {
     for (auto& j : A.design.joints) { consider(j.p, 0); for (auto& q : j.path) consider(q, 0); }
     return best;
 }
-// A barrel from the breech end (rear) to the muzzle: thick over the chamber, slimmer beyond it; turned round.
-BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cartIn, int kind) {
-    BodyDef b;
-    Cartridge cart = cartIn;
-    const double mlBore = 13.72;   // a musket barrel starts at .54; its panel sets any bore
-    if (kind == 3) { cart.baseDia = cart.rimDia = cart.shoulderDia = mlBore + 4; cart.bulletDia = mlBore; cart.caseLen = 40; }   // (a thick breech end, like a musket's flats)
-    double dx = muzzle.x - rear.x, dy = muzzle.y - rear.y, L = std::hypot(dx, dy);
-    double ang = std::atan2(dy, dx) * 180 / 3.14159265358979;
-    bool level = std::fabs(ang) < 3 || std::fabs(std::fabs(ang) - 180) < 3;
-    if (level) { dy = 0; muzzle.y = rear.y; L = std::fabs(dx); }
-    V2 u{dx / L, dy / L}, n{-u.y, u.x};
-    double rc = cart.headDia() / 2 + 4, rm = std::min(rc, std::max(cart.bulletDia / 2 + 3.5, rc * 0.55)), lc = cart.caseLen + 8;
-    auto at = [&](double s, double r) { return V2{rear.x + u.x * s + n.x * r, rear.y + u.y * s + n.y * r}; };
-    if (L > lc + 20) b.pts = {at(0, rc), at(lc, rc), at(lc + 15, rm), at(L, rm), at(L, -rm), at(lc + 15, -rm), at(lc, -rc), at(0, -rc)};
-    else b.pts = {at(0, rc), at(L, rc), at(L, -rc), at(0, -rc)};
-    b.layer = "ABC"; b.fixed = true; b.color = "#3f4654"; b.round = true; b.roundAxis = level ? 0 : 2; b.thick = 2 * rc;
-    b.barrel.on = true; b.barrel.cart = cart;
-    b.barrel.rifled = cart.kind != "shotshell";   // shot goes down a smooth bore; bullets, a rifled one
-    if (kind == 1) b.barrel.rifled = false;
-    if (kind == 3) { b.barrel.kind = "muzzle"; b.barrel.bore = mlBore; b.barrel.rifled = false; b.barrel.cart = cartIn; }
-    fixShape(b);
-    carve::RoundAxis ax = carve::roundAxis(b);
-    b.barrel.muzzleEnd = dx * ax.dir.x + dy * ax.dir.y >= 0 ? 1 : -1;
-    return b;
-}
+// A barrel from the breech end (rear) to the muzzle (core makeBarrelPart: kind = BarrelKind)
+BodyDef makeBarrel(V2 rear, V2 muzzle, const Cartridge& cart, int kind) { return makeBarrelPart(rear, muzzle, cart, kind); }
 void deleteSel() {
     auto& D = A.design;
     if (A.sel.kind == 1 && A.sel.idx < (int)D.bodies.size() && A.selCarve >= 0 && A.selCarve < (int)D.bodies[A.sel.idx].carves.size()) {
@@ -1399,27 +1376,13 @@ void buildInput(bool overUI) {
                 const Cartridge& cart = A.design.breech.on ? A.design.breech.cart : cartridgePresets()[0];
                 BodyDef br = makeBarrel(a, w, cart, A.barrelKind);
                 br.id = uid(); br.name = barrelCount(A.design) ? "Barrel " + std::to_string(barrelCount(A.design) + 1) : "Barrel";
-                if (A.barrelKind == 2) {   // bored through: a plain tube with a hole end to end, not a barrel (nothing fires from it)
-                    V2 r0, m0;
-                    barrelEnds(br, r0, m0);
-                    double L = std::hypot(m0.x - r0.x, m0.y - r0.y);
-                    br.barrel = BarrelDef();
-                    br.name = "Tube " + std::to_string(A.design.bodies.size() + 1);
-                    CarveDef cv; cv.shape = "circle"; cv.at = r0; cv.atZ = 0; cv.dx = (m0.x - r0.x) / L; cv.dy = (m0.y - r0.y) / L; cv.dz = 0;
-                    cv.w = cv.h = std::max(0.5, std::round(cart.bulletDia * 2) / 2); cv.depth = L; cv.name = "Bore";
-                    br.carves.push_back(cv);
-                    A.design.bodies.push_back(br);
-                    A.sel = {1, (int)A.design.bodies.size() - 1, -1};
-                    commit();
-                    toast("A tube bored right through: no chamber, nothing fires from it. Sleeves, shrouds, a pepperbox's blank.");
-                    A.tool = Tool::Select;
-                    return;
-                }
+                br.nameAuto = true;   // (named from what it is: "Barrel (9x19mm)")
                 A.design.bodies.push_back(br);
                 A.sel = {1, (int)A.design.bodies.size() - 1, -1};
                 syncBarrels(A.design);
                 commit();
-                if (A.barrelKind == 3) toast("Musket barrel drawn: loaded from the muzzle (R on the test bench: powder, ball, ram, cap). Bore, ball and powder are in its panel.");
+                if (A.barrelKind == BK_MUSKET || A.barrelKind == BK_RIFLED_MUSKET)
+                    toast(std::string(A.barrelKind == BK_RIFLED_MUSKET ? "Rifled musket" : "Smoothbore musket") + " barrel drawn: loaded from the muzzle (R on the test bench: powder, ball, ram, cap). Bore, ball and powder are in its panel.");
                 else toast(A.design.breech.breech.empty() ? "Barrel drawn. In Firing, pick the part that closes its breech (a bolt, a slide, a standing breech)."
                                                     : "Barrel drawn, chambered for " + cart.name + ". Change it in its panel.");
             } else toast("Drag from the breech end to the muzzle.");

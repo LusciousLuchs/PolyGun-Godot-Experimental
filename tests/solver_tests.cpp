@@ -4936,6 +4936,93 @@ static void muzzleLoaders() {
         CHECK(pullAndHold(*S, 0.3) == 1 && !S->spent, "fires and leaves no case");
     }
 }
+// (0.10.14) Barrels: four kinds, refitted round a new cartridge (a 12 gauge chamber in a 9 mm barrel took the whole
+// barrel away), a cartridge per chamber, and parts named from what they do
+static void barrelRework() {
+    std::printf("Barrel kinds, refitting, calibers per chamber, names\n");
+    const Cartridge* nine = nullptr; const Cartridge* twelve = nullptr; const Cartridge* rifle = nullptr;
+    for (auto& c : cartridgePresets()) {
+        if (!nine && c.name.find("9x19") != std::string::npos) nine = &c;
+        if (!twelve && c.kind == "shotshell") twelve = &c;
+        if (!rifle && c.name.find("5.56") != std::string::npos) rifle = &c;
+    }
+    CHECK(nine && twelve && rifle, "9 mm, a shotshell and 5.56 are in the list");
+    if (!nine || !twelve || !rifle) return;
+    auto wallOK = [](const BodyDef& b) {   // the chamber and bore stay inside the outline
+        carve::RoundAxis ax = carve::roundAxis(b);
+        Cartridge c = barrelProfileCart(b.barrel);
+        double minR = 1e9;
+        for (auto& p : outlineOf(b)) minR = std::min(minR, std::fabs(ax.dir.x * (p.y - ax.o.y) - ax.dir.y * (p.x - ax.o.x)));
+        double needBore = (b.barrel.muzzle() ? b.barrel.bore : c.bulletDia) / 2 + 1, needCh = std::max(c.baseDia, c.shoulderDia) / 2 + 1;
+        return minR >= needBore && ax.R >= needCh;
+    };
+    for (int k = 0; k < 4; k++) {
+        BodyDef b = makeBarrelPart({0, 0}, {300, 0}, *nine, k);
+        CHECK(barrelKindOf(b.barrel) == k, (std::string("the tool makes a ") + barrelKindName(k)).c_str());
+        CHECK(wallOK(b), (std::string(barrelKindName(k)) + ": bore inside its walls").c_str());
+    }
+    {   // drawn for 9 mm, changed to 12 gauge: redrawn round it
+        BodyDef b = makeBarrelPart({0, 0}, {300, 0}, *nine, BK_RIFLED);
+        BarrelDef before = b.barrel; b.barrel.cart = *twelve;
+        CHECK(!wallOK(b), "a 12 gauge chamber doesn't fit the 9 mm barrel's outline");
+        CHECK(refitBarrel(b, before) && wallOK(b), "refitted: the 12 gauge's chamber and bore are inside the walls");
+        BodyDef fresh = makeBarrelPart({0, 0}, {300, 0}, *twelve, BK_RIFLED);
+        bool same = fresh.pts.size() == b.pts.size();
+        for (size_t i = 0; same && i < b.pts.size(); i++) same = std::fabs(fresh.pts[i].x - b.pts[i].x) < 0.01 && std::fabs(fresh.pts[i].y - b.pts[i].y) < 0.01;
+        CHECK(same && std::fabs(fresh.thick - b.thick) < 0.01, "the tool's own outline is drawn again as if drawn for 12 gauge");
+    }
+    {   // a barrel shaped by hand (a plain bar): only thickened where it would break through
+        BodyDef b = makeBarrelPart({0, 0}, {300, 0}, *nine, BK_RIFLED);
+        b.pts = {{0, -7}, {300, -7}, {300, 7}, {0, 7}}; fixShape(b); b.thick = 14;
+        BarrelDef before = b.barrel; b.barrel.cart = *rifle;
+        CHECK(!refitBarrel(b, before) && wallOK(b), "5.56 still fits inside a 14 mm bar: left alone");
+        before = b.barrel; b.barrel.cart = *twelve;
+        CHECK(refitBarrel(b, before) && wallOK(b) && b.pts.size() == 4, "a hand-shaped barrel keeps its corners, pushed out round 12 gauge");
+        double x0 = 1e9, x1 = -1e9; for (auto& p : b.pts) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); }
+        CHECK(std::fabs(x0) < 1e-6 && std::fabs(x1 - 300) < 1e-6, "its length unchanged");
+        before = b.barrel; b.barrel.cart = *nine;
+        CHECK(!refitBarrel(b, before), "a smaller cartridge leaves a hand-shaped barrel alone");
+    }
+    {   // made into a musket and back
+        BodyDef b = makeBarrelPart({0, 0}, {800, 0}, *nine, BK_SMOOTH);
+        setBarrelKind(b, BK_RIFLED_MUSKET);
+        CHECK(b.barrel.muzzle() && b.barrel.rifled && b.barrel.shot == "minie" && std::fabs(b.barrel.bore - std::round(nine->bulletDia * 100) / 100) < 1e-6 && wallOK(b),
+              "a rifled musket: a Minie ball, the bore it had, inside its walls");
+        setBarrelKind(b, BK_MUSKET);
+        CHECK(b.barrel.muzzle() && !b.barrel.rifled && b.barrel.shot == "ball" && wallOK(b), "a smoothbore musket: a round ball");
+        BarrelDef before = b.barrel; b.barrel.bore = 25.4;
+        CHECK(refitBarrel(b, before) && wallOK(b), "a 1 inch bore: the barrel grows round it");
+        setBarrelKind(b, BK_RIFLED);
+        CHECK(!b.barrel.muzzle() && b.barrel.rifled, "back to bored through and rifled");
+    }
+    {   // two barrels, each its own cartridge: both fire, each with its own
+        Design d = loadPreset("derringer");
+        d.breech.more[0].ownCart = true; d.breech.more[0].cart = *nine;
+        Design back; CHECK(designFromJson(designToJson(d), back) && back.breech.more[0].ownCart && back.breech.more[0].cart.name == nine->name, "the second chamber's cartridge is saved");
+        auto S = sim::build(d); sim::run(*S, 0.05);
+        int shots = pullAndHold(*S, 0.3); shots += pullAndHold(*S, 0.3);
+        CHECK(shots == 2, "both chambers fire");
+        CHECK(S->chambers.size() == 2 && S->chambers[1].cart.name == nine->name && S->design.breech.cart.name != nine->name, "the second is cut for 9 mm, the first for its own");
+    }
+    {   // names from what parts do
+        Design d = loadPreset("blowback");
+        int slide = d.bodyIndex(d.breech.breech), mag = -1;
+        for (int i = 0; i < (int)d.bodies.size(); i++) if (d.bodies[i].magazine) mag = i;
+        std::string slideName = d.bodies[slide].name;
+        d.bodies[mag].name = "Part 12";
+        autoNameParts(d);
+        CHECK(d.bodies[slide].name == slideName, "a part you named keeps its name");
+        CHECK(d.bodies[mag].nameAuto && d.bodies[mag].name.rfind("Magazine (", 0) == 0 && d.bodies[mag].name.find(d.breech.cart.name) != std::string::npos,
+              ("an unnamed magazine is named from what it holds: " + d.bodies[mag].name).c_str());
+        d.bodies[mag].magCap += 5; autoNameParts(d);
+        CHECK(d.bodies[mag].name.find(std::to_string(d.bodies[mag].magCap)) != std::string::npos, "it follows its size");
+        d.bodies[slide].name = "Part 3"; autoNameParts(d);
+        CHECK(d.bodies[slide].name.rfind("Bolt (", 0) == 0, ("the part closing the breech is the bolt: " + d.bodies[slide].name).c_str());
+        d.bodies[mag].magazine = false; autoNameParts(d);
+        CHECK(!d.bodies[mag].nameAuto && defaultPartName(d.bodies[mag].name), "no longer a magazine: a plain name again");
+        Design e; CHECK(designFromJson(designToJson(d), e) && e.bodies[slide].nameAuto, "kept as named-from-its-job when saved");
+    }
+}
 int main() {
     if (const char* only = std::getenv("GUNSMITH_TESTONLY")) {   // (one quick group while working on it)
         std::string o = only;
@@ -4982,11 +5069,13 @@ int main() {
         else if (o == "animversions") animVersionsTest();
         else if (o == "hand") handSkinTest();
         else if (o == "muzzle") muzzleLoaders();
+        else if (o == "barrels") barrelRework();
         std::printf(failures ? "\n%d check(s) failed\n" : "\nAll checks passed\n", failures);
         return failures ? 1 : 0;
     }
     shotSounds();
     muzzleLoaders();
+    barrelRework();
     handSkinTest();
     fittingAttachments();
     attachmentsData();

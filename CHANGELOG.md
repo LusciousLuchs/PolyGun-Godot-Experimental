@@ -8,6 +8,21 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.14-alpha
+
+### Barrels
+- The Barrel tool now makes four kinds: **rifled, bored through** and **smoothbore, bored through** (open at the back, chambered for a cartridge, loaded from the breech), and **smoothbore musket** (.69) and **rifled musket** (.58, Minie ball), loaded from the muzzle.
+- A barrel's panel picks between the four in one list, and turning one into another keeps it working.
+- Fixed: changing a barrel's cartridge could make the whole barrel vanish. A barrel now grows round a bigger cartridge or bore; one you shaped yourself is only thickened where the chamber would break through.
+
+### Several calibers on one gun
+- Every chamber can take its own cartridge, with or without the Barrel tool: a rifle over a shotgun, a pistol with a shotgun barrel under it. The magazine feeds the first.
+- The Firing tab shows each chamber as a row: what closes its breech, and its cartridge right beside it. The breech list puts bolts first and shows which cartridges each part already closes.
+
+### Parts that name themselves
+- A part you haven't named is named from its job, and follows along: *Bolt (9x19mm)*, *Magazine (17 rounds, 9x19mm)*, *Barrel 2 (12 gauge)*. Change the cartridge or the magazine size and the name changes too.
+- Type a name of your own and it's kept.
+
 ## 0.10.13-alpha
 
 ### Finishes with real depth

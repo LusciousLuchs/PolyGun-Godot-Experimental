@@ -113,6 +113,7 @@ void commit() {
         if (designFromJson(A.lastSnap, prev)) syncMirrors(A.design, &prev, A.sel.kind == 1 ? A.sel.idx : -1);
     }
     syncBarrels(A.design);  // barrels set the firing system's chambers and muzzles
+    autoNameParts(A.design);   // (0.10.14) bolts, magazines and barrels named from what they do, unless you named them
     autoAttach(A.design);   // an attachment: where it mounts and its lenses, unless set by hand
     for (auto& b : A.design.bodies) {   // a fitted magazine reshaped by hand keeps its new shape (it's not refitted over it)
         if (!b.gen.on || b.gen.byHand || b.gen.pts0.empty()) continue;
