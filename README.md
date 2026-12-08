@@ -299,6 +299,16 @@ cmake -S . -B build && cmake --build build -j && ./build/gunsmith3d_tests
 
 `.github/workflows/build.yml` builds the Windows .exe and runs the core tests on GitHub Actions.
 
+**The Godot version (in progress).** PolyGun is moving to the [Godot engine](https://godotengine.org) (4.5 or newer). The core (`src/core`: physics, designs, cartridges) runs unchanged inside Godot as a plug-in (GDExtension, `src/godot/`); the Godot project in `godot/` draws it. Build the plug-in, then open `godot/` in Godot:
+
+```sh
+cmake -S . -B build-godot -DGUNSMITH_GODOT=ON && cmake --build build-godot --target polygun_godot -j
+# Windows plug-in from Linux:
+cmake -S . -B build-godot-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-gcc.cmake -DGUNSMITH_GODOT=ON && cmake --build build-godot-win --target polygun_godot -j
+```
+
+Both write into `godot/bin/`. `godot --path godot -- --dev` adds the example guns to the bench (they're kept for testing only); `-- --example blowback --frames 300 --fire-at 20 --auto --shot out.png` fires one and saves a picture. Export with `godot --headless --path godot --export-release "Windows Desktop"` (needs Godot's export templates).
+
 ## Map editor
 
 Maps are built the way early-2000s shooters were (Radiant, the idTech editor behind Doom 3, Medal of Honor and Call of Duty): out of **brushes**, solid convex blocks you draw, cut and texture. For now everything is static: no physics props.
@@ -335,6 +345,7 @@ src/core/      the gun itself. No graphics, no UI. The tests use this layer alon
   design.*       parts, joints, cartridges, magazine maker, knife/mirror geometry, blueprint JSON
   solver.*       mechanism physics: rigid bodies and XPBD constraints at 8 kHz
   cartridges.cpp rounds and cases as physical parts: lips, feed, chamber, extractor, ejection, malfunctions
+  partmesh.*     a part's 3D solid without any graphics library (for Godot)
   reliability.*  the reliability test (headless: shoot N rounds with variation, clear jams, count them)
   map.*          maps: convex brushes, face polygons, clip/hollow, ray and box-sweep collision, map files, the starter range
   player.*       first-person movement: Quake-style slide move, steps, jump, crouch, prone, lean
@@ -357,6 +368,8 @@ src/app/       the program around the gun. Uses raylib.
 src/ui/        the panels. Uses Dear ImGui.
   toolbar, panel_build, panel_test, cartridge_designer, panel_map, menu, common (widgets, theme)
 src/main.cpp   startup and the main loop
+src/godot/     the Godot plug-in (GDExtension): the bench node that runs the core and hands Godot the parts to draw
+godot/         the Godot project (PolyGun on Godot): scenes and scripts
 tests/         headless checks: every example cycles, the editing tools work, blueprints load, maps and walking work
 ```
 

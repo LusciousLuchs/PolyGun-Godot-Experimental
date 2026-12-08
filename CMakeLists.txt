@@ -167,3 +167,33 @@ target_link_libraries(gunsmith3d_tests PRIVATE gunsmith_core)
 enable_testing()
 add_test(NAME solver COMMAND gunsmith3d_tests)
 
+
+# ---- the Godot plug-in (GDExtension): PolyGun on the Godot engine
+# The core (physics, designs, cartridges) runs unchanged inside Godot as a plug-in; the Godot project in godot/ draws
+# it with Godot's renderer. Off by default. godot-cpp is fetched pinned (FETCHCONTENT_SOURCE_DIR_GODOTCPP for a local
+# copy); the plug-in is written into godot/bin/ where the project's polygun.gdextension finds it.
+option(GUNSMITH_GODOT "Build the Godot plug-in (GDExtension) in godot/bin" OFF)
+if(GUNSMITH_GODOT)
+  set_target_properties(gunsmith_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  include(FetchContent)
+  set(GODOTCPP_DISABLE_EXCEPTIONS OFF CACHE BOOL "" FORCE)   # (the core's JSON reading uses exceptions)
+  set(GODOTCPP_TARGET template_release CACHE STRING "" FORCE)
+  FetchContent_Declare(godotcpp GIT_REPOSITORY https://github.com/godotengine/godot-cpp.git GIT_TAG godot-4.5-stable GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(godotcpp)
+  file(GLOB GODOT_SRC CONFIGURE_DEPENDS src/godot/*.cpp)
+  add_library(polygun_godot SHARED ${GODOT_SRC})
+  target_include_directories(polygun_godot PRIVATE src/core src)
+  target_link_libraries(polygun_godot PRIVATE gunsmith_core godot-cpp)
+  if(WIN32)
+    set(PG_PLATFORM windows)
+    target_link_options(polygun_godot PRIVATE -static -static-libstdc++ -static-libgcc)
+  else()
+    set(PG_PLATFORM linux)
+    target_link_options(polygun_godot PRIVATE -static-libstdc++ -static-libgcc)
+  endif()
+  set_target_properties(polygun_godot PROPERTIES
+    CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON PREFIX "lib"
+    OUTPUT_NAME "polygun.${PG_PLATFORM}.x86_64"
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/godot/bin
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/godot/bin)
+endif()

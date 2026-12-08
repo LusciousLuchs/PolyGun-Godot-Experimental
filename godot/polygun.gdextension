@@ -1,0 +1,12 @@
+; The game's own core (physics, designs, cartridges) as a Godot plug-in. Built by CMake with -DGUNSMITH_GODOT=ON
+; (Linux) or the MinGW toolchain (Windows); see README "Godot".
+[configuration]
+
+entry_symbol = "polygun_init"
+compatibility_minimum = "4.5"
+reloadable = false
+
+[libraries]
+
+linux.x86_64 = "res://bin/libpolygun.linux.x86_64.so"
+windows.x86_64 = "res://bin/libpolygun.windows.x86_64.dll"
