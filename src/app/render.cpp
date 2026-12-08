@@ -1105,6 +1105,100 @@ static void drawCartridgeAt(Vector3 o, Vector3 dir, bool caseOnly = false, float
     }
     setSpecular(0.3f);
 }
+// (0.10.20) a stripper clip: a spring-steel channel behind the case heads, its sides curled forward round the rims'
+// edges so the rims slide in it and can't fall out. top: the end the thumb presses (world); dn: along the clip toward
+// the magazine; fw: along the rounds, toward their noses (the rims' plane at top). Room for n rounds, `left` of them
+// still on it at its bottom end; slide (0..1, or < 0): how far the next round has gone off it, exitMM beyond its end.
+void drawStripperClip(Vector3 top, Vector3 fw, Vector3 dn, int n, int left, const Cartridge& c, double slide, double exitMM) {
+    fw = Vector3Normalize(fw);
+    dn = Vector3Normalize(Vector3Subtract(dn, Vector3Scale(fw, Vector3DotProduct(dn, fw))));
+    Vector3 X = Vector3CrossProduct(fw, dn);
+    n = std::max(1, n);
+    double head = std::max(4.0, c.headDia()), rimD = std::max(head, c.rimDia), rimT = std::max(0.8, c.rimThick);
+    double step = std::max(head * 0.92, rimD * 0.96), len = step * n + 3;
+    double w = rimD + 0.4, t = 0.45;   // inside width, sheet thickness (mm)
+    // local (l along dn, f along fw, x across) in mm -> world
+    Matrix B{dn.x, fw.x, X.x, top.x, dn.y, fw.y, X.y, top.y, dn.z, fw.z, X.z, top.z, 0, 0, 0, 1};
+    auto box = [&](double l0, double l1, double f0, double f1, double x0, double x1, Color col) {
+        Matrix L = MatrixMultiply(MatrixScale((float)((l1 - l0) * U), (float)((f1 - f0) * U), (float)((x1 - x0) * U)),
+                                  MatrixTranslate((float)((l0 + l1) / 2 * U), (float)((f0 + f1) / 2 * U), (float)((x0 + x1) / 2 * U)));
+        drawMesh(G.cube, MatrixMultiply(L, B), col);
+    };
+    auto pt = [&](double l, double f, double x) { return Vector3Transform({(float)(l * U), (float)(f * U), (float)(x * U)}, B); };
+    Color steel{54, 58, 66, 255}, edge{86, 90, 98, 255};
+    setSurface(0.85f, 0.38f);
+    double front = rimT + 0.35;   // the curls sit just in front of the rims (in the extractor groove of a rimless case)
+    box(0, len, -t - 0.15, -0.15, -w / 2 - t, w / 2 + t, steel);   // the back of the channel, behind the case heads
+    for (int sd : {-1, 1}) {
+        box(0, len, -t - 0.15, front + t, sd > 0 ? w / 2 : -w / 2 - t, sd > 0 ? w / 2 + t : -w / 2, steel);   // a side wall
+        double in = std::min(1.4, rimD * 0.12);
+        box(0, len, front, front + t, sd > 0 ? w / 2 - in : -w / 2, sd > 0 ? w / 2 : -w / 2 + in, steel);   // curled in over the rim
+        drawCyl(pt(0, front + t / 2, sd * (w / 2 - in)), pt(len, front + t / 2, sd * (w / 2 - in)), (float)(t * 0.75 * U), edge);   // its rolled edge
+        // the dimples near each end that keep the rounds from sliding out of the channel endways
+        drawSphereLit(pt(0.9, front - 0.2, sd * (w / 2 - in * 0.4)), (float)(0.45 * U), edge);
+        drawSphereLit(pt(len - 0.9, front - 0.2, sd * (w / 2 - in * 0.4)), (float)(0.45 * U), edge);
+    }
+    box(-t, 0, -t - 0.15, front * 0.6, -w / 2 - t, w / 2 + t, steel);   // a tab bent across the thumb's end
+    setSurface(1.f, 0.3f);
+    for (int j = 0; j < std::min(left, n); j++) {   // the rounds left, at the bottom end (the thumb pushed them down)
+        double at = len - 1.5 - step * (j + 0.5);
+        if (slide >= 0) { at += step * slide; if (j == 0) at += slide * exitMM; }
+        Vector3 h = Vector3Add(top, Vector3Scale(dn, (float)(at * U)));
+        drawCartridgeAt(h, fw);
+    }
+    setSpecular(0.3f);
+}
+// (0.10.20) where a clip sits in its guides over a magazine (design mm, the part as drawn): its thumb end, and the way
+// down into the magazine; the rounds' direction is fw
+bool clipSeatOf(const Design& D, const BodyDef& m, V2& top, V2& dn, V2& fw) {
+    if (m.gen.on && m.gen.side) return false;   // (a magazine across the gun: the clip would go in from the side)
+    V2 mid, f;
+    if (!magMouth(D, m, mid, f)) return false;
+    V2 c = centroidOf(m), up{f.y, -f.x};
+    if ((mid.x - c.x) * up.x + (mid.y - c.y) * up.y < 0) up = {-up.x, -up.y};   // away from the magazine's body
+    const Cartridge& cc = D.breech.cart;
+    double head = std::max(4.0, cc.headDia()), rimD = std::max(head, cc.rimDia);
+    double step = std::max(head * 0.92, rimD * 0.96), len = step * std::max(1, m.clipSize) + 3;
+    V2 hd{mid.x - f.x * cc.oal / 2, mid.y - f.y * cc.oal / 2};
+    double off = head / 2 + 1.0 + len;   // its bottom end just clear of the top round in the magazine
+    top = {hd.x + up.x * off, hd.y + up.y * off};
+    dn = {-up.x, -up.y}; fw = f;
+    return true;
+}
+double stripperClipLen(const Cartridge& c, int n) {
+    double head = std::max(4.0, c.headDia()), rimD = std::max(head, c.rimDia);
+    return std::max(head * 0.92, rimD * 0.96) * std::max(1, n) + 3;
+}
+bool clipSeatNow(V2& top, V2& dn, V2& fw, float& z, int& n) {
+    if (!A.S) return false;
+    sim::Body* m = sim::clipTarget(*A.S);
+    if (!m || !m->d) return false;
+    V2 t0, d0, f0;
+    if (!clipSeatOf(A.S->design, *m->d, t0, d0, f0)) return false;
+    auto toW = [&](V2 p) -> V2 {   // a point of the magazine as drawn, where it is now (mm)
+        if (m->fixed) return p;
+        V2 w = sim::wpt(*m, {p.x / 1000 - m->x0, p.y / 1000 - m->y0});
+        return {w.x * 1000, w.y * 1000};
+    };
+    top = toW(t0);
+    V2 a = toW({t0.x + d0.x * 10, t0.y + d0.y * 10}), b = toW({t0.x + f0.x * 10, t0.y + f0.y * 10});
+    dn = {(a.x - top.x) / 10, (a.y - top.y) / 10}; fw = {(b.x - top.x) / 10, (b.y - top.y) / 10};
+    int mi = A.design.bodyIndex(m->id);
+    z = mi >= 0 ? bodyZ(mi) : 0;
+    n = std::max(1, m->d->clipSize);
+    return true;
+}
+static void drawSeatedClip() {
+    if (!A.S) return;
+    int left = sim::clipSeatedLeft(*A.S);
+    V2 top, dn, fw; float z; int n;
+    if (left < 0 || !clipSeatNow(top, dn, fw, z, n)) return;
+    if (std::getenv("GUNSMITH_CLIPDBG")) std::printf("seated clip: %d left, top %.1f %.1f down %.2f %.2f fw %.2f %.2f z %.2f\n", left, top.x, top.y, dn.x, dn.y, fw.x, fw.y, z);
+    Vector3 T = W3(top, z);
+    Vector3 Dn = Vector3Subtract(W3({top.x + dn.x * 10, top.y + dn.y * 10}, z), T), Fw = Vector3Subtract(W3({top.x + fw.x * 10, top.y + fw.y * 10}, z), T);
+    const Cartridge& c = A.design.breech.cart;
+    drawStripperClip(T, Fw, Dn, n, left, c, sim::clipSlide(*A.S), std::max(4.0, c.headDia()) / 2 + 2);
+}
 static void drawCartridge(const std::string& bodyId, V2 face, float zc, bool caseOnly = false, const Cartridge* cart = nullptr, const V2* muzzle = nullptr) {
     V2 to{face.x + 1, face.y};   // along the bore: toward the muzzle when there is one (a barrel can point any way)
     if (muzzle) { double dx = muzzle->x - face.x, dy = muzzle->y - face.y, l = std::hypot(dx, dy); if (l > 1) to = {face.x + dx / l, face.y + dy / l}; }
@@ -1928,6 +2022,11 @@ static void drawSceneImpl(bool gunOnly) {
         setSpecular(0.3f);
     }
     for (auto& s : A.shells) drawCartridgeAt(Vector3Subtract(s.p, Vector3Scale(s.dir, s.len / 2)), s.dir, true);
+    drawSeatedClip();   // (0.10.20) a stripper clip in its guides over the magazine
+    for (auto& k : A.flungClips) {   // empty clips flicked out, tumbling away
+        double L = stripperClipLen(A.design.breech.cart, k.n);
+        drawStripperClip(Vector3Subtract(k.p, Vector3Scale(k.dn, (float)(L / 2 * U))), k.fw, k.dn, k.n, 0, A.design.breech.cart, -1, 0);
+    }
     // loose rounds: on the bench, in the hand, or sitting in the open action
     if (A.S) for (auto& b : A.S->bodies) {
         if (!b.isRound || b.gone) continue;

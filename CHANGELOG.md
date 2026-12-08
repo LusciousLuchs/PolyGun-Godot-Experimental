@@ -8,6 +8,15 @@ Versions are `MAJOR.MINOR.PATCH-stage`, for example `0.1.0-alpha`.
 
 The version is set in one place, at the top of `CMakeLists.txt`.
 
+## 0.10.20-alpha
+
+### Stripper clips you can see
+- A stripper clip is now a real object: a spring-steel channel with curled lips holding the rims.
+- When you load with one, it sits in its guides over the magazine and the rounds are pushed down into it one at a time. Then the empty clip is flicked away: it lands on the table on the bench, and on the floor on the range.
+- The test bench shows all of this even when there's no animation: R holds the bolt open while the clip goes in.
+- A built-in box magazine now takes stripper clips from the start (a tube or a belt doesn't). Older guns keep what they had. You can change it under **Loaded with**.
+- The **Build a bolt-action rifle** lesson now loads with clips.
+
 ## 0.10.19-alpha
 
 ### Build your first real guns, step by step

@@ -34,6 +34,7 @@ struct Handle { Vector2 s; int kind; int i; int v; };  // kind: 0 vertex, 1 join
 struct BodyMesh { std::string key; Mesh mesh{}; bool ok = false; bool rough = false; double changedAt = -1e9; };   // rough: built without its cuts while being edited
 struct Shell { Vector3 p, v, dir; float spin, life, len, r; Vector3 axisSpin; };
 struct Puff { Vector3 p, v; float r, life, max; };
+struct FlungClip { Vector3 p, v, fw, dn, spinAx; float life; int n; bool rest = false; };   // (0.10.20) an empty stripper clip flicked out on the bench (its middle)
 
 struct App {
     Screen screen = Screen::Menu;
@@ -167,6 +168,7 @@ struct App {
     // effects
     float flash = 0, clickT = 0;
     std::vector<Shell> shells;
+    std::vector<FlungClip> flungClips;
     std::vector<Puff> puffs;
     std::vector<std::pair<double, std::vector<float>>> trace;
     std::vector<BodyMesh> meshes;

@@ -4,6 +4,7 @@
 #include "app/perf.hpp"
 #include "app/charmodel.hpp"
 #include "app/app.hpp"
+#include "app/render.hpp"
 #include "app/fonts.hpp"
 #include "app/gfx.hpp"
 #include "app/settings.hpp"
@@ -589,37 +590,13 @@ static void drawHeldClip(const HandGeo& g, int left, double slide = -1) {
     down = Vector3Normalize(Vector3Subtract(down, Vector3Scale(fwd, Vector3DotProduct(down, fwd))));
     if (Vector3DotProduct(down, Vector3Subtract(gunPt({0, 100}, 0), o)) < 0) down = Vector3Negate(down);
     int n = std::max(1, clipSizeOf(A.design));
-    float head = (float)std::max(4.0, c.headDia()), step = head * 0.92f;
-    float len = step * n + 3;
-    // the clip: a thin channel the rims slide in, its top end just under the hand (where the thumb presses it), held by
-    // the rims a little behind the case heads
+    // (0.10.20) the clip: its thumb end just under the hand (where the thumb and finger hold it), the rims a little behind
+    // the case heads; the model is the one seated over the magazine while it's stripped
     float under = -1e9f;
     for (auto& b : g.bones) for (HV q : {b.a, b.b}) under = std::max(under, Vector3DotProduct(Vector3Subtract(handPt(g.f, q), pinch), down) + (float)b.radius * U);
     Vector3 top = Vector3Add(pinch, Vector3Scale(fwd, (float)(-c.rimThick * 0.5) * U));
     if (under > 0) top = Vector3Add(top, Vector3Scale(down, under + 1 * U));
-    Vector3 bot = Vector3Add(top, Vector3Scale(down, len * U));
-    Color steel{70, 72, 76, 255};
-    Vector3 across = Vector3CrossProduct(fwd, down);
-    for (float sd : {-1.f, 1.f}) {
-        Vector3 off = Vector3Scale(across, sd * (head * 0.42f) * U);
-        drawCyl(Vector3Add(top, off), Vector3Add(bot, off), 0.9f * U, steel);
-    }
-    drawCyl(top, bot, 0.7f * U, steel);
-    Color brass = c.kind == "shotshell" ? Color{(unsigned char)(c.hullColor >> 24), (unsigned char)(c.hullColor >> 16), (unsigned char)(c.hullColor >> 8), 255}
-                                        : Color{196, 160, 82, 255};
-    Color lead{184, 115, 70, 255};
-    for (int i = 0; i < std::min(left, n); i++) {   // the rounds left: under the thumb at the top (pushed down, the bottom one goes in first)
-        float at = 1.5f + step * (i + 0.5f);
-        // (0.10.0, the owner's: "the bullets just teleport into the gun") while stripping, every round is pushed down the
-        // clip and the bottom one slides off its end into the magazine below
-        if (slide >= 0) { at += step * (float)slide; if (i == std::min(left, n) - 1) at += (float)slide * (len - at + 18); }
-        Vector3 h = Vector3Add(top, Vector3Scale(down, at * U));
-        Vector3 cs = Vector3Add(h, Vector3Scale(fwd, (float)c.caseLen * U));
-        Vector3 tip = Vector3Add(h, Vector3Scale(fwd, (float)std::max(c.caseLen + 1, c.oal) * U));
-        drawCyl(h, Vector3Add(h, Vector3Scale(fwd, (float)c.rimThick * U)), (float)(c.rimDia / 2) * U, brass);
-        drawCyl(h, cs, (float)(std::max(c.baseDia, c.neckDia) / 2) * U, brass);
-        if (c.kind != "shotshell") drawCyl(cs, tip, (float)(c.bulletDia / 2 * 0.95) * U, lead);
-    }
+    drawStripperClip(top, fwd, down, n, left, c, slide, 18);
 }
 void drawPoseBody() {
     Frame F = bodyFrame();

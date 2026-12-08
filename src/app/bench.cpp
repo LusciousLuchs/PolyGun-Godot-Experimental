@@ -160,7 +160,22 @@ void stepSim(float dt) {
             }
         }
         if (e.kind == sim::Ev::Eject && S.physicalFeed) actionEventSound(S, e.kind);  // the case is a real part
-        if (e.kind == sim::Ev::ClipOut) { playAction(0.03); toast("Ping: the empty clip flew out."); }
+        if (e.kind == sim::Ev::ClipOut) {   // the empty clip flicked out of its guides: it flies off and lands on the table
+            playAction(0.03);
+            V2 top, dn, fw; float z; int n;
+            if (clipSeatNow(top, dn, fw, z, n)) {
+                double L = stripperClipLen(br.cart, n);
+                FlungClip k;
+                k.p = W3({top.x + dn.x * L / 2, top.y + dn.y * L / 2}, z);
+                Vector3 T = W3(top, z);
+                k.dn = Vector3Normalize(Vector3Subtract(W3({top.x + dn.x * 10, top.y + dn.y * 10}, z), T));
+                k.fw = Vector3Normalize(Vector3Subtract(W3({top.x + fw.x * 10, top.y + fw.y * 10}, z), T));
+                k.v = Vector3Add(Vector3Scale(k.dn, -(16 + GetRandomValue(0, 40) / 10.f)), {(float)GetRandomValue(-20, 5) / 10.f, 0, 7 + GetRandomValue(0, 30) / 10.f});
+                k.spinAx = Vector3Normalize({(float)GetRandomValue(-10, 10), (float)GetRandomValue(-4, 4), 10});
+                k.life = 6; k.n = n;
+                A.flungClips.push_back(k);
+            }
+        }
         if (e.kind == sim::Ev::Eject && br.hasFace && !S.physicalFeed) {
             V2 f = curMM(br.breech, br.face);
             Shell s;
@@ -203,6 +218,24 @@ void stepEffects(float dt) {
         s.life -= dt;
     }
     A.shells.erase(std::remove_if(A.shells.begin(), A.shells.end(), [](const Shell& s) { return s.life <= 0; }), A.shells.end());
+    for (auto& k : A.flungClips) {   // (0.10.20) empty stripper clips: tumbling, then lying flat
+        k.life -= dt;
+        if (k.rest) continue;
+        k.v.y -= 60 * dt;
+        k.p = Vector3Add(k.p, Vector3Scale(k.v, dt));
+        float sp = 11 * dt * std::min(1.f, Vector3Length(k.v) / 5);
+        k.fw = Vector3RotateByAxisAngle(k.fw, k.spinAx, sp); k.dn = Vector3RotateByAxisAngle(k.dn, k.spinAx, sp);
+        if (k.p.y < py + 0.15f) {   // on the table: a hop, then it lies on its back
+            k.p.y = py + 0.15f;
+            if (std::fabs(k.v.y) < 6) {
+                k.rest = true;
+                k.dn = Vector3Normalize({k.dn.x, 0, k.dn.z}); if (Vector3Length(k.dn) < 0.5f) k.dn = {1, 0, 0};
+                k.fw = {0, 1, 0};   // (its open side up)
+                k.p.y = py + 0.06f;
+            } else { k.v.y = -k.v.y * 0.3f; k.v.x *= 0.5f; k.v.z *= 0.5f; }
+        }
+    }
+    A.flungClips.erase(std::remove_if(A.flungClips.begin(), A.flungClips.end(), [](const FlungClip& k) { return k.life <= 0; }), A.flungClips.end());
     for (auto& p : A.puffs) { p.p = Vector3Add(p.p, Vector3Scale(p.v, dt)); p.r += dt * 0.8f; p.life -= dt; }
     A.puffs.erase(std::remove_if(A.puffs.begin(), A.puffs.end(), [](const Puff& p) { return p.life <= 0; }), A.puffs.end());
 }

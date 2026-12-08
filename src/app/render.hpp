@@ -31,6 +31,12 @@ void roundFinBoxes(const Cartridge& c, std::vector<FinBox>& out);
 void drawRoundFins(const Cartridge& c, Matrix M, Color col);
 void drawRoundModel(const Cartridge& c, Matrix M, bool cut);   // (the round designer) the whole round; cut: half taken away, inside showing   // M: the round's frame (+X along it, head at 0, world units)
 void drawScene();
+// (0.10.20) stripper clips: the model (top = the thumb's end, dn toward the magazine, fw along the rounds; world), its
+// length (mm), where one sits over the magazine now (the gun's drawing mm, z in world units; n = its rounds' room)
+void drawStripperClip(Vector3 top, Vector3 fw, Vector3 dn, int n, int left, const Cartridge& c, double slide, double exitMM);
+double stripperClipLen(const Cartridge& c, int n);
+bool clipSeatOf(const Design& D, const BodyDef& m, V2& top, V2& dn, V2& fw);
+bool clipSeatNow(V2& top, V2& dn, V2& fw, float& z, int& n);
 void drawGunOnly();   // the gun alone (the firing range draws it in the hands)
 
 // The designer's workbench (for scale): where its top is and where the ruler lies, from the design's size (mm).
