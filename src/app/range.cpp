@@ -1830,6 +1830,15 @@ void rangeUpdate(float dt, bool modal) {
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) waitRelease = false;
         bool trig = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !holdFire && !atReady && !waitRelease;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !holdFire && !atReady) S.pressed = true;   // (as on the bench: a fresh pull of the trigger)
+        if (const char* rc = std::getenv("GUNSMITH_RANGECLIP")) {   // (screenshots) at that frame: stripper clips, the gun emptied, R
+            static int fr = 0;
+            if (++fr == std::atoi(rc)) {
+                for (auto& b : A.design.bodies) if (b.magazine) b.clip = "stripper";
+                for (auto& b : S.bodies) if (b.d && b.d->magazine) { const_cast<BodyDef*>(b.d)->clip = "stripper"; b.rounds = 0; }
+                S.chambered = false;
+                reload();
+            }
+        }
         if (std::getenv("GUNSMITH_RANGEAUTOFIRE")) {   // (tests) pull the trigger every 0.4 s by itself
             static float at = 0, rl = 0; at += dt; rl += dt;
             trig = std::fmod(at, 0.4f) < 0.1f && !sim::animPlaying(S);   // (hands off the trigger while working the action)
