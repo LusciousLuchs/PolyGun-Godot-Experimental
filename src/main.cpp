@@ -649,6 +649,13 @@ int main(int argc, char** argv) {
                 if (sl && frame == 10) { A.grabTmpl = A.design.bodyIndex("slide"); S.hand.on = true; S.hand.b = sl; S.hand.l = {-0.06, -0.006}; S.hand.t = {sl->x0 - 0.06 - 0.03, sl->y0 - 0.006}; }
             }
         }
+        if (const char* cb = std::getenv("GUNSMITH_CLIPBENCH"); cb && A.S && frame == std::atoi(cb)) {   // (screenshots) R with stripper clips, the magazine emptied
+            bool benchClipLoad();
+            for (auto& b : A.design.bodies) if (b.magazine) b.clip = "stripper";
+            for (auto& b : A.S->bodies) if (b.d && b.d->magazine) { const_cast<BodyDef*>(b.d)->clip = "stripper"; b.rounds = 0; }
+            A.S->chambered = false; A.running = true;
+            benchClipLoad();
+        }
         if (!demo.empty() && A.S && demo == "reload") A.S->magRelease = frame >= 5 && frame < 40;
         bool modal = A.showPause || A.showSettings || A.showTutorials;
         if (!modal) stepSim(dt);  // the bench stands still while a menu is open
@@ -788,6 +795,13 @@ int main(int argc, char** argv) {
             }
         }
         handleKeys();
+        if (const char* cb = std::getenv("GUNSMITH_CLIPBENCH"); cb && A.S && frame == std::atoi(cb)) {   // (screenshots) R with stripper clips, the magazine emptied
+            bool benchClipLoad();
+            for (auto& b : A.design.bodies) if (b.magazine) b.clip = "stripper";
+            for (auto& b : A.S->bodies) if (b.d && b.d->magazine) { const_cast<BodyDef*>(b.d)->clip = "stripper"; b.rounds = 0; }
+            A.S->chambered = false; A.running = true;
+            benchClipLoad();
+        }
         if (!demo.empty() && A.S && demo == "reload") A.S->magRelease = frame >= 5 && frame < 40;
         hintOverlay();
         layerStrip();

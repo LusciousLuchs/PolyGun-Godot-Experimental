@@ -255,6 +255,7 @@ static std::string buildGun(Design& d, const std::string& a, const std::string& 
         BodyDef& m = addPart(d, "mag", "Magazine", rect(g.magTop.x - w / 2, g.magTop.y, g.magTop.x + w / 2, g.magTop.y + 80), false, 12, "#3d434f");
         m.magazine = true; m.magFixed = rifle; m.fixed = rifle; m.ghost = true; m.magCap = rifle ? 5 : 10;
         m.layer = "none";   // (as the Magazine tab makes it)
+        if (rifle) m.clip = "stripper";   // (0.10.20) as a built-in box is made: loaded with stripper clips
         if (!rifle) {
             JointDef j; j.type = "magwell"; j.a = m.id; j.b = F; j.p = {g.magTop.x, g.magTop.y + 10}; j.path = {j.p, {j.p.x, j.p.y + 110}};
             d.joints.push_back(j);

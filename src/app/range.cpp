@@ -86,7 +86,7 @@ struct Range {
     float aim = 0;                       // 0 from the hip .. 1 aiming down the gun
     float point = 0;                     // point shooting (middle mouse held): the gun brought up under the eye without the
                                          // sights, quicker than aiming and steadier than the hip; 0 .. 1
-    struct Case { V3 p, v, axis, spinAx; double spin = 0, life = 0, len = 0.02, dia = 0.01; Color col; bool rest = false; int bounces = 0; };
+    struct Case { V3 p, v, axis, spinAx; double spin = 0, life = 0, len = 0.02, dia = 0.01; Color col; bool rest = false; int bounces = 0; int clipN = 0; V3 dn{0, -1, 0}; };   // clipN > 0: (0.10.20) an empty stripper clip (axis along its rounds, dn along it)
     std::vector<Case> cases;             // spent cases out in the world: flying, bouncing, then lying on the floor
     // things to pick up (the map's props, and those on its furniture): upright boxes that fall, bounce, slide and
     // stack; carried in front of you (F), put down or thrown (click); shots and your feet knock them about
@@ -1115,7 +1115,7 @@ void reload() {
         // stripped in round by round, the clip thrown away, the action closed (the rounds paid as they go in)
         Animation q = quickClipReload(A.design, S);
         if (!q.keys.empty()) { S.design.anims["auto:clip"] = q; if (sim::playAnim(S, "auto:clip")) return; }
-        if (sim::stripClip(S, R.reserve) > 0) return;
+        if (sim::benchStrip(S, R.reserve) > 0) return;
         R.stripWhenOpen = true;
         workAction();
         return;
@@ -1145,7 +1145,7 @@ static void armGun() {
     R.kickPitch = R.kickYaw = R.kickBack = R.kickVel = 0;
     if (A.design.energy.on) energy::reset(A.design);   // (a fresh battery)
     if (const char* h = std::getenv("GUNSMITH_HEAT")) energy::setHeat(std::atof(h));   // (screenshots) how hot it starts
-    A.shells.clear(); A.puffs.clear();
+    A.shells.clear(); A.flungClips.clear(); A.puffs.clear();
     if (!A.S || A.design.bodies.empty()) { R.twoHands = false; R.mass = 0.3; return; }
     R.twoHands = heldWith(A.design) == "two hands";
     for (auto& b : A.S->bodies) if (!b.gone && b.isRound && !b.isCase && b.rs == sim::RS::Loose) sim::retireBody(*A.S, b);   // (no bench here)
@@ -1830,6 +1830,15 @@ void rangeUpdate(float dt, bool modal) {
         if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) waitRelease = false;
         bool trig = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !holdFire && !atReady && !waitRelease;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !holdFire && !atReady) S.pressed = true;   // (as on the bench: a fresh pull of the trigger)
+        if (const char* rc = std::getenv("GUNSMITH_RANGECLIP")) {   // (screenshots) at that frame: stripper clips, the gun emptied, R
+            static int fr = 0;
+            if (++fr == std::atoi(rc)) {
+                for (auto& b : A.design.bodies) if (b.magazine) b.clip = "stripper";
+                for (auto& b : S.bodies) if (b.d && b.d->magazine) { const_cast<BodyDef*>(b.d)->clip = "stripper"; b.rounds = 0; }
+                S.chambered = false;
+                reload();
+            }
+        }
         if (std::getenv("GUNSMITH_RANGEAUTOFIRE")) {   // (tests) pull the trigger every 0.4 s by itself
             static float at = 0, rl = 0; at += dt; rl += dt;
             trig = std::fmod(at, 0.4f) < 0.1f && !sim::animPlaying(S);   // (hands off the trigger while working the action)
@@ -1855,7 +1864,7 @@ void rangeUpdate(float dt, bool modal) {
             beamTick(dt);
         } else R.beamOn = false;
         if (R.stripWhenOpen) {
-            if (R.reserve <= 0 || sim::stripClip(S, R.reserve) > 0 || !sim::animPlaying(S)) R.stripWhenOpen = false;
+            if (R.reserve <= 0 || sim::benchStrip(S, R.reserve) > 0 || !sim::animPlaying(S)) R.stripWhenOpen = false;
         }
         if (R.loadWhenOpen) {   // opening it to load by hand: in they go once it's open
             loadOpenChambers(S);
@@ -1924,6 +1933,25 @@ void rangeUpdate(float dt, bool modal) {
                 k.len = c.caseLen / 1000; k.dia = c.headDia() / 1000;
                 k.col = c.kind == "shotshell" ? GetColor(c.hullColor) : Color{214, 170, 76, 255};
                 if (!c.burnsAway()) R.cases.push_back(k);
+            }
+            if (e.kind == sim::Ev::ClipOut && R.placed) {   // (0.10.20) the empty stripper clip flicked out: it lands on the floor
+                playAction(0.03);
+                V2 top, dn, fw; float zc; int n;
+                if (clipSeatNow(top, dn, fw, zc, n)) {
+                    double L = stripperClipLen(br.cart, n);
+                    Range::Case k;
+                    k.p = gunToMap({top.x + dn.x * L / 2, top.y + dn.y * L / 2}, zc);
+                    V3 o = gunToMap(top, zc);
+                    k.dn = gmap::norm(gunToMap({top.x + dn.x * 10, top.y + dn.y * 10}, zc) - o);
+                    k.axis = gmap::norm(gunToMap({top.x + fw.x * 10, top.y + fw.y * 10}, zc) - o);
+                    V3 rt = gunToMap(top, zc + 100 * U) - o;
+                    k.v = k.dn * -(1.6 + rnd(0.4f)) + gmap::norm(rt) * (0.9 + rnd(0.4f)) + R.pl.vel;
+                    k.spinAx = gmap::norm(gmap::cross(k.axis, k.dn) + V3{rnd(0.3f), rnd(0.3f), rnd(0.3f)});
+                    k.spin = 14 + rnd(6.f);
+                    k.len = L / 1000; k.dia = 0.008; k.clipN = n;
+                    k.col = Color{54, 58, 66, 255};
+                    R.cases.push_back(k);
+                }
             }
             if (e.kind == sim::Ev::Click && SFX.ok && A.sound) PlaySound(SFX.click);
             if (e.kind == sim::Ev::Cap && SFX.ok && A.sound) PlaySound(SFX.cap);
@@ -2040,7 +2068,7 @@ static void handOffCases(sim::Sim& S) {
     while (R.cases.size() > 400) R.cases.erase(R.cases.begin());
 }
 static void stepCases(float dt) {
-    if (std::getenv("GUNSMITH_CASEDBG")) { static int fr = 0; if (++fr % 60 == 0) { std::printf("cases %zu:", R.cases.size()); for (auto& k : R.cases) std::printf(" (%.2f %.2f %.2f %s b%d)", k.p.x, k.p.y, k.p.z, k.rest ? "rest" : "fly", k.bounces); std::printf("  me %.2f %.2f %.2f\n", R.pl.feet.x, R.pl.feet.y, R.pl.feet.z); } }
+    if (std::getenv("GUNSMITH_CASEDBG")) { static int fr = 0; if (++fr % 60 == 0) { std::printf("cases %zu:", R.cases.size()); for (auto& k : R.cases) std::printf(" (%.2f %.2f %.2f %s b%d%s)", k.p.x, k.p.y, k.p.z, k.rest ? "rest" : "fly", k.bounces, k.clipN ? " CLIP" : ""); std::printf("  me %.2f %.2f %.2f\n", R.pl.feet.x, R.pl.feet.y, R.pl.feet.z); } }
     for (auto& k : R.cases) {
         k.life += dt;
         if (k.rest) continue;
@@ -2058,6 +2086,13 @@ static void stepCases(float dt) {
                 k.bounces++;
                 if (h.n.y > 0.7 && (k.bounces >= 2 || gmap::len(k.v) < 1.0)) {   // one small hop, then it lies on its side: no more physics
                     k.rest = true;
+                    if (k.clipN) {   // a clip lies on its back, open side up
+                        k.dn = gmap::norm(V3{k.dn.x, 0, k.dn.z});
+                        if (gmap::len(k.dn) < 0.5) k.dn = {1, 0, 0};
+                        k.axis = {0, 1, 0};
+                        k.p.y += 0.0012;
+                        continue;
+                    }
                     k.axis = gmap::norm(V3{k.axis.x, 0, k.axis.z});
                     if (gmap::len(k.axis) < 0.5) k.axis = {1, 0, 0};
                     k.p.y += k.dia / 2 - 0.001;
@@ -2071,12 +2106,23 @@ static void stepCases(float dt) {
         Matrix M = MatrixRotate(rv(k.spinAx), (float)a);
         Vector3 nx = Vector3Transform(rv(k.axis), M);
         k.axis = gmap::norm(V3{nx.x, nx.y, nx.z});
+        if (k.clipN) { Vector3 nd = Vector3Transform(rv(k.dn), M); k.dn = gmap::norm(V3{nd.x, nd.y, nd.z}); }
         if (k.p.y < -200) k.life = 1e9;
     }
     R.cases.erase(std::remove_if(R.cases.begin(), R.cases.end(), [](const Range::Case& k) { return k.life > 300; }), R.cases.end());   // (five minutes)
 }
 static void drawCases() {
     for (auto& k : R.cases) {
+        if (k.clipN) {   // (0.10.20) a stripper clip: the gun's model, drawn at metres (the model works in the gun's units)
+            rlPushMatrix();
+            rlTranslatef((float)k.p.x, (float)k.p.y, (float)k.p.z);
+            float s = 0.001f / U;
+            rlScalef(s, s, s);
+            Vector3 dn = rv(k.dn), fw = rv(k.axis);
+            drawStripperClip(Vector3Scale(dn, (float)(-k.len * 1000 / 2 * U)), fw, dn, k.clipN, 0, A.design.breech.cart, -1, 0);
+            rlPopMatrix();
+            continue;
+        }
         V3 a = k.p - k.axis * (k.len / 2), b = k.p + k.axis * (k.len / 2);
         drawCyl(rv(a), rv(b), (float)(k.dia / 2), k.col);
         drawCyl(rv(b), rv(b + k.axis * 0.0006), (float)(k.dia / 2 * 0.8), Color{40, 34, 26, 255});   // (the open mouth)

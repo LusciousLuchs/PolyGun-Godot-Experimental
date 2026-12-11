@@ -255,14 +255,14 @@ static void buildSim() {
         for (auto& c : S.chambers) c.chambered = false;
         for (auto& v : S.cyl) v = 0;
         for (auto& b : S.bodies) if (b.isMag || b.builtInMag) b.rounds = 0;
-        A.trace.clear(); A.shells.clear(); A.puffs.clear(); A.flash = 0; A.hover = nullptr;
+        A.trace.clear(); A.shells.clear(); A.flungClips.clear(); A.puffs.clear(); A.flash = 0; A.hover = nullptr;
         return;
     }
     if (A.S->hasFace && !A.S->magTmpl && A.S->feedMode != "internal")  // hand-loaded designs start with ammunition on the bench
         for (int k = 0; k < 5; k++) spawnBenchRound(true);
-    A.trace.clear(); A.shells.clear(); A.puffs.clear(); A.flash = 0; A.hover = nullptr;
+    A.trace.clear(); A.shells.clear(); A.flungClips.clear(); A.puffs.clear(); A.flash = 0; A.hover = nullptr;
 }
-static void resetSim() { A.S.reset(); A.running = false; A.shells.clear(); A.puffs.clear(); A.trace.clear(); A.hover = nullptr; A.dragKind = 0; }
+static void resetSim() { A.S.reset(); A.running = false; A.shells.clear(); A.flungClips.clear(); A.puffs.clear(); A.trace.clear(); A.hover = nullptr; A.dragKind = 0; }
 void setMode(Mode m) {
     if (m == A.mode) return;
     if (m == Mode::Test && A.design.attach.on && !A.wiggle) { toast("This is an attachment: it's tried on a gun's rails and mounts, not on the test bench."); return; }

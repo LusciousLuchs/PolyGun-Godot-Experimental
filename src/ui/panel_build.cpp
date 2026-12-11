@@ -537,6 +537,11 @@ static void makeRemovableMag(BodyDef& b) {
 }
 static bool wellless(const BodyDef& b) { return b.magazine && !b.magFixed && magwellIndex(b.id) < 0; }
 // the magazine has no well: say so plainly and offer both ways out
+// (0.10.20) a built-in box magazine takes stripper clips unless told otherwise (a tube or a belt doesn't); older
+// blueprints keep what they had: only a magazine made built in now gets them
+static void builtInBox(BodyDef& b) {
+    if (b.roundStyle != "line" && b.feedPawl.empty() && b.clip == "none") b.clip = "stripper";
+}
 static void welllessFix(BodyDef& b, int id) {
     if (!wellless(b)) return;
     warn((std::string(b.name.empty() ? "This magazine" : b.name) + " has no magazine well, so the gun can't use it. "
@@ -545,7 +550,7 @@ static void welllessFix(BodyDef& b, int id) {
     ImGui::PushID(id);
     if (accentButton("Give it a magazine well", true, {w2, 0})) { makeRemovableMag(b); A.nextLabel = "Magazine well for " + b.name; editedAny = true; }
     ImGui::SameLine();
-    if (ImGui::Button("Make it built in", {w2, 0})) { b.magFixed = true; b.fixed = true; b.layer = "none"; A.nextLabel = b.name + " built in"; editedAny = true; }
+    if (ImGui::Button("Make it built in", {w2, 0})) { b.magFixed = true; b.fixed = true; b.layer = "none"; builtInBox(b); A.nextLabel = b.name + " built in"; editedAny = true; }
     ImGui::PopID();
 }
 // The magazine settings (its own tab since 0.8.56; they used to be a section of the part panel)
@@ -562,7 +567,7 @@ static void magazineEditor(BodyDef& b) {
         auto dropWell = [&] { D.joints.erase(std::remove_if(D.joints.begin(), D.joints.end(), [&](const JointDef& j) { return j.type == "magwell" && j.a == id; }), D.joints.end()); };
         if (kind == 0) { b.magazine = false; b.magFixed = false; b.ghost = false; if (b.layer == "none") b.layer = "ABC"; dropWell(); }
         else if (kind == 1) makeRemovableMag(b);
-        else { b.magazine = true; b.magFixed = true; b.fixed = true; b.layer = "none"; dropWell(); }
+        else { b.magazine = true; b.magFixed = true; b.fixed = true; b.layer = "none"; dropWell(); builtInBox(b); }
     }
     if (b.magazine) {
         welllessFix(b, 7300);

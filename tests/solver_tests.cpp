@@ -1716,6 +1716,29 @@ static void stripperClipLoad() {
     std::printf("  auto clip reload: %s (%d keys, clips %d)\n", R.note.c_str(), (int)a.keys.size(), R.clipsAfter);
     CHECK(R.ok, "the made reload strips a clip in and chambers a round");
 }
+// (0.10.20) no animation (the bench's R): the clip seated over the magazine and stripped round by round, then thrown
+static void stripperClipBench() {
+    Design st = loadPreset("boltaction");
+    for (auto& b : st.bodies) if (b.magazine) { b.clip = "stripper"; b.clipSize = 5; }
+    auto S = sim::build(st); sim::run(*S, 0.2);
+    sim::Body* M = sim::seatedMag(*S);
+    if (!M) { CHECK(false, "the bolt rifle has a magazine"); return; }
+    M->rounds = 0; S->chambered = false;
+    CHECK(sim::benchStrip(*S) == 0, "no clip seats while the bolt is shut");
+    S->design.anims["work_action"] = sim::autoWorkAction(*S);
+    sim::playAnim(*S, "work_action", true);
+    int n = 0;
+    for (int i = 0; i < 400 && sim::animPlaying(*S) && !n; i++) { sim::run(*S, 0.01); n = sim::benchStrip(*S); }
+    int seated = sim::clipSeatedLeft(*S), at0 = M->rounds;
+    sim::run(*S, 0.42);
+    int midIn = M->rounds, midLeft = sim::clipSeatedLeft(*S);
+    bool out = false;
+    for (int i = 0; i < 100 && !out; i++) { sim::run(*S, 0.01); for (auto& e : S->events) out |= e.kind == sim::Ev::ClipOut; S->events.clear(); }
+    std::printf("  clip on the bench: %d to go, seated %d, %d in at once, %d in after 0.42 s (clip %d), all %d, thrown %d\n", n, seated, at0, midIn, midLeft, M->rounds, (int)out);
+    CHECK(n == 5 && seated == 5 && at0 == 0, "open: a clip of five seats in its guides, none in at once");
+    CHECK(midIn >= 1 && midIn <= 4 && midLeft == 5 - midIn, "pushed down round by round");
+    CHECK(M->rounds == 5 && out && sim::clipSeatedLeft(*S) == -1, "all five in, then the empty clip is flicked out");
+}
 static void stripperClipAnim() {
     Design st = loadPreset("boltaction");
     for (auto& b : st.bodies) if (b.magazine) { b.clip = "stripper"; b.clipSize = 5; }
@@ -1739,20 +1762,20 @@ static void stripperClipAnim() {
     sim::run(*S, 0.3);
     int inHand = sim::clipInHand(*S), at03 = inMag() - base;
     sim::run(*S, 0.6);   // t 0.9: halfway through the stripping
-    int mid = inMag() - base, midClip = sim::clipInHand(*S);
+    int mid = inMag() - base, midClip = sim::clipSeatedLeft(*S), midHand = sim::clipInHand(*S);
     sim::run(*S, 0.6);   // t 1.5
-    int after = inMag() - base, afterClip = sim::clipInHand(*S);
+    int after = inMag() - base, afterClip = sim::clipSeatedLeft(*S);
     bool out = false;
     sim::run(*S, 0.2);
     for (auto& e : S->events) out |= e.kind == sim::Ev::ClipOut;
     std::printf("  stripper clip: in hand %d, magazine %d -> %d (clip %d) -> %d (clip %d), clip out %d\n", inHand, at03, mid, midClip, after, afterClip, (int)out);
     CHECK(inHand == 5 && at03 == 0, "a clip of five in the hand, none in yet");
-    CHECK(mid >= 2 && mid <= 3 && midClip == 5 - mid, "halfway: rounds going in one by one, the rest still on the clip");
-    CHECK(after == 5 && afterClip == 0, "all five in by the next key, the clip empty");
-    CHECK(out && sim::clipInHand(*S) == -1, "the empty clip is thrown away");
+    CHECK(mid >= 2 && mid <= 3 && midClip == 5 - mid && midHand == -1, "halfway: the clip in its guides over the magazine, rounds going in one by one, the rest still on it");
+    CHECK(after == 5 && afterClip == 0, "all five in by the next key, the clip empty (still in its guides)");
+    CHECK(out && sim::clipInHand(*S) == -1 && sim::clipSeatedLeft(*S) == -1, "the empty clip is thrown away");
     M->rounds = M->d->magCap - 2;   // nearly full: only two fit, the rest stay on the clip
     sim::playAnim(*S, "reload"); sim::run(*S, 1.5);
-    CHECK(inMag() == M->d->magCap && sim::clipInHand(*S) == 3, "a nearly full magazine takes what fits");
+    CHECK(inMag() == M->d->magCap && sim::clipSeatedLeft(*S) == 3, "a nearly full magazine takes what fits");
     Design back; designFromJson(designToJson(st), back);
     CHECK(back.anims["reload"].keys.size() == 4 && back.anims["reload"].keys[1].event == "strip", "the clip keys save and load");
 }
@@ -1802,6 +1825,7 @@ static void beltsAndClips() {
     }
     stripperClipAnim();
     stripperClipLoad();
+    stripperClipBench();
     physicsFailsafe();
 }
 
@@ -5334,7 +5358,7 @@ int main() {
         else if (o == "feedmeasure") feedMeasure();
         else if (o == "feedtravel") { multiPin(); feedTravel(); }
         else if (o == "failsafe") physicsFailsafe();
-        else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); }
+        else if (o == "clips") { stripperClipAnim(); stripperClipLoad(); stripperClipBench(); }
         else if (o == "boltlock") { plainBoltLocks(); turnBolt(); physicalLugs(); boltRifle(); }
         else if (o == "bolts") boltDesigner();
         else if (o == "cove") { roundOverCut(); mirroredCuts(); }

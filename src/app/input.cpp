@@ -113,14 +113,17 @@ static bool clipLoadBench(bool press) {
     if (!A.S) { waiting = false; return false; }
     auto& S = *A.S;
     if (!press && !waiting) return false;
+    if (S.clipSeated) { waiting = false; return press; }   // (one going in now)
     if (!sim::clipMagazine(S)) { waiting = false; return false; }
-    if (int n = sim::stripClip(S)) { waiting = false; toast(n == 1 ? "A clip: one round in." : TextFormat("A clip stripped in: %d rounds.", n)); return true; }
+    if (int n = sim::benchStrip(S)) { waiting = false; A.running = true; toast(n == 1 ? "A clip: one round in." : TextFormat("A clip in its guides: %d rounds pushed down into the magazine.", n)); return true; }
     if (!press) { if (!sim::animPlaying(S) && !S.hand.on) waiting = false; return false; }
     waiting = true;   // shut: worked open, the clip goes in while it's open, and it closes on the top round
     workAction();
     toast("Loading a clip: working the action.");
     return true;
 }
+
+bool benchClipLoad() { return clipLoadBench(true); }   // (screenshots) R on a clip-loaded gun
 
 void handleViewportInput() {
     ImGuiIO& io = ImGui::GetIO();

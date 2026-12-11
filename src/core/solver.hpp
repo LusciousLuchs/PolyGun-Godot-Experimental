@@ -197,6 +197,10 @@ struct Sim {
     // no clip), and while stripping, the rounds go into the magazine one by one between stripFrom and stripTo
     int clipLeft = -1, stripTotal = 0, stripDone = 0;
     double stripFrom = 0, stripTo = 0;
+    // (0.10.20) the clip sits in its guides over the magazine once the stripping starts (until it's flicked out); a
+    // strip with no animation (the bench's R, the range) runs on its own clock (< 0: none)
+    bool clipSeated = false;
+    double stripClock = -1;
     bool animTurning = false;            // it's turning a part (the bolt-turning grip is the animation's)
     struct { bool on = false; Body* b = nullptr; double t = 0, arm = 0; } rollHand;  // arm: lever (m) limiting the torque; 0 = no limit
     double handStrength = 250;           // N, the most force your hand applies (a firm pull: a stiff action like the long-recoil gun needs it)
@@ -349,6 +353,9 @@ void quickReload(Sim& S);                                  // drop the old magaz
 bool playAnim(Sim& S, const std::string& slot, bool exact = false);   // a slot with versions ("reload~2"...) plays one of them at random (exact: just that one)
 bool animPlaying(const Sim& S);
 int clipInHand(const Sim& S);                              // rounds on a stripper clip the animation holds (-1: none)
+int clipSeatedLeft(const Sim& S);                          // (0.10.20) rounds on a clip seated over the magazine (0: empty, still there; -1: none)
+Body* clipTarget(Sim& S);                                  // the magazine a clip strips into (seated, else built in)
+int benchStrip(Sim& S, int most = 1 << 30);                                  // seat a clip and strip it over half a second or so (no animation): rounds it will load, 0 if it can't
 double clipSlide(const Sim& S);   // (0.10.0) while a clip is stripped: how far the next round has gone off it into the magazine (0..1), else -1
 AnimHands animHandsNow(const Sim& S);                      // where the hands are now (the pose's hold when none plays)
 bool magLoadPoint(const Sim& S, const Body& M, V2& w);     // where to hold a round to push it into this magazine (m)

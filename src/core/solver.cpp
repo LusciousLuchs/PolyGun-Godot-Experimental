@@ -1171,6 +1171,28 @@ int stripClip(Sim& S, int most) {
     for (int k = 0; k < n; k++) S.events.push_back({Ev::MagLoaded, S.t});
     return n;
 }
+static void stripTo(Sim& S, double t);   // (below)
+// (0.10.20) a clip seated over the magazine and stripped by the thumb, round by round, with no animation playing
+int benchStrip(Sim& S, int most) {
+    if (S.clipSeated || S.clipLeft >= 0) return 0;   // (one going in already, or an animation holds one)
+    Body* m = clipMagazine(S);
+    if (!m || !clipOpen(S)) return 0;
+    int size = std::min(std::max(1, m->d->clipSize), std::max(0, most)), n = std::min(size, m->d->magCap - m->rounds);
+    if (n <= 0) return 0;
+    S.clipLeft = size; S.clipSeated = true; S.stripClock = 0;
+    S.stripFrom = 0.2; S.stripTo = S.stripFrom + 0.11 * size; S.stripTotal = size; S.stripDone = 0;
+    return n;
+}
+static void stripClockTick(Sim& S) {
+    if (S.stripClock < 0) return;
+    S.stripClock += H;
+    if (!clipOpen(S)) stripTo(S, 1e18);   // the action closed on it: whatever was left goes in (or stays on the clip)
+    else stripTo(S, S.stripClock);
+    if (S.stripDone >= S.stripTotal && (S.stripClock > S.stripTo + 0.3 || !clipOpen(S))) {   // done: the empty clip flicked out
+        S.events.push_back({Ev::ClipOut, S.t});
+        S.clipLeft = -1; S.stripTotal = S.stripDone = 0; S.clipSeated = false; S.stripClock = -1;
+    }
+}
 namespace {
 bool lyingMag(Sim& S, const Body& b, const Joint* J) {   // a magazine out of the gun, not in the hand
     return !b.gone && b.isMag && b.loose && !(J && J->A == &b) && !b.top && !(S.hand.on && S.hand.b == &b);
@@ -2060,26 +2082,29 @@ bool playAnim(Sim& S, const std::string& slotIn, bool exact) {
     auto it = S.design.anims.find(slot);
     if (it == S.design.anims.end() || it->second.keys.empty()) return false;
     S.animSlot = slot; S.animT = 0; S.animKeysDone = 0; S.animWait = 0;
-    S.clipLeft = -1; S.stripTotal = S.stripDone = 0;
+    S.clipLeft = -1; S.stripTotal = S.stripDone = 0; S.clipSeated = false; S.stripClock = -1;
     for (auto& h : S.animHand) h.on = false;
     return true;
 }
 bool animPlaying(const Sim& S) { return S.animT >= 0; }
-int clipInHand(const Sim& S) { return S.animT >= 0 ? S.clipLeft : -1; }
+int clipInHand(const Sim& S) { return S.animT >= 0 && !S.clipSeated ? S.clipLeft : -1; }
+int clipSeatedLeft(const Sim& S) { return S.clipSeated ? std::max(0, S.clipLeft) : -1; }
+static double stripNow(const Sim& S) { return S.stripClock >= 0 ? S.stripClock : S.animT; }
 double clipSlide(const Sim& S) {   // (0.10.0) the next round's way off the clip into the magazine while stripping (0..1), else -1
-    if (S.animT < 0 || S.clipLeft <= 0 || S.stripTotal <= 0 || S.stripDone >= S.stripTotal) return -1;
+    double now = stripNow(S);
+    if (now < 0 || S.clipLeft <= 0 || S.stripTotal <= 0 || S.stripDone >= S.stripTotal) return -1;
     double span = std::max(1e-6, S.stripTo - S.stripFrom);
-    double u = (S.animT - S.stripFrom) / span * S.stripTotal - S.stripDone;
+    double u = (now - S.stripFrom) / span * S.stripTotal - S.stripDone;
     return u < 0 ? -1 : std::clamp(u, 0.0, 1.0);
 }
 // the magazine a clip strips into: the seated one, else any built-in one
-static Body* stripTarget(Sim& S) {
+Body* clipTarget(Sim& S) {
     if (Body* m = seatedMag(S)) return m;
     for (auto& b : S.bodies) if (!b.gone && b.builtInMag && b.d) return &b;
     return nullptr;
 }
 static int clipSizeOf(Sim& S) {
-    Body* m = stripTarget(S);
+    Body* m = clipTarget(S);
     return m && m->d ? std::max(1, m->d->clipSize) : 5;
 }
 // rounds off the clip into the magazine, as far as the stripping has got by time t (all of them when t is past its end)
@@ -2087,7 +2112,7 @@ static void stripTo(Sim& S, double t) {
     if (S.stripDone >= S.stripTotal || S.clipLeft <= 0) return;
     double span = std::max(1e-6, S.stripTo - S.stripFrom);
     int want = (int)std::floor(S.stripTotal * std::clamp((t - S.stripFrom) / span, 0.0, 1.0) + 1e-9);
-    Body* m = stripTarget(S);
+    Body* m = clipTarget(S);
     while (S.stripDone < want && S.clipLeft > 0) {
         S.stripDone++;
         if (!m || !m->d || m->rounds >= m->d->magCap) continue;   // full: the rest stay on the clip (as fillMagazines counts it)
@@ -2142,25 +2167,27 @@ static void animTick(Sim& S) {
         double off = S.rollHand.t - tb.roll;
         if (std::fabs(off) > 15 * D2R && tb.wr * off > 0.2 * std::fabs(off)) lag = true;   // still turning toward it
     }
-    if (lag && S.animWait < 1.0) S.animWait += H;
+    if (S.stripClock >= 0) {}   // (0.10.20) a clip being stripped on its own: the hands hold the action open till it's done
+    else if (lag && S.animWait < 1.0) S.animWait += H;
     else { S.animT += H; if (!lag) S.animWait = 0; }
     while (S.animKeysDone < a.keys.size() && a.keys[S.animKeysDone].t <= S.animT) {   // a key passed: its event
         const std::string& ev = a.keys[S.animKeysDone].event;
         Joint* J = magwell(S);
-        if (ev != "strip") stripTo(S, 1e18);   // (a stripping still going finishes at the next key)
+        if (ev != "strip" && S.stripClock < 0) stripTo(S, 1e18);   // (a stripping still going finishes at the next key)
         if (ev == "dropmag") dropMagazine(S);
         else if (ev == "lockback") { S.lockAsk = 1.0; S.releaseAsk = 0; }   // (0.10.15) the catch pushed up: the slide stays back once it's there
         else if (ev == "release") { S.releaseAsk = 0.1; S.lockAsk = 0; }    // the catch pressed down: the slide runs home
         else if (ev == "freshmag" && J) {
             if (J->A) quickReload(S); else spawnMagazine(S, {0, 0}, true);
-        } else if (ev == "clipin") { S.clipLeft = clipSizeOf(S); S.stripTotal = S.stripDone = 0; }
+        } else if (ev == "clipin") { S.clipLeft = clipSizeOf(S); S.stripTotal = S.stripDone = 0; S.clipSeated = false; }
         else if (ev == "strip") {
             stripTo(S, 1e18);
             if (S.clipLeft < 0) S.clipLeft = clipSizeOf(S);   // (no clip taken first: it takes one now)
             double t0 = a.keys[S.animKeysDone].t, t1 = t0 + 0.35;
             if (S.animKeysDone + 1 < a.keys.size()) t1 = std::max(t0 + 0.02, a.keys[S.animKeysDone + 1].t);
             S.stripFrom = t0; S.stripTo = t1; S.stripTotal = S.clipLeft; S.stripDone = 0;
-        } else if (ev == "clipout" && S.clipLeft >= 0) { S.clipLeft = -1; S.stripTotal = S.stripDone = 0; S.events.push_back({Ev::ClipOut, S.t}); }
+            S.clipSeated = true;   // (0.10.20) in its guides over the magazine: the thumb pushes the rounds down out of it
+        } else if (ev == "clipout" && S.clipLeft >= 0) { S.clipLeft = -1; S.stripTotal = S.stripDone = 0; S.clipSeated = false; S.events.push_back({Ev::ClipOut, S.t}); }
         else if (ev == "loadround" || ev == "loadfill") {   // (0.10.0) a round pushed in by hand: into a built-in magazine
             // with room (loadfill: topped up), else straight into the open chamber
             Body* m = nullptr;
@@ -2173,10 +2200,13 @@ static void animTick(Sim& S) {
         }
         S.animKeysDone++;
     }
-    stripTo(S, S.animT);
+    if (S.stripClock < 0) stripTo(S, S.animT);
     if (S.animT > animLength(a)) {
-        stripTo(S, 1e18);
-        S.clipLeft = -1; S.stripTotal = S.stripDone = 0;
+        if (S.stripClock < 0) {   // (a strip on its own clock carries on)
+            stripTo(S, 1e18);
+            if (S.clipSeated) S.events.push_back({Ev::ClipOut, S.t});   // (a clip still in its guides is flicked out)
+            S.clipLeft = -1; S.stripTotal = S.stripDone = 0; S.clipSeated = false;
+        }
         S.animT = -1; for (auto& h : S.animHand) h.on = false;
         if (S.animTurning) { S.rollHand.on = false; S.animTurning = false; }
         return;
@@ -2296,7 +2326,7 @@ int run(Sim& S, double dt, int maxSteps, double budgetMs) {
     auto t0 = std::chrono::steady_clock::now();
     int done = 0;
     for (int i = 0; i < n; i++) {
-        animTick(S); substep(S); done++;
+        animTick(S); stripClockTick(S); substep(S); done++;
         if (S.cheatForce && i % 20 == 0) bruteForceTick(S);
         if (budgetMs > 0 && (i & 7) == 7 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > budgetMs) break;
     }
