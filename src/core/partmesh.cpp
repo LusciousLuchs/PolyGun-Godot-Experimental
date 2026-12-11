@@ -459,9 +459,10 @@ void finish(Tris& m, const BodyDef& d) {
 }
 
 // ---- cartridges (as app/render.cpp caseProfile/bulletProfile/hullProfile and lathe)
-std::vector<V2> hullProfile(const Cartridge& c) {
+std::vector<V2> hullProfile(const Cartridge& c, bool fired = false) {
     if (c.kind != "shotshell") return {};
     double base = c.baseDia / 2, cr = std::min(3.0, c.caseLen * 0.08), x0 = std::min(c.rimThick, c.caseLen - cr - 0.5);
+    if (fired) return {{x0, 0}, {x0, base}, {c.caseLen, base}, {c.caseLen, base * 0.88}};
     return {{x0, 0}, {x0, base}, {c.caseLen - cr, base}, {c.caseLen, base * 0.62}, {c.caseLen - 0.8, base * 0.2}, {c.caseLen - 0.8, 0}};
 }
 std::vector<V2> caseProfile(const Cartridge& c) {
@@ -536,7 +537,28 @@ RoundTris round(const Cartridge& c) {
     r.caseT = lathe(caseProfile(c));
     auto bp = bulletProfile(c);
     if (bp.size() >= 2) r.bulletT = lathe(bp);
-    if (c.kind == "shotshell") r.hullT = lathe(hullProfile(c));
+    if (c.kind == "shotshell") { r.hullT = lathe(hullProfile(c)); r.hullFiredT = lathe(hullProfile(c, true)); }
+    if (c.fins > 0) {   // flat boxes round the body (render.cpp roundFinBoxes / drawRoundFins)
+        double span = c.finSpanMM() / 2, rBody = (c.rocket() ? c.baseDia : c.bulletDia) / 2;
+        double chord = c.finChord > 0 ? c.finChord : std::max(rBody * 2.4, 4.0);
+        double x0 = c.rocket() ? std::min(c.caseLen * 0.25, rBody * 1.1) : bulletBase(c);
+        double hgt = std::max(0.5, span - rBody * 0.9), th = std::max(0.6, span * 0.05);
+        for (int i = 0; i < c.fins; i++) {
+            double ang = 2 * PI_ * i / c.fins, ca = std::cos(ang), sa = std::sin(ang);
+            P3 X{1, 0, 0}, Y{0, ca, sa}, Z{0, -sa, ca};   // the box's axes turned about the round's
+            P3 o = X * (x0 + chord / 2) + Y * (rBody * 0.9 + hgt / 2);
+            P3 ax[3] = {X * (chord / 2), Y * (hgt / 2), Z * (th / 2)};
+            for (int f = 0; f < 3; f++)
+                for (int sg = -1; sg <= 1; sg += 2) {
+                    P3 n = ax[f] * (double)sg, u = ax[(f + 1) % 3], v = ax[(f + 2) % 3];
+                    P3 nn = unit(n);
+                    P3 a = o + n - u - v, b = o + n + u - v, cc = o + n + u + v, d = o + n - u + v;
+                    if (dot(cross(b - a, cc - a), nn) < 0) std::swap(b, d);   // counter-clockwise seen from outside
+                    put(r.finT, a, nn); put(r.finT, b, nn); put(r.finT, cc, nn);
+                    put(r.finT, a, nn); put(r.finT, cc, nn); put(r.finT, d, nn);
+                }
+        }
+    }
     return r;
 }
 

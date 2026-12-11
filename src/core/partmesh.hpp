@@ -17,7 +17,8 @@ struct Tris { std::vector<float> v, n, uv; };
 Tris solid(const Design& D, const BodyDef& part, bool cuts = true);
 
 // A cartridge, head at the origin pointing along +x (mm): case (or block of propellant), bullet, and a shotshell's hull.
-struct RoundTris { Tris caseT, bulletT, hullT; };
+// hullFiredT: the hull opened after firing; finT: a rocket's or a finned round's fins (render.cpp roundFinBoxes)
+struct RoundTris { Tris caseT, bulletT, hullT, hullFiredT, finT; };
 RoundTris round(const Cartridge& c);
 
 // A smooth coil from a to b (mm, any frame): a tube along the helix.
