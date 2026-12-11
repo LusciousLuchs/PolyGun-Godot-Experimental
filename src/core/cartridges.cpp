@@ -945,7 +945,8 @@ static void chamberStep(Sim& S, bool main) {
             S.events.push_back({Ev::Malfunction, S.t});
         }
     }
-    S.stuckT = ((open || !inBattery(S)) && still && !S.hand.on && S.breechSprung) ? S.stuckT + H : 0;  // stuck open, or short of battery
+    // (a clip being stripped on its own clock: the hands hold the action open for it, so it isn't stuck)
+    S.stuckT = ((open || !inBattery(S)) && still && !S.hand.on && S.breechSprung && S.stripClock < 0) ? S.stuckT + H : 0;  // stuck open, or short of battery
     if (!open && S.chambered) S.malf = Malf::None;                       // ready to fire again: cleared
     if (inBattery(S) && S.malf == Malf::FailureToReturn) S.malf = Malf::None;
     if (S.stuckT > 0.3 && S.malf == Malf::None) {

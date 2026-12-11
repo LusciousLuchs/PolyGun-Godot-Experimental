@@ -64,6 +64,7 @@ public:
     godot::AABB bunker_bounds() const;   // its inside (metres; empty while it's off): the camera stays in it
     void set_xray(bool on);           // parts marked see-through (BodyDef::ghost) drawn so, as the game's X-ray (on by default)
     bool get_xray() const { return xray; }
+    void clip_demo();                 // (screenshots, as GUNSMITH_CLIPBENCH) magazines emptied and set to stripper clips, then R
     void set_cutaway(bool on);        // the near skin drawn see-through to show the inside, as the game's Cutaway (C)
     bool get_cutaway() const { return cutaway; }
 
@@ -164,6 +165,10 @@ private:
     struct EShot { V2 p, v; double life = 0; };
     std::vector<Shell> shells;
     std::vector<Puff> puffs;
+    // (0.10.20) stripper clips: one seated over the magazine while it's stripped, and empty ones flicked out onto the table
+    struct FlungClip { godot::Vector3 p, v, fw, dn, spin; double life = 0; int n = 1; bool rest = false; };   // p: its middle
+    std::vector<FlungClip> flungClips;
+    bool clipSeatNow(godot::Vector3& top, godot::Vector3& dn, godot::Vector3& fw, int& n);   // world (m): its thumb end, the way down, the rounds' way
     std::vector<EShot> eshots;
     double beamT = 0;
 
@@ -223,7 +228,7 @@ private:
     double clock = 0;   // seconds the bench has run (real time: a counter's flash)   // solid parts' lines, see-through parts', under the mouse
     std::map<std::string, godot::Ref<godot::ArrayMesh>> roundMeshes;
     godot::Ref<godot::StandardMaterial3D> brass, copper, lead, hull, springMat, smokeMat, flameMat, pinMat;
-    godot::Ref<godot::ArrayMesh> sphereMesh, cylMesh, flashMesh, coneMesh;
+    godot::Ref<godot::ArrayMesh> sphereMesh, cylMesh, flashMesh, coneMesh, cubeMesh;
     std::map<uint32_t, godot::Ref<godot::StandardMaterial3D>> primMats;   // the effects' flat materials, by colour and kind
     godot::Node3D* root = nullptr;                                 // everything drawn hangs here
     std::vector<godot::MeshInstance3D*> partNodes, handleNodes, edgeNodes, counterNodes, roundNodes, magRoundNodes, springNodes, pinNodes, shellNodes, puffNodes, eNodes, linkNodes;

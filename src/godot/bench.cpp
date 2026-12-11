@@ -66,6 +66,7 @@ void PolyGunBench::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_xray", "on"), &PolyGunBench::set_xray);
     ClassDB::bind_method(D_METHOD("get_xray"), &PolyGunBench::get_xray);
     ClassDB::bind_method(D_METHOD("set_cutaway", "on"), &PolyGunBench::set_cutaway);
+    ClassDB::bind_method(D_METHOD("clip_demo"), &PolyGunBench::clip_demo);
     ClassDB::bind_method(D_METHOD("get_cutaway"), &PolyGunBench::get_cutaway);
     ClassDB::bind_method(D_METHOD("set_trigger", "down"), &PolyGunBench::set_trigger);
     ClassDB::bind_method(D_METHOD("set_mag_release", "down"), &PolyGunBench::set_mag_release);
@@ -169,7 +170,7 @@ void PolyGunBench::restart() {
     S = sim::build(design);
     S->handStrength = handN;
     dragKind = 0; grabB = nullptr; hoverB = nullptr; hoverHandle = false;
-    shells.clear(); puffs.clear(); eshots.clear(); flashT = 0; clickT = 0; beamT = 0;
+    shells.clear(); flungClips.clear(); puffs.clear(); eshots.clear(); flashT = 0; clickT = 0; beamT = 0;
     handWaiting = clipWaiting = false;
     W = ActionWatch();
     if (S->hasFace && !S->magTmpl && S->feedMode != "internal")   // hand-loaded designs start with ammunition on the bench
@@ -235,6 +236,25 @@ void PolyGunBench::_process(double delta) {
         s.life -= dt;
     }
     shells.erase(std::remove_if(shells.begin(), shells.end(), [](const Shell& s) { return s.life <= 0; }), shells.end());
+    for (auto& k : flungClips) {   // (0.10.20) empty stripper clips: tumbling, then lying flat
+        k.life -= dt;
+        if (k.rest) continue;
+        k.v.y -= (real_t)(0.6 * dt);
+        k.p += k.v * (real_t)dt;
+        real_t sp = (real_t)(11 * dt) * std::min((real_t)1, k.v.length() / (real_t)0.05);
+        k.fw = k.fw.rotated(k.spin, sp); k.dn = k.dn.rotated(k.spin, sp);
+        if (k.p.y < py + 0.0015) {   // on the table: a hop, then it lies on its back
+            k.p.y = (real_t)(py + 0.0015);
+            if (std::fabs(k.v.y) < 0.06) {
+                k.rest = true;
+                k.dn = Vector3(k.dn.x, 0, k.dn.z);
+                k.dn = k.dn.length() < 0.5f ? Vector3(1, 0, 0) : k.dn.normalized();
+                k.fw = Vector3(0, 1, 0);   // (its open side up)
+                k.p.y = (real_t)(py + 0.0006);
+            } else { k.v.y = -k.v.y * 0.3f; k.v.x *= 0.5f; k.v.z *= 0.5f; }
+        }
+    }
+    flungClips.erase(std::remove_if(flungClips.begin(), flungClips.end(), [](const FlungClip& k) { return k.life <= 0; }), flungClips.end());
     for (auto& p : puffs) { p.p += p.v * (float)dt; p.r += dt * 0.008; p.life -= dt; }
     puffs.erase(std::remove_if(puffs.begin(), puffs.end(), [](const Puff& p) { return p.life <= 0; }), puffs.end());
     syncVisuals();
@@ -319,7 +339,23 @@ void PolyGunBench::handleEvents() {
             }
         }
         if (e.kind == sim::Ev::Eject && s.physicalFeed) actionEvent();   // the case is a real part
-        if (e.kind == sim::Ev::ClipOut) { action(0.03); say("Ping: the empty clip flew out."); }
+        if (e.kind == sim::Ev::ClipOut) {   // the empty clip flicked out of its guides: it flies off and lands on the table
+            action(0.03);
+            Vector3 top, dn, fw;
+            int n;
+            if (clipSeatNow(top, dn, fw, n)) {   // (render.cpp's numbers, its world units of 10 mm taken to metres)
+                double head = std::max(4.0, br.cart.headDia()), rimD = std::max(head, br.cart.rimDia);
+                double L = std::max(head * 0.92, rimD * 0.96) * n + 3;
+                FlungClip k;
+                k.p = top + dn * (real_t)(L / 2 * MM);
+                k.dn = dn; k.fw = fw;
+                k.v = dn * (real_t)(-(16 + UtilityFunctions::randi_range(0, 40) / 10.0) * 0.01) +
+                      Vector3((real_t)(UtilityFunctions::randi_range(-20, 5) / 10.0 * 0.01), 0, (real_t)((7 + UtilityFunctions::randi_range(0, 30) / 10.0) * 0.01));
+                k.spin = Vector3((real_t)UtilityFunctions::randi_range(-10, 10), (real_t)UtilityFunctions::randi_range(-4, 4), 10).normalized();
+                k.life = 6; k.n = n;
+                flungClips.push_back(k);
+            }
+        }
         if (e.kind == sim::Ev::Eject && br.hasFace && !s.physicalFeed) {   // simplified feeding: a case thrown from the face
             V2 f = sim::designToWorld(s, br.breech, br.face);
             Shell sh;

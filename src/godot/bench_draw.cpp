@@ -286,6 +286,9 @@ void PolyGunBench::buildVisuals() {
         cylTris(c, Vector3(0, 0, 0), Vector3(1, 0, 0), 1, 1, 16);
         sphereMesh.instantiate(); addSurface(sphereMesh, s, 1.0);
         cylMesh.instantiate(); addSurface(cylMesh, c, 1.0);
+        partmesh::Tris b;
+        boxTris(b, Transform3D());
+        cubeMesh.instantiate(); addSurface(cubeMesh, b, 1.0);
     }
     std::vector<partmesh::Tris> solids(design.bodies.size());
     onBigStack([&] {
@@ -703,6 +706,47 @@ void PolyGunBench::syncVisuals() {
     syncExtras();
 }
 
+// (0.10.20, render.cpp clipSeatOf) where a clip sits in its guides over a magazine (design mm, the part as drawn): its
+// thumb end, the way down into the magazine, and the rounds' direction
+static double stripperClipLen(const Cartridge& c, int n) {
+    double head = std::max(4.0, c.headDia()), rimD = std::max(head, c.rimDia);
+    return std::max(head * 0.92, rimD * 0.96) * std::max(1, n) + 3;
+}
+static bool clipSeatOf(const Design& D, const BodyDef& m, V2& top, V2& dn, V2& fw) {
+    if (m.gen.on && m.gen.side) return false;   // (a magazine across the gun: the clip would go in from the side)
+    V2 mid, f;
+    if (!magMouth(D, m, mid, f)) return false;
+    V2 c = centroidOf(m), up{f.y, -f.x};
+    if ((mid.x - c.x) * up.x + (mid.y - c.y) * up.y < 0) up = {-up.x, -up.y};   // away from the magazine's body
+    const Cartridge& cc = D.breech.cart;
+    double head = std::max(4.0, cc.headDia());
+    V2 hd{mid.x - f.x * cc.oal / 2, mid.y - f.y * cc.oal / 2};
+    double off = head / 2 + 1.0 + stripperClipLen(cc, m.clipSize);   // its bottom end just clear of the top round in the magazine
+    top = {hd.x + up.x * off, hd.y + up.y * off};
+    dn = {-up.x, -up.y}; fw = f;
+    return true;
+}
+bool PolyGunBench::clipSeatNow(Vector3& top, Vector3& dn, Vector3& fw, int& n) {
+    if (!S) return false;
+    sim::Body* m = sim::clipTarget(*S);
+    if (!m || !m->d) return false;
+    V2 t0, d0, f0;
+    if (!clipSeatOf(S->design, *m->d, t0, d0, f0)) return false;
+    auto toW = [&](V2 p) -> V2 {   // a point of the magazine as drawn, where it is now (mm)
+        if (m->fixed) return p;
+        V2 w = sim::wpt(*m, {p.x / 1000 - m->x0, p.y / 1000 - m->y0});
+        return {w.x * 1000, w.y * 1000};
+    };
+    V2 t = toW(t0), a = toW({t0.x + d0.x * 10, t0.y + d0.y * 10}), b = toW({t0.x + f0.x * 10, t0.y + f0.y * 10});
+    int mi = design.bodyIndex(m->id);
+    double z = mi >= 0 ? design.bodies[mi].z : 0;
+    top = Vector3((real_t)(t.x * MM), (real_t)(-t.y * MM), (real_t)(z * MM));
+    dn = Vector3((real_t)(a.x - t.x), (real_t)-(a.y - t.y), 0).normalized();
+    fw = Vector3((real_t)(b.x - t.x), (real_t)-(b.y - t.y), 0).normalized();
+    n = std::max(1, m->d->clipSize);
+    return true;
+}
+
 // springs, pins, the flash, smoke and energy shots (things drawn fresh each frame)
 void PolyGunBench::syncExtras() {
     const BreechDef& br = design.breech;
@@ -733,6 +777,53 @@ void PolyGunBench::syncExtras() {
         prim(cylMesh, Transform3D(Basis(F.get_column(0) * ax.length(), F.get_column(1) * (real_t)r, F.get_column(2) * (real_t)r), a), mat);
     };
     auto ball = [&](Vector3 c, double r, Ref<StandardMaterial3D> mat) { prim(sphereMesh, Transform3D(Basis().scaled(Vector3((real_t)r, (real_t)r, (real_t)r)), c), mat); };
+    // (0.10.20, render.cpp drawStripperClip) a stripper clip: a spring-steel channel behind the case heads, its sides curled
+    // forward round the rims. top: the thumb's end (m); dn toward the magazine; fw along the rounds. Room for n rounds,
+    // `left` of them at its bottom end; slide (0..1, or < 0): how far the next round has gone off it, exitMM past its end.
+    auto stripperClip = [&](Vector3 top, Vector3 fw, Vector3 dn, int n, int left, const Cartridge& c, double slide, double exitMM) {
+        fw = fw.normalized();
+        dn = (dn - fw * dn.dot(fw)).normalized();
+        Vector3 X = fw.cross(dn);
+        n = std::max(1, n);
+        double head = std::max(4.0, c.headDia()), rimD = std::max(head, c.rimDia), rimT = std::max(0.8, c.rimThick);
+        double step = std::max(head * 0.92, rimD * 0.96), len = step * n + 3;
+        double w = rimD + 0.4, t = 0.45;   // inside width, sheet thickness (mm)
+        auto pt = [&](double l, double f, double x) { return top + (dn * (real_t)l + fw * (real_t)f + X * (real_t)x) * (real_t)MM; };
+        Ref<StandardMaterial3D> steel = matOf(Color(54 / 255.f, 58 / 255.f, 66 / 255.f), 0.85f, 0.38f), edge = matOf(Color(86 / 255.f, 90 / 255.f, 98 / 255.f), 0.85f, 0.38f);
+        auto box = [&](double l0, double l1, double f0, double f1, double x0, double x1) {
+            Basis B(dn * (real_t)((l1 - l0) * MM), fw * (real_t)((f1 - f0) * MM), X * (real_t)((x1 - x0) * MM));
+            prim(cubeMesh, Transform3D(B, pt((l0 + l1) / 2, (f0 + f1) / 2, (x0 + x1) / 2)), steel);
+        };
+        double front = rimT + 0.35;   // the curls sit just in front of the rims (in the extractor groove of a rimless case)
+        box(0, len, -t - 0.15, -0.15, -w / 2 - t, w / 2 + t);   // the back of the channel, behind the case heads
+        for (int sd : {-1, 1}) {
+            box(0, len, -t - 0.15, front + t, sd > 0 ? w / 2 : -w / 2 - t, sd > 0 ? w / 2 + t : -w / 2);   // a side wall
+            double in = std::min(1.4, rimD * 0.12);
+            box(0, len, front, front + t, sd > 0 ? w / 2 - in : -w / 2, sd > 0 ? w / 2 : -w / 2 + in);   // curled in over the rim
+            cyl(pt(0, front + t / 2, sd * (w / 2 - in)), pt(len, front + t / 2, sd * (w / 2 - in)), t * 0.75 * MM, edge);   // its rolled edge
+            ball(pt(0.9, front - 0.2, sd * (w / 2 - in * 0.4)), 0.45 * MM, edge);   // the dimples that keep the rounds in endways
+            ball(pt(len - 0.9, front - 0.2, sd * (w / 2 - in * 0.4)), 0.45 * MM, edge);
+        }
+        box(-t, 0, -t - 0.15, front * 0.6, -w / 2 - t, w / 2 + t);   // a tab bent across the thumb's end
+        if (design.energy.on) return;
+        Ref<ArrayMesh> rm = roundMesh(c, false);
+        for (int j = 0; j < std::min(left, n); j++) {   // the rounds left, at the bottom end (the thumb pushed them down)
+            double at = len - 1.5 - step * (j + 0.5);
+            if (slide >= 0) { at += step * slide; if (j == 0) at += slide * exitMM; }
+            prim(rm, Transform3D(alongX(fw), top + dn * (real_t)(at * MM)), Ref<StandardMaterial3D>());
+        }
+    };
+    if (S && !design.energy.on) {
+        int left = sim::clipSeatedLeft(*S);
+        Vector3 top, dn, fw;
+        int n;
+        if (left >= 0 && clipSeatNow(top, dn, fw, n))
+            stripperClip(top, fw, dn, n, left, br.cart, sim::clipSlide(*S), std::max(4.0, br.cart.headDia()) / 2 + 2);
+        for (auto& k : flungClips) {   // empty clips flicked out, tumbling away
+            double L = stripperClipLen(br.cart, k.n);
+            stripperClip(k.p - k.dn * (real_t)(L / 2 * MM), k.fw, k.dn, k.n, 0, br.cart, -1, 0);
+        }
+    }
     auto W = [&](const std::string& id, V2 p, double zmm) { V2 w = sim::designToWorld(*S, id, p); return Vector3((real_t)(w.x * MM), (real_t)(-w.y * MM), (real_t)(zmm * MM)); };
     auto partZ = [&](const std::string& id) { int i = design.bodyIndex(id); return i >= 0 ? design.bodies[i].z : 0.0; };
 

@@ -33,6 +33,7 @@ This list is every screen and feature of the raylib build, and where the Godot b
 - [x] Rocket and finned-round fins, explosive warheads, painted rounds, shotshell hulls (opened once fired)
 - [x] Percussion nipples, caps, ramrod; muzzle flash and its light; smoke puffs; thrown cases
 - [x] Magazine round counts, the tip under the mouse, the hint line
+- [x] Stripper clips (0.10.20): the clip seated in its guides, rounds stripped down one at a time, the empty clip thrown onto the table
 - [ ] Attachments fitted to the gun (needs the fitting bench)
 - [ ] Bench shadows' strength and ambient occlusion tuned to match (close, not measured exactly)
 

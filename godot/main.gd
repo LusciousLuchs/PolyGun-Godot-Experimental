@@ -587,6 +587,7 @@ func _process(delta: float) -> void:
 					"topup": bench.top_up()
 					"inspect": bench.inspect()
 					"rel": bench.reliability_start(25)
+					"clipdemo": bench.clip_demo()
 	if args.has("auto") and bench.panel_state().get("anim", false):
 		firing = false   # (as the range's autofire: off the trigger while the hands work the gun)
 	if args.has("auto") and frame % 90 == 45:   # (autofire runs: keep it loaded and working)

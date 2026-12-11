@@ -139,13 +139,25 @@ bool PolyGunBench::handLoadBench(bool press) {
     say("Loading by hand: working the action.");
     return true;
 }
+void PolyGunBench::clip_demo() {
+    if (!S) return;
+    for (auto& b : design.bodies) if (b.magazine) b.clip = "stripper";
+    for (auto& b : S->bodies) if (b.d && b.d->magazine) { const_cast<BodyDef*>(b.d)->clip = "stripper"; b.rounds = 0; }
+    S->chambered = false; running = true;
+    clipLoadBench(true);
+}
 // R on a gun loaded with stripper clips: a clip's worth pushed in through the open action (opened first if it's shut)
 bool PolyGunBench::clipLoadBench(bool press) {
     if (!S) { clipWaiting = false; return false; }
     auto& s = *S;
     if (!press && !clipWaiting) return false;
+    if (s.clipSeated) { clipWaiting = false; return press; }   // (one going in now)
     if (!sim::clipMagazine(s)) { clipWaiting = false; return false; }
-    if (int n = sim::stripClip(s)) { clipWaiting = false; say(n == 1 ? "A clip: one round in." : fmt("A clip stripped in: %d rounds.", n)); return true; }
+    if (int n = sim::benchStrip(s)) {
+        clipWaiting = false; running = true;
+        say(n == 1 ? "A clip: one round in." : fmt("A clip in its guides: %d rounds pushed down into the magazine.", n));
+        return true;
+    }
     if (!press) { if (!sim::animPlaying(s) && !s.hand.on) clipWaiting = false; return false; }
     clipWaiting = true;   // shut: worked open, the clip goes in while it's open, and it closes on the top round
     work_action();
