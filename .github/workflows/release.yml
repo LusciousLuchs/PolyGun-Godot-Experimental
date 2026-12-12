@@ -30,6 +30,8 @@ jobs:
   # The native Linux build, on an older Ubuntu so it runs on older distributions too (it needs the C library of the
   # system it was built on, or newer). Packed as Gunsmith3D-Linux.tar.gz for installer/install-linux.sh.
   linux:
+    # (not in the Godot conversion's repository: its test builds are released by hand, see CLAUDE.md)
+    if: github.repository != 'LusciousLuchs/PolyGun-Godot-Experimental'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
